@@ -14,14 +14,12 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import ncm_player.commands  # noqa: F401  注册全部命令
+from ncm_player.app import Application
 
-import importlib.util
+sys.path.insert(0, ROOT)
 
-spec = importlib.util.spec_from_file_location("ncm_player",
-                                              os.path.join(ROOT, "netease_player.py"))
-np = importlib.util.module_from_spec(spec)
-sys.modules["ncm_player"] = np
-spec.loader.exec_module(np)
+
 os.environ.setdefault("NCM_CONFIG_DIR",
                       os.path.join(os.environ.get("TMPDIR", "/tmp"),
                                   "ncm-test-config"))
@@ -47,7 +45,7 @@ def main() -> int:
     backend_name = sys.argv[1] if len(sys.argv) > 1 else "ffplay"
     args = type("Args", (), {"backend": backend_name, "mono": False,
                              "command": [], "plain": False})()
-    app = np.Application(args)
+    app = Application(args)
     app.theme.enable(False)
     backend = type(app.engine.backend)
     print(f"期望后端：{backend_name}  实际类：{backend.name}  "

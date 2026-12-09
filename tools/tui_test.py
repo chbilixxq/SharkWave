@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""TUI 端到端测试：在伪终端里驱动 netease_player.py，重建屏幕并快照。
+"""TUI 端到端测试：在伪终端里驱动 main.py，重建屏幕并快照。
 
 用法：python3 tools/tui_test.py
 """
@@ -17,7 +17,7 @@ import time
 import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER = os.path.join(ROOT, "netease_player.py")
+PLAYER = os.path.join(ROOT, "main.py")
 SHOT_DIR = os.path.join(ROOT, "screenshots")
 
 CSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -126,6 +126,7 @@ class Driver:
         env["TERM"] = "xterm-256color"
         env["COLUMNS"] = str(cols)
         env["LINES"] = str(rows)
+        env["NCM_LANG"] = "zh_CN"      # 断言依赖简体中文界面
         env["NCM_CONFIG_DIR"] = os.path.join(
             os.environ.get("TMPDIR", "/tmp"), "ncm-test-config")
         self.proc = subprocess.Popen(

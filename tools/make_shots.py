@@ -14,7 +14,15 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER = os.path.join(ROOT, "netease_player.py")
+
+# 断言与截图依赖简体中文界面：固定语言，避免受终端 locale 影响
+os.environ.setdefault("NCM_LANG", "zh_CN")
+sys.path.insert(0, ROOT)
+import ncm_player.commands  # noqa: F401  注册全部命令
+from ncm_player.app import Application
+from ncm_player.keys import KeyEvent
+from ncm_player.ui.terminal import TerminalUI
+
 SHOT_DIR = os.path.join(ROOT, "screenshots")
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -26,10 +34,6 @@ _tmod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_tmod)
 Screen = _tmod.Screen
 
-_spec2 = importlib.util.spec_from_file_location("ncm_player", PLAYER)
-np = importlib.util.module_from_spec(_spec2)
-sys.modules["ncm_player"] = np
-_spec2.loader.exec_module(np)
 os.environ.setdefault("NCM_CONFIG_DIR",
                       os.path.join(os.environ.get("TMPDIR", "/tmp"),
                                   "ncm-test-config"))
@@ -166,8 +170,8 @@ def capture(args, cols, rows, actions, title, out_name):
 
     a = type("Args", (), {"backend": "ffplay", "mono": False,
                           "command": [], "plain": False})()
-    app = np.Application(a)
-    ui = np.TerminalUI(app)
+    app = Application(a)
+    ui = TerminalUI(app)
     emu = Screen(cols, rows)
     raw: list = []
     ui._write = lambda t: (raw.append(t), emu.feed(t.encode("utf-8", "replace")))
@@ -176,7 +180,7 @@ def capture(args, cols, rows, actions, title, out_name):
     ui._leave = lambda: None
 
     def key(name="", char=""):
-        ev = np.KeyEvent("kind_char", char=char) if char else np.KeyEvent("key", name=name)
+        ev = KeyEvent("kind_char", char=char) if char else KeyEvent("key", name=name)
         ui.key_queue.put([ev])
 
     def type_line(s):
@@ -225,7 +229,7 @@ def capture(args, cols, rows, actions, title, out_name):
 def main() -> int:
     capture(
         cols=140, rows=40, args=None,
-        title="netease_player.py — 140×40 宽屏双栏",
+        title="main.py — 140×40 宽屏双栏",
         out_name="tui-wide.html",
         actions=[
             "search 海阔天空",
@@ -238,7 +242,7 @@ def main() -> int:
     )
     capture(
         cols=140, rows=40, args=None,
-        title="netease_player.py — 全屏浏览（PgUp 翻页回看输出）",
+        title="main.py — 全屏浏览（PgUp 翻页回看输出）",
         out_name="tui-browse.html",
         actions=[
             "search 海阔天空",
@@ -252,7 +256,7 @@ def main() -> int:
     )
     capture(
         cols=100, rows=32, args=None,
-        title="netease_player.py — 扫码登录（全屏二维码）",
+        title="main.py — 扫码登录（全屏二维码）",
         out_name="tui-qr.html",
         actions=[
             "login qr",
@@ -261,7 +265,7 @@ def main() -> int:
     )
     capture(
         cols=110, rows=34, args=None,
-        title="netease_player.py — 评论页（全屏浏览 + 发表）",
+        title="main.py — 评论页（全屏浏览 + 发表）",
         out_name="tui-comment.html",
         actions=[
             "play 1357375695",
@@ -272,7 +276,7 @@ def main() -> int:
     )
     capture(
         cols=64, rows=22, args=None,
-        title="netease_player.py — 64×22 中屏堆叠",
+        title="main.py — 64×22 中屏堆叠",
         out_name="tui-narrow.html",
         actions=[
             "search 光辉岁月",

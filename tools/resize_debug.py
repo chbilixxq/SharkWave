@@ -12,7 +12,7 @@ import termios
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER = os.path.join(ROOT, "netease_player.py")
+PLAYER = os.path.join(ROOT, "main.py")
 OUT = os.path.join(ROOT, "screenshots", "resize_raw.txt")
 
 

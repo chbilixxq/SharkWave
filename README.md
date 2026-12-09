@@ -1,15 +1,23 @@
-# 网易云音乐 · 终端播放器
+> ⚠️ **本项目由 AI 辅助生成**，代码与文档可能存在不准确之处，请自行核对后再使用。
 
-一个**纯 Python 标准库**实现的网易云音乐命令行播放器：无 GUI、无第三方依赖、单文件启动，
+# SharkWave
+
+<p align="center"><img src="icon.png" alt="SharkWave" width="110"></p>
+
+**简体中文** | [English](README_EN.md)
+
+一个**纯 Python 标准库**实现的网易云音乐命令行播放器
 在终端里完成 **搜索、歌单、排行榜、每日推荐、私人 FM、扫码/密码登录、逐行歌词、播放队列、歌曲下载** 等完整功能，
-并能根据终端尺寸自动在「宽屏双栏 / 中屏堆叠 / 窄屏极简」之间切换布局。
+根据终端尺寸自动在「宽屏双栏 / 中屏堆叠 / 窄屏极简」之间切换布局。
+
+**当前版本：v1.0.0 Release**
 
 **许可证：CC BY-NC-SA 4.0**（署名-非商业性使用-相同方式共享）——
 任何人都可以**自由地为非商业目的**使用、修改与再分发本项目，详见
 [许可证与免责声明](#7-许可证与免责声明) 与 [LICENSE](LICENSE)。
 
 ```bash
-python3 netease_player.py
+python3 main.py
 ```
 
 > 只需要 Python 3.8+。播放出声需要系统里有 mpv / ffplay / mpg123 中的任意一个
@@ -21,21 +29,27 @@ python3 netease_player.py
 
 ```bash
 # 1) 直接启动（交互界面）
-python3 netease_player.py
+python3 main.py
 
 # 2) 查看参数
-python3 netease_player.py --help
+python3 main.py --help
 
-# 3) 离线自检（不需要联网：加密 / NCM 解密 / 排版 / 歌词 / 布局 / 二维码 / 按键解析）
-python3 netease_player.py --selftest
+# 3) 离线自检（不需要联网：加密 / NCM 解密 / 封面内嵌 / 排版 / 歌词 / 布局 / 二维码 / 按键解析 / 选项解析）
+python3 main.py --selftest
 
 # 4) 脚本 / 管道模式
-echo "search 海阔天空" | python3 netease_player.py --plain
-python3 netease_player.py -c "search 海阔天空" -c "play 1" --plain
+echo "search 海阔天空" | python3 main.py --plain
+python3 main.py -c "search 海阔天空" -c "play 1" --plain
 
-# 5) 下载当前歌曲 / 歌单（默认保存到程序目录下的 download/）
-python3 netease_player.py -c "search 海阔天空" -c "play 1" -c "download" --plain
-python3 netease_player.py -c "download pl 123456789" --plain
+# 5) 指定界面语言（默认按终端 locale 自动选择）
+python3 main.py --lang en
+python3 main.py --lang zh_TW
+python3 main.py --list-languages     # 列出全部可用语言
+
+# 6) 下载当前歌曲 / 歌单 / 专辑（默认保存到程序目录下的 download/）
+python3 main.py -c "search 海阔天空" -c "play 1" -c "download" --plain
+python3 main.py -c "download pl 123456789" --plain
+python3 main.py -c "download al 260499608 -l -q lossless" --plain
 ```
 
 ### 播放内核
@@ -52,7 +66,7 @@ python3 netease_player.py -c "download pl 123456789" --plain
 > 缓存目录 `cache/`（配置目录内）自动保留最近 30 首。
 
 ```bash
-python3 netease_player.py --backend mpv      # 启动时指定内核
+python3 main.py --backend mpv      # 启动时指定内核
 backend ffplay                               # 界面内切换
 backend auto                                 # 自动探测（默认）
 ```
@@ -64,21 +78,42 @@ backend auto                                 # 自动探测（默认）
 
 ## 2. 命令一览
 
-进入界面后输入 `help` 查看（支持 Tab 补全、上下方向键翻历史、PgUp/PgDn 翻输出）：
+进入界面后输入 `help` 查看命令一览；输入 `help <命令>` 查看该命令的**详细帮助**
+（用法、参数、说明、示例、注意事项、相关命令）。支持 Tab 补全、上下方向键翻历史、PgUp/PgDn 翻输出。
 
 ### 播放控制
 | 命令 | 说明 |
 | ---- | ---- |
-| `search <关键词> [song/artist/album/playlist] [页码]` | 搜索，别名 `s` |
+| `search <关键词> [-t <类型>] [-p <页码>]` | 搜索，别名 `s`。**默认搜单曲**；类型用 `-t` 指定 |
 | `more` | 搜索结果翻下一页 |
 | `play <序号｜all｜歌曲ID｜关键词>` | 播放；不带参数=继续播放 |
 | `pause` / `next` / `prev` / `stop` | 暂停·继续 / 下一首 / 上一首 / 停止 |
-| `seek <+秒｜-秒｜mm:ss｜百分比>` | 跳转进度 |
+| `seek <+秒｜-秒｜秒｜mm:ss｜百分比>` | 跳转进度 |
 | `vol <0-100｜+N｜-N>` | 调节音量 |
 | `mode <list｜one｜seq｜shuffle>` | 列表循环 / 单曲循环 / 顺序 / 随机 |
 | `list` | 查看播放队列**全部歌曲**（▶ 为当前曲目；超出窗口自动全屏浏览） |
 | `list clear` | 一键清空播放队列并停止播放 |
 | `retry` | 重新加载当前歌曲（换源 / 换音质） |
+
+#### 搜索类型
+
+`search` 默认只搜单曲，其它类型必须显式指定：
+
+| 写法 | 效果 |
+| ---- | ---- |
+| `search 周杰伦` | 搜单曲（默认） |
+| `search 周杰伦 -t artist` | 搜歌手（`-t` / `--type`） |
+| `search 稻香 -t album` | 搜专辑 |
+| `search 纯音乐 -t playlist` | 搜歌单 |
+| `search 周杰伦 -t lyric` | 按歌词搜单曲 |
+| `search 周杰伦 --artist` | 类型简写开关，等价于 `-t artist` |
+| `search 周杰伦 -t artist -p 2` | 指定页码（`-p` / `--page`） |
+
+> 类型可选值：`song`（默认）/ `artist` / `album` / `playlist` / `lyric`；
+> `-t` 也接受中文（单曲 / 歌手 / 专辑 / 歌单 / 歌词）。
+> 关键词里的数字、类型词**不会**被误当成选项——`search 50`、`search 歌手`、`search 1989` 都按关键词处理。
+
+搜索结果的后续操作：单曲 `play <序号>`，歌手 `artist <序号>`，专辑 `album <序号>`，歌单 `pl <序号>`。
 
 ### 下载
 | 命令 | 说明 |
@@ -88,10 +123,62 @@ backend auto                                 # 自动探测（默认）
 | `download <歌曲ID>` / `download <关键词>` | 按歌曲 ID / 关键词下载单曲 |
 | `download all` | **下载当前歌单 / 搜索结果 / 播放队列中的全部歌曲** |
 | `download pl <序号｜歌单ID>` | 打开并下载指定歌单的全部歌曲 |
+| `download al <序号｜专辑ID>` | 打开并下载指定专辑的全部歌曲 |
 | `download dir [路径]` | 查看 / 修改下载目录；`download dir default` 恢复默认 |
+| `-q, --quality <音质>` | 本次下载音质（默认沿用 `quality` 的设置） |
+| `-l, --lyric` | 同时下载歌词（默认不下载） |
+| `--no-cover` | 不下载封面（默认会下载） |
 
-> 下载默认保存到**程序所在目录的 `download/`**，文件名形如
-> `歌手 - 歌名.mp3`。音质跟随 `quality` 设置（`quality lossless` 会优先取无损 FLAC）。
+> 选项可以出现在目标前后任意位置，例如 `download all -q lossless`、`download -l 3`。
+
+#### 封面
+
+**默认下载封面**，并尽量合并进音频文件：
+
+| 音频格式 | 封面处理 |
+| ---- | ---- |
+| `mp3` | 写入 ID3v2 的 `APIC` 帧（已有标签会保留其它帧） |
+| `flac` | 写入 `METADATA_BLOCK_PICTURE`（type=6）元数据块 |
+| `m4a` / `aac` / `ogg` / `wav` | 不支持内嵌，改为**旁挂**同名 `.jpg` |
+
+封面来源优先用接口返回的专辑图，失败时用 NCM 容器内嵌的封面兜底。
+封面获取失败只给警告，不影响歌曲本身的下载。
+
+#### 歌词
+
+加 `-l`（或 `--lyric`）才下载，**默认不下载**。歌词以旁挂文件形式落盘：
+
+| 文件 | 内容 |
+| ---- | ---- |
+| `<文件名>.lrc` | 原文歌词 |
+| `<文件名>.trans.lrc` | 翻译（服务端有翻译时才有） |
+| `<文件名>.rom.lrc` | 罗马音（服务端有罗马音时才有） |
+
+#### 音质
+
+`-q` 可选值与 `quality` 命令完全一致：`lower` / `standard` / `higher` / `exhigh`（默认）/ `hires` / `lossless`。
+不加 `-q` 时沿用 `quality` 命令设置的播放音质。音质只是偏好，服务端按账号权限实际下发，不可用时自动逐级回退。
+
+#### 歌单 / 专辑的目录结构
+
+下载歌单或专辑时，全部歌曲落到 `download/<歌单或专辑名>/` 子目录，
+并把**歌单 / 专辑封面**另存为该目录下的 `.jpg` / `.png`：
+
+```
+download/
+├── 周杰伦 - 晴天.mp3            # 单曲下载：平铺
+├── 周杰伦 - 晴天.jpg            # m4a 等不支持内嵌时的旁挂封面
+├── 周杰伦 - 晴天.lrc            # -l 时的歌词
+└── 我喜欢的音乐/                 # 歌单 / 专辑：独立子目录
+    ├── 我喜欢的音乐.jpg          # 歌单 / 专辑封面
+    ├── 周杰伦 - 晴天.mp3
+    └── 周杰伦 - 七里香.flac
+```
+
+子目录名会做 **NTFS / ext4 兼容**处理：去掉 `/ \ : * ? " < > |` 与控制字符、
+规避 `CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9` 等保留设备名、按字节裁剪长度（≤200 字节）。
+
+> 下载默认保存到**程序所在目录的 `download/`**，文件名形如 `歌手 - 歌名.mp3`。
 > 如果服务端下发的是网易云**专有 NCM 加密容器**，程序会先解密再落盘，并按真实内容
 > 输出 `.mp3` / `.flac` 等可直接播放的文件；无损音乐会保留 FLAC，不会二次转码。
 
@@ -100,20 +187,45 @@ backend auto                                 # 自动探测（默认）
 | ---- | ---- |
 | `top [序号]` | 排行榜列表 / 直接打开某榜曲目 |
 | `pl <序号｜歌单ID> [play]` | 打开歌单（`top/rec/mine` 的结果用序号即可） |
-| `artist <序号｜ID>`、`album <序号｜ID>` | 歌手热门歌曲 / 专辑曲目 |
+| `artist <序号｜歌手ID>`、`album <序号｜专辑ID>` | 歌手热门歌曲 / 专辑曲目 |
 | `daily [pl]` | 每日推荐歌曲（默认）或推荐歌单 |
 | `fm`（`fm trash`） | 私人 FM（垃圾桶丢弃当前曲） |
 | `rec` | 推荐歌单 |
 | `mine`、`likes` | 我的歌单 / 我喜欢的音乐（需登录） |
+| `add <序号｜歌曲ID>` | **把当前列表里的歌曲加入歌单**（需登录） |
+
+#### add：加入歌单
+
+`add` 先按序号（或歌曲 ID）选中歌曲，然后列出你的全部歌单，
+**这一步不返回主界面**，直接在下方输入歌单序号即可完成添加：
+
+```text
+search 海阔天空     # 当前列表变成搜索结果，第一首就是《海阔天空》
+add 1               # 选中第 1 首，列出「我的歌单」
+                    # ↓ 界面下方出现「请输入歌单序号：」，直接输入
+1                   # 1 = 歌单列表里的第 1 个（歌单名为「老歌」）
+✓ 已把「海阔天空」加入歌单「老歌」，现有 12 首
+```
+
+| 约定 | 说明 |
+| ---- | ---- |
+| `<序号>` | 当前列表（`search` / `pl` / `likes` 等）里的第 N 首 |
+| `<歌曲ID>` | 大于 100000 的纯数字，直接按网易云歌曲 ID 添加 |
+| 输入 | 歌单序号，对应 `mine` 列表的顺序；输入为空或按 Esc 表示取消 |
+
+* 需要登录，且只能修改**自己创建**的歌单。
+* 歌单里已有该歌曲时会提示重复；歌曲已下架时也会给出明确提示。
 
 ### 歌词与信息
 | 命令 | 说明 |
 | ---- | ---- |
-| `info` | 当前歌曲详情（专辑 / ID / 音质 / 版权 / 进度） |
+| `info` | 当前歌曲详情（专辑 / ID / 播放内核 / 音量 / 模式 / 进度 / 版权） |
 | `lyric` | 打印当前歌词上下文 |
 | `lyric on/off` `lyric trans` `lyric roman` | 翻译开关 / 罗马音开关 |
-| `lyric offset +0.5` | 歌词时间轴微调 |
+| `lyric offset <±秒>` | 歌词时间轴微调 |
 | `comment`（`cm`） | **全屏评论页**：翻页浏览全部评论（热评置顶），`i` 发表评论（需登录） |
+
+> 想把歌词存到本地请用 `download -l`，不是 `lyric`。
 
 ### 账号
 | 命令 | 说明 |
@@ -126,7 +238,31 @@ backend auto                                 # 自动探测（默认）
 | `me` / `logout` | 账号信息 / 退出登录 |
 
 ### 界面与其它
-`clear`、`theme color|mono`、`backend …`、`quality standard|higher|exhigh|lossless`、`about`、`quit`
+`clear`、`view`、`theme color|mono`、`backend auto|mpv|ffplay|mpg123|sim`、
+`quality lower|standard|higher|exhigh|hires|lossless`、`about`、`quit`
+
+### 命令参数约定
+
+为了避免歧义，所有命令遵循同一套写法：
+
+| 约定 | 说明 |
+| ---- | ---- |
+| `<必填>` | 尖括号表示必填参数 |
+| `[可选]` | 方括号表示可选参数 |
+| `a｜b｜c` | 竖线分隔表示「多选一」 |
+| `-x <值>` / `--long <值>` | 带值选项，两种写法等价；也支持 `--long=<值>` |
+| `-x` | 不带值的开关 |
+| `<序号>` | 当前列表中的第 N 项，从 1 开始 |
+| `<xxxID>` | 大于 100000 的纯数字，按网易云 ID 直接请求 |
+
+命令的校验行为也是统一的：
+
+* 不接受参数的命令被带参数时提示「这条命令不接受参数」并给出用法；
+* 子命令 / 枚举取值非法时提示「未知 xxx：<值>」并列出可选值；
+* 需要参数的命令缺参数时给出用法与示例。
+
+> 裸 `help` 只显示精简的命令一览；细节一律用 `help <命令>`。
+> 命令名也可以用别名，`help dl` 等价于 `help download`。
 
 ---
 
@@ -144,6 +280,8 @@ backend auto                                 # 自动探测（默认）
 * **快捷键**：`↑↓` 历史、`Tab` 补全、`Ctrl-A/E` 行首行尾、`Ctrl-U` 清空、
   `Ctrl-W` 删词、`Ctrl-C` 清空输入、`Ctrl-D` 退出、`quit/exit/q` 退出。
 * **全角宽度**：中文/日文按 2 列计算，表格、进度条、面板边框在中英混排下对齐。
+* **就地选择**：`add` 列出歌单后**不返回主界面**，输入行直接变成「请输入歌单序号：」，
+  回车确认后回到主界面；输入为空或按 `Esc` 表示取消。
 
 ---
 
@@ -168,7 +306,68 @@ backend auto                                 # 自动探测（默认）
 
 环境变量：`NCM_CONFIG_DIR`（指定配置目录，便于便携部署 / 测试隔离）、
 `NO_COLOR`（禁用颜色）、`COLUMNS`/`LINES`（管道模式的布局）、
-`NCM_DEBUG`（命令出错时打印堆栈、输出 resize 调试信息）。
+`NCM_DEBUG`（命令出错时打印堆栈、输出 resize 调试信息）、
+`NCM_LANG`（强制指定界面语言，等价于 `--lang`）。
+
+---
+
+## 4.1 界面语言
+
+程序在启动时读取终端的 locale 环境变量决定界面语言，优先级从高到低：
+`--lang` → `NCM_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `LANGUAGE`。
+
+| locale | 语言 |
+| ------ | ---- |
+| `zh_CN` | 简体中文 |
+| `zh_TW` / `zh_HK` | 繁體中文 |
+| `en` / `en_*` | English |
+| 其它任何取值 | 回退到 English |
+
+也可以用 `--lang` 或环境变量 `NCM_LANG` 强制指定：
+
+```bash
+python3 main.py --lang en
+python3 main.py --lang zh_TW
+python3 main.py --lang zh_CN.UTF-8      # 也接受带编码后缀的 locale
+NCM_LANG=en python3 main.py --plain -c "help download"
+```
+
+查看全部可用语言（列出后退出，便于脚本查询）：
+
+```bash
+python3 main.py --list-languages
+```
+
+```
+可用语言：
+  en     English  (en / en_US / en_GB)
+  zh_CN  简体中文  (zh_CN / zh_CN.UTF-8)
+  zh_TW  繁體中文  (zh_TW / zh_TW.UTF-8)
+  zh_HK  繁體中文（香港）  (zh_HK / zh_HK.UTF-8)
+```
+
+`--lang` 显式指定了**尚未实现**的语言时，程序不会静默回退，而是在 stderr
+给出提示并列出可用语言：
+
+```
+Language not implemented, falling back to English: ja
+Available languages:
+  ...
+```
+
+实现位于 `ncm_player/i18n.py` 与 `ncm_player/locale/`：
+
+* 语言通过 `LOCALE_TO_LANG` 与 `CATALOG_MODULE` **显式登记**，
+  没有任何「不是中文就是英语」之类的硬编码分支 —— 无法识别的 locale
+  一律回退到 `DEFAULT_LANG`（英语）。
+* 消息键就是源码里的简体中文原文，简体中文因此不需要消息目录；
+  其它语言各有一份 `locale/<语言>.py`（`en.py`、`zh_TW.py`）。
+* 查找顺序：当前语言目录 → 默认语言（英语）目录 → 消息键本身，
+  所以新增语言时未翻译的条目会自动显示英文。
+* 新增语言只需三步：在 `i18n.LANGUAGES` / `LOCALE_TO_LANG` / `CATALOG_MODULE`
+  里登记，再补一份 `locale/<语言>.py`。
+* 命令的中文别名（如 `下载`、`播放列表`）在英文界面下会换成对应译文，
+  但 `download` / `dl` 这类英文命令名始终可用。
 
 ---
 
@@ -205,7 +404,37 @@ sudo apt install mpg123
 **下载很慢 / 想批量下载歌单？**
 `download` 在后台任务里执行，不阻塞播放和界面（脚本模式的下载会等待完成再退出）。
 下载歌单用 `pl <序号>` 打开后 `download all`，或直接 `download pl <歌单ID>`；
+下载专辑用 `album <序号>` 打开后 `download all`，或直接 `download al <专辑ID>`。
 已经下载过的同名歌曲会自动跳过。
+
+**封面为什么没有写进音频文件？**
+只有 `mp3`（ID3v2 `APIC`）和 `flac`（`METADATA_BLOCK_PICTURE`）支持内嵌封面。
+`m4a` / `aac` / `ogg` / `wav` 不支持，程序会改为在同目录旁挂一张同名 `.jpg`。
+歌曲本身没有封面图时会给出警告，音频文件照常保存。
+不想下载封面可以加 `--no-cover`。
+
+**歌词怎么存到本地？**
+用 `download -l`（或 `--lyric`），默认不下载歌词。
+下载后会生成 `<文件名>.lrc`，有翻译时另有 `.trans.lrc`，有罗马音时另有 `.rom.lrc`。
+`lyric` 命令只负责界面显示，不写文件。
+
+**只想这一次用别的音质下载，不想改全局设置？**
+用 `download -q <音质>`，可选值与 `quality` 命令一致。
+不加 `-q` 时沿用 `quality` 命令设置的播放音质。
+
+**下载的歌单 / 专辑为什么多了个子目录？**
+歌单和专辑会落到 `download/<歌单或专辑名>/`，并把歌单 / 专辑封面也存进去。
+目录名会做 NTFS / ext4 兼容处理（去掉非法字符、规避 `CON` / `PRN` / `COM1` 等保留名、限制长度）。
+单曲、序号、歌曲 ID、关键词下载仍然平铺在 `download/` 下。
+
+**`search` 的类型参数怎么写？**
+默认搜单曲。要搜歌手 / 专辑 / 歌单 / 歌词，用 `-t <类型>` 或简写开关：
+`search 周杰伦 -t artist`、`search 稻香 --album`、`search 纯音乐 -t playlist -p 2`。
+关键词里的数字和类型词不会被误当成选项，`search 50`、`search 歌手` 都按关键词处理。
+
+**`help` 和 `help <命令>` 有什么区别？**
+`help` 是精简的命令一览；`help <命令>` 输出该命令的详细帮助
+（别名、用法、子命令、参数、说明、示例、注意事项、相关命令）。命令名也可以用别名。
 
 **接口返回“操作过于频繁，被风控拦下了”？**
 短时间大量请求会被限流，稍等片刻再试；本程序已内置指数退避重试。
@@ -242,31 +471,69 @@ sudo apt install mpg123
 ## 6. 项目结构与测试
 
 ```
-netease_player.py        # 全部实现（单文件，纯标准库）
+main.py                  # 程序入口（解析参数 + 交给界面层）
+ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
 LICENSE                  # CC BY-NC-SA 4.0 完整法律文本 + 版权声明
 LICENSES/
   python-qrcode-BSD-3-Clause.txt   # 内嵌第三方组件的许可证副本
-README.md                # 本文档
+README.md                # 本文档（简体中文）
+README_EN.md             # 英文版文档
 download/                # 默认下载目录（运行时创建，已 gitignore）
 tools/
   backend_test.py        # 真实播放后端测试（mpv / ffplay，各 11 项）
-  download_test.py       # 下载功能离线测试（NCM 解密/批量/目录，14 项）
-  tui_sim_test.py        # 进程内 TUI 仿真测试（布局/命令/翻页/登录，44 项断言）
+  download_test.py       # 下载功能离线测试（NCM 解密/封面/歌词/目录，28 项）
+  add_test.py            # add 加入歌单离线测试（选歌/选歌单/错误码，28 项）
+  tui_sim_test.py        # 进程内 TUI 仿真测试（布局/命令/翻页/登录，59 项断言）
   tui_test.py            # 伪终端(PTY)驱动的端到端测试（26 项，需 /dev/ptmx）
   ffbin/                 # 可选：静态 ffmpeg（用于本地验证 ffplay 后端）
   asoundrc               # 可选：无声环境的 ALSA null 设备配置
 screenshots/             # 测试产生的屏幕快照
 ```
 
+### 模块划分
+
+依赖方向自下而上，不存在循环导入（跨模块的类型注解一律走 `TYPE_CHECKING`）。
+
+| 模块 | 职责 |
+| ---- | ---- |
+| `constants` | 应用名 / 版本 / 接口地址 / 通用请求头 / weapi 固定参数 / 音质阶梯 / `APP_ROOT` |
+| `textwidth` | 全角字符宽度、显示宽度截断 / 补齐 / 居中、时间与体积格式化、控制字符清洗 |
+| `theme` | 配色主题（彩色 / 单色）与 ANSI 颜色包装 |
+| `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / 配置目录解析 |
+| `crypto` | 纯标准库 AES-128-CBC / ECB、RSA 模幂、weapi 加密 |
+| `audio` | NCM（`CTENFDAM`）解密、音频格式识别、文件名与目录名清洗、音质回退阶梯 |
+| `cover` | 图片格式识别；mp3 写 ID3v2 `APIC`、flac 写 `METADATA_BLOCK_PICTURE` |
+| `client` | HTTP 客户端：Cookie 管理 + api / weapi 双通道、风控退避重试 |
+| `models` | `Song` / `Playlist` / `Artist` / `Album` / `ResultSet` / `LyricSheet` |
+| `api` | 网易云接口封装（`NcmApi`） |
+| `backends/` | 播放后端：`base` 抽象、`mpv` / `ffplay` / `mpg123` / `sim` 四种实现 |
+| `config` | 持久化配置（`config.json`） |
+| `engine` | 播放引擎：队列 / 播放模式 / 歌词 / 进度 / 预取 / 降级 |
+| `ansi` | 带 ANSI 序列的宽度度量、截断、补齐、折行 |
+| `render` | 渲染部件：播放面板、歌词面板、进度条、边框盒、自适应布局 |
+| `app` | 应用核心：消息缓冲、事件队列、后台任务、命令分发 |
+| `keys` | 原始终端按键序列解析 |
+| `ui/` | 界面层：`terminal` 全屏 TUI、`plain` 纯文本模式、`prompt` 行内输入 |
+| `downloader` | 下载器：落盘、NCM 解密、封面内嵌/旁挂、歌词旁挂、歌单/专辑子目录 |
+| `commands/` | 命令系统：`registry` 注册表 + `playback` / `search` / `discover` / `download` / `info` / `comment` / `account` / `misc` / `help` |
+| `qrcode/` | 内嵌 python-qrcode（`_vendor`）与终端二维码渲染（`render`） |
+| `i18n` | 多语言：locale 解析、语言登记表、`t()` 翻译入口 |
+| `locale/` | 消息目录：`en.py`（英语）、`zh_TW.py`（繁体，zh_TW / zh_HK 共用） |
+| `selftest` | 离线自检（14 项） |
+
+> 命令通过 `@command` 装饰器在导入时注册进 `commands.registry.COMMANDS` / `ALIASES`，
+> 因此入口 `main.py` 会显式 `import ncm_player.commands`。
+
 ```bash
-python3 netease_player.py --selftest   # 离线自检（11 项）
-python3 tools/download_test.py         # 下载功能离线测试（14 项）
-python3 tools/tui_sim_test.py          # TUI 仿真：布局/命令/翻页/登录（44 项）
-python3 tools/backend_test.py          # 真实后端：推进/暂停/跳转/自动切歌（11 项）
-python3 tools/tui_test.py              # PTY 端到端：真实终端/翻页/resize（26 项）
-python3 tools/make_shots.py            # 生成彩色终端截图（screenshots/*.html）
-python3 tools/resize_debug.py          # 诊断：resize 时子进程的输出
-python3 tools/pty_size_test.py         # 诊断：PTY 尺寸传播与信号送达
+python3 main.py --selftest              # 离线自检（14 项）
+python3 tools/download_test.py          # 下载功能离线测试（28 项）
+python3 tools/add_test.py               # add 加入歌单离线测试（28 项）
+python3 tools/tui_sim_test.py           # TUI 仿真：布局/命令/翻页/登录/加歌单（59 项）
+python3 tools/backend_test.py           # 真实后端：推进/暂停/跳转/自动切歌（11 项）
+python3 tools/tui_test.py               # PTY 端到端：真实终端/翻页/resize（26 项）
+python3 tools/make_shots.py             # 生成彩色终端截图（screenshots/*.html）
+python3 tools/resize_debug.py           # 诊断：resize 时子进程的输出
+python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送达
 ```
 
 截图预览：`screenshots/preview-wide.png`（140×40 宽屏双栏）、
@@ -281,10 +548,23 @@ python3 tools/pty_size_test.py         # 诊断：PTY 尺寸传播与信号送�
 * **播放引擎**：队列 / 四种播放模式 / 地址缓存与音质回退 / 预取下一首 /
   连续失败自动切换内核；后端通过统一抽象接入，`mpv` 走 IPC，`ffplay` 走
   SIGSTOP 暂停 + `-ss` 重启跳转 + 墙钟进度。
-* **歌词**：LRC 解析（多时间戳、offset 标签）、翻译/罗马音合并、按播放位置滚动高亮。
-* **下载**：`download` 支持当前歌曲 / 搜索结果 / 歌单批量下载；内置纯标准库
-  AES-128-ECB 与 NCM（`CTENFDAM`）解密，按解密后的真实文件头输出
-  `.mp3` / `.flac` 等可直接播放的格式，下载在后台任务中执行。
+* **歌词**：LRC 解析（多时间戳、offset 标签）、翻译/罗马音合并、按播放位置滚动高亮；
+  `download -l` 时把原文 / 翻译 / 罗马音旁挂成 `.lrc` / `.trans.lrc` / `.rom.lrc`。
+* **下载**：`download` 支持当前歌曲 / 序号 / 歌曲 ID / 关键词 / 搜索结果 / 歌单 / 专辑；
+  内置纯标准库 AES-128-ECB 与 NCM（`CTENFDAM`）解密，按解密后的真实文件头输出
+  `.mp3` / `.flac` 等可直接播放的格式；`-q` 单次指定音质；歌单 / 专辑落到同名子目录
+  并另存容器封面；下载在后台任务中执行。
+* **封面**：纯标准库写入 —— mp3 解析 / 重建 ID3v2 并追加 `APIC` 帧（兼容 v2.3 大端帧长
+  与 v2.4 syncsafe，保留原有帧，重复写入是替换而非叠加）；flac 解析 metadata blocks
+  并插入 `METADATA_BLOCK_PICTURE`（type=6，保持 STREAMINFO 在首位）。
+  标签带 unsynchronisation / 扩展头标志时放弃改写、改为旁挂，避免破坏文件。
+  不支持内嵌的格式统一旁挂同名图片。
+* **目录名清洗**：歌单 / 专辑子目录名同时兼容 NTFS 与 ext4 —— 过滤非法字符与控制字符、
+  规避 `CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9` 保留设备名、按字节裁剪长度。
+* **加入歌单**：`add <序号|歌曲ID>` 选中歌曲后列出「我的歌单」，在输入行直接输入歌单序号
+  完成添加（不返回主界面）。底层走 `/api/playlist/manipulate/tracks`（weapi 通道），
+  `trackIds` 必须是 JSON 数组字符串；服务端用 502 / 404 / 400 区分「歌曲重复」/
+  「无权限」/「歌曲已下架」。
 * **二维码**：扫码登录的 QR 矩阵由内嵌的 `python-qrcode`（BSD-3-Clause，
   Copyright (c) 2011, Lincoln Loop）生成，用半块字符 `▀` + 黑白底色两行合一渲染。
 
@@ -308,24 +588,20 @@ python3 tools/pty_size_test.py         # 诊断：PTY 尺寸传播与信号送�
 
 署名建议写法（可按需调整）：
 
-> 基于 ncm-terminal-player 的网易云音乐终端播放器二次开发，
-> 原作者：\<你的名字\>，采用 CC BY-NC-SA 4.0 许可协议发布。
+> 基于 SharkWave 的二次开发，
+> 原作者：SharkeyWafu，采用 CC BY-NC-SA 4.0 许可协议发布。
 
-「相同方式共享」意味着：你修改/扩展后的版本必须同样以 CC BY-NC-SA 4.0
+→「相同方式共享」意味着：你修改/扩展后的版本必须同样以 CC BY-NC-SA 4.0
 （或兼容协议）发布，不能闭源或改为商业条款——这保证了任何人（包括你）
 的改动都始终留在"自由、非商业"的生态里。
 
-> 说明：CC 系列协议不是 OSI 认证的开源协议，因为它限制了商业使用；
-> 如果你希望允许商业使用，可以改用 MIT / Apache-2.0 等协议（本项目
-> 其余部分无专利限制，可自行选择）。
+> CC 系列协议不是 OSI 认证的开源协议，因为它限制了商业使用
 
 ### 第三方组件
 
 | 组件 | 许可证 | 说明 |
 | ---- | ---- | ---- |
-| [python-qrcode](https://github.com/lincolnloop/python-qrcode) | BSD-3-Clause | 仅使用其纯标准库部分生成扫码登录二维码，源码内嵌于 `netease_player.py`，版权声明保留在 `_QRCODE_LICENSE` 中，副本见 `LICENSES/python-qrcode-BSD-3-Clause.txt` |
-
-其余功能全部由 Python 标准库实现，无其它第三方依赖。
+| [python-qrcode](https://github.com/lincolnloop/python-qrcode) | BSD-3-Clause | 仅使用其纯标准库部分生成扫码登录二维码，源码内嵌于 `ncm_player/qrcode/_vendor.py`，版权声明保留在 `_QRCODE_LICENSE` 中，副本见 `LICENSES/python-qrcode-BSD-3-Clause.txt` |
 
 ### 免责声明
 
@@ -339,4 +615,6 @@ python3 tools/pty_size_test.py         # 诊断：PTY 尺寸传播与信号送�
 
 ---
 
-本项目由Xiaomi Mimo 2.6 Flash 使用 Deepseek Harness构建
+本项目由 SharkeyWafu 开发，2026。
+内容由 AI 辅助生成，可能不完全正确。
+我的 GitHub 主页：https://github.com/chbilixxq

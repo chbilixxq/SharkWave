@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+from typing import Callable, List, Sequence, TYPE_CHECKING
+
+from .helpers import out_width, reject_extra_args
+from .registry import ALIASES, COMMANDS, command
+from ..constants import API_HOST, APP_NAME, APP_VERSION
+from ..textwidth import disp_width
+from ..i18n import list_sep, t
+if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
+    from ..app import Application
+
+# -- 帮助 ---------------------------------------------------------------
+
+def _help_section(app: Application, title: str) -> None:
+    app.println(f"── {title} " + "─" * max(0, out_width(app) - 4 - disp_width(title)),
+                "gray")
+
+
+def _help_wrap(text: str, width: int) -> List[str]:
+    """按显示宽度折行；连续的 ASCII 词尽量不拆开。"""
+    width = max(8, width)
+    out: List[str] = []
+    for para in str(text).split("\n"):
+        if not para:
+            out.append("")
+            continue
+        # 切成「不可拆的 ASCII 片段」与「单字」
+        tokens: List[str] = []
+        buf = ""
+        for ch in para:
+            if ord(ch) < 0x2E80 and ch != " ":
+                buf += ch
+            else:
+                if buf:
+                    tokens.append(buf)
+                    buf = ""
+                tokens.append(ch)
+        if buf:
+            tokens.append(buf)
+        line, w = "", 0
+        for tok in tokens:
+            tw = disp_width(tok)
+            if line and w + tw > width:
+                out.append(line.rstrip())
+                line, w = ("" if tok == " " else tok), (0 if tok == " " else tw)
+            else:
+                line += tok
+                w += tw
+        out.append(line.rstrip())
+    return out or [""]
+
+
+def _help_lines(app: Application, lines: Sequence[str], style: str,
+                indent: str = "  ") -> None:
+    """按输出宽度折行后逐行打印（续行与首行同样缩进）。"""
+    width = max(20, out_width(app) - disp_width(indent))
+    for line in lines:
+        for part in _help_wrap(str(line), width):
+            app.println(indent + part, style)
+
+
+def _help_one(app: Application, name: str, fn: Callable[..., None]) -> None:
+    """输出单条命令的详细帮助。"""
+    app.heading(f"{name} — {getattr(fn, 'desc', '')}")
+
+    alias = [a for a, t in ALIASES.items() if t == name]
+    if alias:
+        app.println(t('别名：') + list_sep().join(alias), "gray")
+
+    usage = getattr(fn, "usage", "")
+    if usage:
+        _help_section(app, t('用法'))
+        _help_lines(app, str(usage).split("\n"), "bcyan")
+
+    subcmds = getattr(fn, "subcmds", [])
+    if subcmds:
+        _help_section(app, t('子命令'))
+        _help_lines(app, [list_sep().join(subcmds)], "white")
+
+    params = getattr(fn, "params", [])
+    if params:
+        _help_section(app, t('参数'))
+        # 参数名列最多占 26 列，超长的名字独占一行
+        key_w = min(26, max(disp_width(str(k)) for k, _ in params))
+        body = max(20, out_width(app) - 2 - key_w - 2)
+        for key, text in params:
+            kw = disp_width(str(key))
+            if kw > key_w:
+                app.println(f"  {key}", "bcyan")
+                for part in _help_wrap(str(text), max(20, out_width(app) - 4)):
+                    app.println("    " + part, "white")
+                continue
+            head = f"  {key}{' ' * (key_w - kw)}  "
+            parts = _help_wrap(str(text), body)
+            app.println(head + parts[0], "white")
+            for extra in parts[1:]:
+                app.println(" " * disp_width(head) + extra, "white")
+
+    detail = getattr(fn, "detail", [])
+    if detail:
+        _help_section(app, t('说明'))
+        _help_lines(app, detail, "white")
+
+    examples = getattr(fn, "examples", [])
+    if examples:
+        _help_section(app, t('示例'))
+        _help_lines(app, examples, "bgreen")
+
+    notes = getattr(fn, "notes", [])
+    if notes:
+        _help_section(app, t('注意'))
+        _help_lines(app, notes, "byellow")
+
+    see_also = getattr(fn, "see_also", [])
+    if see_also:
+        _help_section(app, t('相关命令'))
+        _help_lines(app, [list_sep().join(see_also)], "gray")
+
+    if not any([usage, subcmds, params, detail, examples, notes, see_also]):
+        app.println(t('（这条命令没有更多细节）'), "gray")
+
+
+@command("help", t('显示帮助'), t('help [命令]'),
+         aliases=("h", "?", t('帮助')),
+         params=[(t('[命令]'), t('省略则显示命令一览；给出命令名则显示该命令的详细帮助'))],
+         detail=[t('不带参数时按功能分组列出全部命令及一句话简介。'),
+                 t('带命令名时输出该命令的用法、参数、说明、示例与注意事项。'),
+                 t('命令名也可以用别名（例：help dl 等价于 help download）。')],
+         examples=["help", "help download", "help search", "help dl"],
+         notes=[t('命令一览页保持精简；需要细节时用 help <命令>。')],
+         see_also=["about"])
+def cmd_help(app: Application, args: List[str], raw: str) -> None:
+    if args:
+        name = args[0].lower()
+        name = ALIASES.get(name, name)
+        fn = COMMANDS.get(name)
+        if not fn:
+            app.error(t('没有这条命令：{_args_0_}', _args_0_=args[0]))
+            hint = [n for n in COMMANDS if n.startswith(args[0].lower()[:2])]
+            if hint:
+                app.info(t('你是不是想输入：') + list_sep().join(hint[:5]))
+            return
+        _help_one(app, name, fn)
+        return
+
+    groups = [
+        (t('播放控制'), [
+            "search", "n", "play", "pause", "next", "prev", "stop",
+            "seek", "vol", "mode", "retry", "list",
+        ]),
+        (t('发现音乐'), ["top", "pl", "artist", "album", "daily", "fm", "rec", "mine", "likes",
+                    "add"]),
+        (t('歌词与信息'), ["info", "lyric", "comment"]),
+        (t('下载'), ["download"]),
+        (t('账号'), ["login", "logout", "me"]),
+        (t('界面与其它'), ["clear", "view", "theme", "backend", "quality", "about",
+                    "quit"]),
+    ]
+    app.heading(t('{APP_NAME} v{APP_VERSION} · 命令一览', APP_NAME=APP_NAME, APP_VERSION=APP_VERSION))
+    seen = set()
+    for title, names in groups:
+        app.println(f"── {title} " + "─" * max(0, out_width(app) - 4 - disp_width(title)),
+                    "gray")
+        for name in names:
+            fn = COMMANDS.get(name)
+            if not fn or name in seen:
+                continue
+            seen.add(name)
+            alias = [a for a, t in ALIASES.items() if t == name]
+            left = name + (f"/{alias[0]}" if alias else "")
+            app.println(f"  {left:<14}{getattr(fn, 'desc', '')}", "white")
+    app.blank()
+    app.println(t('  细节：help <命令>；补全：Tab；PgUp/Ctrl-B 全屏回看输出（q 返回）；退出：quit'), "gray")
+    app.println(t('  例：search 海阔天空 → play 2 → lyric → list'), "gray")
+
+
+@command("about", t('关于本程序'), "about", aliases=("version",),
+         detail=[t('显示程序名称、版本号，以及当前生效的关键路径与播放内核。')],
+         examples=["about"],
+         notes=[t('配置目录可用环境变量 NCM_CONFIG_DIR 覆盖。')],
+         see_also=["help", "backend", "quality"])
+def cmd_about(app: Application, args: List[str], raw: str) -> None:
+    if not reject_extra_args(app, args, "about"):
+        return
+    app.heading(f"{APP_NAME} v{APP_VERSION}")
+    app.println(t('一个网易云音乐播放器'), "white")
+    app.println(t('配置文件：{_app_cfg_path}', _app_cfg_path=app.cfg.path), "gray")
+    app.println(t('下载目录：{_app_download_dir}', _app_download_dir=app.download_dir), "gray")
+    app.println(t('播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()), "gray")
+    app.println(t('接口地址：{API_HOST}', API_HOST=API_HOST), "gray")
+
+
+# -- 搜索 ---------------------------------------------------------------

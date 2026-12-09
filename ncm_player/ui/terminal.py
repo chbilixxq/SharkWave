@@ -1,0 +1,829 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import os
+import queue
+import shutil
+import signal
+import sys
+import termios
+import threading
+import tty
+from typing import Any, List, Optional, Tuple, TYPE_CHECKING
+
+from ..ansi import ansi_cut, ansi_width, center_ansi, fit_line
+from ..commands.comment import comment_page_lines, load_comments, send_comment
+from ..commands.registry import ALIASES, COMMANDS
+from ..constants import APP_NAME
+from ..keys import KeyEvent, parse_input
+from ..render import (
+    adaptive_layout,
+    progress_bar,
+    render_lyric_panel,
+    render_player_panel,
+)
+from ..textwidth import disp_width, fmt_time, slice_disp
+from ..util import clamp
+from ..i18n import list_sep, t
+if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
+    from ..app import Application
+
+# --------------------------------------------------------------------------
+# 交互式终端界面（全屏 TUI：输出区 + 实况面板 + 命令行）
+# --------------------------------------------------------------------------
+
+class TerminalUI:
+    TICK = 0.28                      # 刷新周期（秒）
+
+    def __init__(self, app: Application):
+        self.app = app
+        self.theme = app.theme
+        self.input_text = ""
+        self.cursor = 0
+        self.history: List[str] = self._load_history()
+        self.hist_pos: Optional[int] = None
+        self.hist_stash = ""
+        self.prev_frame: List[str] = []
+        self._pending = b""
+        self._raw = False
+        self._saved_termios = None
+        self._resized = True
+        self._quit_hint = False
+        self.key_queue: "queue.Queue[List[KeyEvent]]" = queue.Queue()
+        self.cols, self.rows = self._terminal_size()
+        self.app.supports_secret = True      # TUI 支持“● 掩码”安全输入
+        self.app.supports_browse = True      # TUI 支持全屏回看输出
+
+    # -- 终端管理 ------------------------------------------------------
+    def _terminal_size(self) -> Tuple[int, int]:
+        try:
+            ts = os.get_terminal_size(0)
+            return max(20, ts.columns), max(6, ts.lines)
+        except OSError:
+            pass
+        return shutil.get_terminal_size((80, 24)).columns, \
+            shutil.get_terminal_size((80, 24)).lines
+
+    def _write(self, text: str) -> None:
+        try:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+        except (BrokenPipeError, ValueError):
+            self.app.running = False
+
+    def _enter(self) -> None:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            try:
+                self._saved_termios = termios.tcgetattr(0)
+                tty.setraw(0)
+                self._raw = True
+            except (termios.error, OSError):
+                self._raw = False
+            self._write("\x1b[?1049h")        # 切换备用屏幕
+            self._write("\x1b[?25l")          # 隐藏光标（渲染时临时显示）
+        signal.signal(signal.SIGWINCH, self._on_winch)
+
+    def _leave(self) -> None:
+        self._write("\x1b[?25h")
+        if self._raw:
+            self._write("\x1b[?1049l")
+            if self._saved_termios is not None:
+                try:
+                    termios.tcsetattr(0, termios.TCSADRAIN, self._saved_termios)
+                except (termios.error, OSError):
+                    pass
+        else:
+            self._write("\n")
+
+    def _on_winch(self, *_args: Any) -> None:
+        self._resized = True
+        if os.environ.get("NCM_DEBUG"):
+            try:
+                sys.stderr.write("[debug] SIGWINCH\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+
+    def _reader(self) -> None:
+        """后台线程：读取标准输入原始字节。"""
+        while self.app.running:
+            try:
+                data = os.read(0, 4096)
+            except (OSError, ValueError):
+                break
+            if not data:
+                self.key_queue.put([KeyEvent("key", name="eof")])
+                break
+            events, self._pending = parse_input(self._pending + data)
+            if events:
+                self.key_queue.put(events)
+        self.app.running = False
+
+    # -- 历史记录 ------------------------------------------------------
+    def _history_path(self) -> str:
+        return os.path.join(self.app.cfg_dir, "history.txt")
+
+    def _load_history(self) -> List[str]:
+        try:
+            with open(self._history_path(), encoding="utf-8") as fh:
+                lines = [ln.rstrip("\n") for ln in fh if ln.strip()]
+            return lines[-200:]
+        except OSError:
+            return []
+
+    def _save_history(self, line: str) -> None:
+        if not line.strip():
+            return
+        if self.history and self.history[-1] == line:
+            return
+        self.history.append(line)
+        self.history = self.history[-200:]
+        try:
+            with open(self._history_path(), "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except OSError:
+            pass
+
+    # -- 输入处理 ------------------------------------------------------
+    def handle_events(self, events: List[KeyEvent]) -> None:
+        if self.app.qr_active:
+            for ev in events:
+                self._handle_qr_event(ev)
+            return
+        if self.app.cm_active:
+            for ev in events:
+                self._handle_cm_event(ev)
+            return
+        if self.app.browse:
+            for ev in events:
+                self._handle_browse_event(ev)
+            return
+        if self.app.secret_active:
+            for ev in events:
+                if not self._handle_secret(ev):
+                    return
+            return
+        for ev in events:
+            if ev.kind == "key":
+                if not self._handle_key(ev.name):
+                    return
+            elif ev.kind == "kind_char":
+                self._insert(ev.char)
+
+    # -- 全屏二维码视图（扫码登录） -------------------------------------
+    def _close_qr(self) -> None:
+        app = self.app
+        if not app.qr_active:
+            return
+        app.qr_active = False
+        if app.qr_url and app.qr_status and t('过期') not in app.qr_status \
+                and t('成功') not in app.qr_status:
+            app.println(t('（二维码视图已关闭，后台仍会继续等待扫码；输入 login qr 可重新打开视图）'), "gray")
+            app.println(t('备用：在手机浏览器/App 打开 {_app_qr_url} 完成确认；若在电脑浏览器打开，会登录网页版（登录态留在浏览器），可用 login cookie <MUSIC_U> 导入程序', _app_qr_url=app.qr_url), "gray")
+
+    def _handle_qr_event(self, ev: KeyEvent) -> None:
+        # 二维码视图只负责“看”：q / Esc / Enter 返回，其余忽略
+        if ev.kind == "kind_char":
+            if ev.char in ("q", "Q"):
+                self._close_qr()
+            return
+        name = ev.name
+        if name in ("q", "esc", "enter", "ctrl-c", "ctrl-b", "backspace"):
+            self._close_qr()
+        elif name == "ctrl-l":
+            self._resized = True
+        elif name == "eof":
+            self.app.running = False
+
+    def _build_qr_frame(self, cols: int, rows: int) -> List[str]:
+        """整屏显示二维码 + 链接 + 状态；行数不够时给出明确提示而非残缺二维码。"""
+        app = self.app
+        frame = [""] * rows
+        lines = app.qr_lines
+        need = app.qr_need_rows or (len(lines) + 3)
+        header = self.theme.paint(center_ansi(
+            t(' {APP_NAME} · 扫码登录 ', APP_NAME=APP_NAME), cols), "bold", "bcyan")
+        status = (
+            self.theme.paint(" ", "bold")
+            + self.theme.paint(app.qr_status or t('等待扫码…'), "byellow", "bold")
+            + self.theme.paint(t('\u3000· 约 3 分钟有效 · q 返回（后台继续等待）'), "gray")
+        )
+        avail_qr = rows - 3          # 表头 + 链接 + 状态
+        if len(lines) > avail_qr:
+            # 中途被缩小窗口：宁可显示“放不下”的说明，也不给半截二维码
+            frame[0] = header
+            warn = self.theme.paint(
+                t(' 终端行数不足：二维码需约 {need} 行，当前 {rows} 行，显示不完整将无法扫描。请放大终端后重新 login qr', need=need, rows=rows), "bred")
+            frame[1] = center_ansi(ansi_cut(warn, cols - 2), cols)
+            frame[2] = center_ansi(self.theme.paint(app.qr_url, "bcyan"), cols)
+            frame[rows - 1] = fit_line(status, cols)
+            return frame
+        frame[0] = header
+        for i, ln in enumerate(lines):
+            frame[1 + i] = center_ansi(ln, cols)
+        url_row = 1 + len(lines)
+        if url_row < rows - 1:
+            frame[url_row] = center_ansi(
+                self.theme.paint(app.qr_url, "dim"), cols)
+        frame[rows - 1] = fit_line(status, cols)
+        return frame
+
+    # -- 全屏评论页 ----------------------------------------------------
+    def _close_cm(self) -> None:
+        app = self.app
+        if not app.cm_active:
+            return
+        app.cm_active = False
+        app.cm_composing = False
+        song = app.cm_song
+        if song:
+            app.println(t('（评论页已关闭：《{_song_name} - {_song_artist}》共 {_app_cm_total} 条，输入 cm 可再次打开）', _song_name=song.name, _song_artist=song.artist, _app_cm_total=app.cm_total), "gray")
+
+    def _cm_page_rows(self) -> int:
+        return max(1, self.rows - 3)
+
+    def _handle_cm_event(self, ev: KeyEvent) -> None:
+        """评论页按键：浏览 j/k/PgUp/PgDn、l 加载更多、i 发表、q 返回。"""
+        app = self.app
+        if app.cm_composing:                     # 正在写评论
+            if ev.kind == "kind_char":
+                if ev.char.isprintable() and len(app.cm_input) < 300:
+                    app.cm_input += ev.char
+                return
+            name = ev.name
+            if name == "enter":
+                send_comment(app)
+            elif name == "backspace":
+                app.cm_input = app.cm_input[:-1]
+            elif name in ("esc", "ctrl-c"):
+                app.cm_input = ""
+                app.cm_composing = False
+                app.cm_status = t('已取消输入')
+            elif name == "eof":
+                app.running = False
+            return
+
+        page = self._cm_page_rows()
+        total_rows = len(comment_page_lines(app))
+
+        def move(delta: int) -> None:
+            app.cm_offset = int(clamp((app.cm_offset or 0) + delta,
+                                      0, max(0, total_rows - 1)))
+
+        def load_more() -> None:
+            if app.cm_loading:
+                app.cm_status = t('正在加载评论…')
+                return
+            if not app.cm_more:
+                app.cm_status = t('已到底了（r 可刷新）')
+                return
+            app.cm_status = t('正在加载更多评论…')
+            app.run_job(t('加载评论'), lambda: load_comments(app, reset=False))
+
+        if ev.kind == "kind_char":
+            ch = ev.char
+            if ch in ("q", "Q"):
+                self._close_cm()
+            elif ch == "j":
+                move(+1)
+            elif ch == "k":
+                move(-1)
+            elif ch == " ":
+                move(+page)
+            elif ch == "g":
+                app.cm_offset = 0
+            elif ch == "G":
+                app.cm_offset = max(0, total_rows - page)
+            elif ch == "l":
+                load_more()
+            elif ch in ("r", "R"):
+                app.cm_status = t('正在刷新…')
+                app.run_job(t('加载评论'), lambda: load_comments(app, reset=True))
+            elif ch in ("i", "I", "c", "C"):
+                app.cm_composing = True
+                app.cm_input = ""
+                app.cm_status = t('输入内容后回车发表（Esc 取消）')
+            return
+
+        name = ev.name
+        if name in ("q", "esc", "ctrl-b", "ctrl-c"):
+            self._close_cm()
+        elif name in ("pgdn",):
+            move(+page)
+        elif name == "pgup":
+            move(-page)
+        elif name == "down":
+            move(+1)
+        elif name == "up":
+            move(-1)
+        elif name == "home":
+            app.cm_offset = 0
+        elif name == "end":
+            app.cm_offset = max(0, total_rows - page)
+        elif name == "enter":
+            load_more()
+        elif name == "ctrl-l":
+            self._resized = True
+        elif name == "eof":
+            app.running = False
+
+    def _build_cm_frame(self, cols: int, rows: int) -> List[str]:
+        """整屏评论页：表头 + 评论窗口 + 状态行 + 输入/提示行。"""
+        app = self.app
+        theme = self.theme
+        frame = [""] * rows
+        song = app.cm_song
+        title = t(' 评论 · {_song_name_if_song_else___} - {_song_artist_if_song_else___} ', _song_name_if_song_else___=song.name if song else '', _song_artist_if_song_else___=song.artist if song else '')
+        if app.cm_loading and not app.cm_comments:
+            meta = t('加载中…')
+        else:
+            meta = t('共 {_app_cm_total} 条 · 已加载 {_len_app_cm_comments_}', _app_cm_total=app.cm_total, _len_app_cm_comments_=len(app.cm_comments))
+            if app.cm_loading:
+                meta += t(' · 加载中…')
+        header = (theme.paint(slice_disp(title, max(12, cols // 2)), "bold", "bmagenta")
+                  + theme.paint(slice_disp("· " + meta, cols // 2), "gray"))
+        frame[0] = fit_line(header, cols)
+
+        avail = max(1, rows - 3)
+        lines = comment_page_lines(app)
+        app.cm_offset = int(clamp(app.cm_offset or 0, 0, max(0, len(lines) - 1)))
+        window = lines[app.cm_offset:app.cm_offset + avail]
+        for i in range(avail):
+            frame[1 + i] = fit_line(window[i] if i < len(window) else "", cols)
+
+        status = (theme.paint(" ", "gray")
+                  + theme.paint(app.cm_status or " ", "byellow"))
+        frame[rows - 2] = fit_line(status, cols)
+        if app.cm_composing:
+            compose = (theme.paint(t(' 发表评论 > '), "bgreen", "bold")
+                       + app.cm_input)
+            frame[rows - 1] = fit_line(ansi_cut(compose, cols - 1)
+                                       if ansi_width(compose) >= cols else compose,
+                                       cols)
+        else:
+            hint = (t(' i 发表评论 · j/k 翻行 · PgUp/PgDn/空格 翻页 · l 加载更多 · r 刷新 · q 返回'))
+            frame[rows - 1] = fit_line(theme.paint(hint, "gray"), cols)
+        return frame
+
+    # -- 全屏浏览（翻页） ----------------------------------------------
+    def _page_rows(self) -> int:
+        """浏览模式一屏能显示的行数。"""
+        return max(1, self.rows - 1)
+
+    def _open_browse(self, move: int = 0) -> None:
+        """进入全屏浏览；move 为相对屏幕底部内容的行偏移。"""
+        app = self.app
+        page = self._page_rows()
+        total = len(app.messages)
+        if app.browse and app.browse_offset is not None:
+            base = app.browse_offset
+        else:
+            base = max(0, total - page) + app.scroll
+        app.browse = True
+        app.browse_offset = int(clamp(base + move, 0, max(0, total - 1)))
+
+    def _close_browse(self) -> None:
+        self.app.browse = False
+        self.app.browse_offset = None
+
+    def _browse_page(self, delta_pages: int) -> None:
+        app = self.app
+        page = self._page_rows()
+        total = len(app.messages)
+        base = app.browse_offset if app.browse_offset is not None else 0
+        app.browse_offset = int(clamp(base + delta_pages * page,
+                                      0, max(0, total - 1)))
+
+    def _handle_browse_event(self, ev: KeyEvent) -> None:
+        """浏览模式按键：j/k 翻行、PgUp/PgDn/空格 翻页、g/G 首尾、q 返回。"""
+        app = self.app
+        total = len(app.messages)
+        if ev.kind == "kind_char":
+            ch = ev.char
+            if ch in ("q", "Q"):
+                self._close_browse()
+            elif ch == "j":
+                app.browse_offset = int(clamp(
+                    (app.browse_offset or 0) + 1, 0, max(0, total - 1)))
+            elif ch == "k":
+                app.browse_offset = int(clamp(
+                    (app.browse_offset or 0) - 1, 0, max(0, total - 1)))
+            elif ch == " ":
+                self._browse_page(+1)
+            elif ch == "g":
+                app.browse_offset = 0
+            elif ch == "G":
+                app.browse_offset = max(0, total - self._page_rows())
+            return
+        name = ev.name
+        if name in ("q", "esc", "ctrl-b", "ctrl-c", "enter", "backspace"):
+            self._close_browse()
+        elif name == "pgdn":
+            self._browse_page(+1)
+        elif name == "pgup":
+            self._browse_page(-1)
+        elif name == "down":
+            app.browse_offset = int(clamp(
+                (app.browse_offset or 0) + 1, 0, max(0, total - 1)))
+        elif name == "up":
+            app.browse_offset = int(clamp(
+                (app.browse_offset or 0) - 1, 0, max(0, total - 1)))
+        elif name == "home":
+            app.browse_offset = 0
+        elif name == "end":
+            app.browse_offset = max(0, total - self._page_rows())
+        elif name == "ctrl-l":
+            self._resized = True
+        elif name == "eof":
+            app.running = False
+
+    def _handle_secret(self, ev: KeyEvent) -> bool:
+        """密码等安全输入：只回显 ●，不写入历史。"""
+        app = self.app
+        if ev.kind == "kind_char":
+            if ev.char.isprintable():
+                app.secret_buf += ev.char
+            return True
+        name = ev.name
+        if name == "enter":
+            cb, buf = app.secret_cb, app.secret_buf
+            app.secret_active = False
+            app.secret_buf = ""
+            app.secret_cb = None
+            if cb:
+                cb(buf)
+            return True
+        if name == "backspace":
+            app.secret_buf = app.secret_buf[:-1]
+        elif name in ("ctrl-c", "ctrl-d", "esc"):
+            cb = app.secret_cb
+            app.secret_active = False
+            app.secret_buf = ""
+            app.secret_cb = None
+            app.warn(t('已取消输入'))
+            if cb:
+                cb("")
+        elif name == "eof":
+            app.running = False
+            return False
+        return True
+
+    def _handle_key(self, name: str) -> bool:
+        """返回 False 表示请求退出循环。"""
+        app = self.app
+        if name == "enter":
+            line = self.input_text
+            self.input_text = ""
+            self.cursor = 0
+            self.hist_pos = None
+            self._save_history(line)
+            self.render(force=True)          # 先回显命令行
+            if line.strip().lower() in ("quit", "exit", "q", t('退出')):
+                app.running = False
+                return False
+            app.execute(line)
+            return True
+        if name == "backspace":
+            if self.cursor > 0:
+                self.input_text = (self.input_text[:self.cursor - 1]
+                                   + self.input_text[self.cursor:])
+                self.cursor -= 1
+            return True
+        if name == "delete":
+            if self.cursor < len(self.input_text):
+                self.input_text = (self.input_text[:self.cursor]
+                                   + self.input_text[self.cursor + 1:])
+            return True
+        if name == "left":
+            self.cursor = max(0, self.cursor - 1)
+        elif name == "right":
+            self.cursor = min(len(self.input_text), self.cursor + 1)
+        elif name == "home":
+            self.cursor = 0
+        elif name == "end":
+            self.cursor = len(self.input_text)
+        elif name == "up":
+            self._history_move(-1)
+        elif name == "down":
+            self._history_move(+1)
+        elif name == "pgup":
+            self._open_browse(-max(3, (self.rows - 2) // 2))
+        elif name == "pgdn":
+            self._open_browse(max(3, (self.rows - 2) // 2))
+        elif name == "ctrl-b":
+            self._open_browse(0)
+        elif name == "tab":
+            self._complete()
+        elif name == "ctrl-c":
+            if self.input_text:
+                self.input_text = ""
+                self.cursor = 0
+            else:
+                self.app.info(t('（输入 quit 退出，help 查看帮助）'))
+            self.hist_pos = None
+        elif name == "ctrl-d":
+            if not self.input_text:
+                app.running = False
+                return False
+        elif name == "ctrl-l":
+            self._resized = True
+        elif name == "ctrl-u":
+            self.input_text = self.input_text[self.cursor:]
+            self.cursor = 0
+        elif name == "ctrl-w":
+            head = self.input_text[:self.cursor].rstrip()
+            if head:
+                idx = max(head.rfind(" "), head.rfind("，"))
+                head = head[:idx + 1] if idx >= 0 else ""
+            self.input_text = head + self.input_text[self.cursor:]
+            self.cursor = len(head)
+        elif name == "ctrl-a":
+            self.cursor = 0
+        elif name == "ctrl-e":
+            self.cursor = len(self.input_text)
+        elif name == "ctrl-p":
+            self._history_move(-1)
+        elif name == "ctrl-n":
+            self._history_move(+1)
+        elif name == "eof":
+            app.running = False
+            return False
+        return True
+
+    def _history_move(self, delta: int) -> None:
+        if not self.history:
+            return
+        if self.hist_pos is None:
+            if delta > 0:
+                return
+            self.hist_stash = self.input_text
+            self.hist_pos = len(self.history)
+        self.hist_pos += delta
+        if self.hist_pos >= len(self.history):
+            self.hist_pos = None
+            self.input_text = self.hist_stash
+            self.cursor = len(self.input_text)
+            return
+        self.hist_pos = max(0, self.hist_pos)
+        self.input_text = self.history[self.hist_pos]
+        self.cursor = len(self.input_text)
+
+    def _insert(self, char: str) -> None:
+        if char.isprintable():
+            self.input_text = (self.input_text[:self.cursor] + char
+                               + self.input_text[self.cursor:])
+            self.cursor += len(char)
+
+    def _complete(self) -> None:
+        """Tab 补全：命令名 / 常用子命令。"""
+        text = self.input_text
+        parts = text.split(" ")
+        if len(parts) == 1:
+            prefix = parts[0]
+            if not prefix:
+                return
+            cands = sorted({c for c in list(COMMANDS) + list(ALIASES)
+                            if c.startswith(prefix)})
+            if len(cands) == 1:
+                self.input_text = cands[0] + " "
+                self.cursor = len(self.input_text)
+            elif cands:
+                self.app.info(t('可补全：') + list_sep().join(cands[:8]))
+            return
+        cmd = COMMANDS.get(parts[0]) or COMMANDS.get(ALIASES.get(parts[0], ""))
+        subcmds = getattr(cmd, "subcmds", None) if cmd else None
+        if subcmds:
+            prefix = parts[-1]
+            cands = sorted(c for c in subcmds if c.startswith(prefix))
+            if len(cands) == 1:
+                parts[-1] = cands[0]
+                self.input_text = " ".join(parts)
+                self.cursor = len(self.input_text)
+            elif cands:
+                self.app.info(t('可补全：') + list_sep().join(cands[:8]))
+
+    # -- 渲染 ----------------------------------------------------------
+    def build_frame(self) -> List[str]:
+        app, engine, cfg = self.app, self.app.engine, self.app.cfg
+        # 尺寸检测：优先响应 SIGWINCH，同时每帧轮询一次 ioctl 作为兜底
+        # （有些终端复用器 / 容器环境不会投递 SIGWINCH）
+        cols_now, rows_now = self._terminal_size()
+        if (cols_now, rows_now) != (self.cols, self.rows):
+            self.cols, self.rows = cols_now, rows_now
+            self._resized = True
+        if self._resized:
+            self._resized = False
+            self.prev_frame = []
+            self._write("\x1b[2J")
+        layout = adaptive_layout(self.cols, self.rows)
+        cols, rows = layout["cols"], layout["rows"]
+        if os.environ.get("NCM_DEBUG"):
+            try:
+                sys.stderr.write(f"[debug] resize -> {cols}x{rows}\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+        out_h, live_h = layout["out_h"], layout["live_h"]
+        app.output_width = cols                      # 供命令排版使用
+        app.output_height = out_h
+        app.screen_rows = rows
+
+        # 0a) 全屏二维码视图（扫码登录）优先级最高
+        if app.qr_active:
+            return self._build_qr_frame(cols, rows)
+
+        # 0b) 全屏评论页（浏览全部 + 发表）
+        if app.cm_active:
+            return self._build_cm_frame(cols, rows)
+
+        # 0) 全屏浏览模式：整屏显示输出历史 + 底部状态行
+        if app.browse:
+            return self._build_browse_frame(cols, rows)
+
+        frame: List[str] = [""] * rows
+
+        # 1) 输出区（自上而下滚动缓冲）
+        msgs = app.messages
+        if app.scroll <= 0:
+            shown = msgs[-out_h:] if out_h else []
+        else:
+            end = max(out_h, len(msgs) - app.scroll)
+            shown = msgs[max(0, end - out_h):end]
+        out_lines = [""] * (out_h - len(shown)) + list(shown)
+        for i in range(out_h):
+            frame[i] = fit_line(out_lines[i] if i < len(out_lines) else "", cols)
+
+        # 2) 实况区
+        start = out_h
+        mode = layout["mode"]
+        if mode == "wide":
+            left_w, right_w = layout["left_w"], layout["right_w"]
+            left = render_player_panel(engine, left_w, live_h, self.theme, cfg)
+            right = render_lyric_panel(engine, right_w, live_h, self.theme, cfg)
+            for i in range(live_h):
+                l = fit_line(left[i] if i < len(left) else "", left_w)
+                r = fit_line(right[i] if i < len(right) else "", right_w)
+                frame[start + i] = l + r
+        elif mode == "stack" and live_h >= 8:
+            player_h = max(5, live_h * 2 // 5)
+            lyric_h = live_h - player_h
+            top = render_player_panel(engine, cols, player_h, self.theme, cfg)
+            bottom = render_lyric_panel(engine, cols, lyric_h, self.theme, cfg)
+            for i in range(player_h):
+                frame[start + i] = fit_line(top[i] if i < len(top) else "", cols)
+            for i in range(lyric_h):
+                frame[start + player_h + i] = fit_line(
+                    bottom[i] if i < len(bottom) else "", cols)
+        else:   # mini：极简两行状态 + 歌词行
+            for i in range(live_h):
+                frame[start + i] = fit_line(self._mini_line(i, cols, live_h), cols)
+
+        # 3) 输入行
+        frame[rows - 1] = self._prompt_line(cols)
+        return frame
+
+    def _build_browse_frame(self, cols: int, rows: int) -> List[str]:
+        """全屏浏览：显示输出缓冲区 + 一行状态提示。"""
+        app = self.app
+        page = max(1, rows - 1)
+        total = len(app.messages)
+        offset = app.browse_offset
+        if offset is None:
+            offset = max(0, total - page)
+        offset = int(clamp(offset, 0, max(0, total - 1)))
+        app.browse_offset = offset
+        window = app.messages[offset:offset + page]
+        frame: List[str] = [""] * rows
+        for i in range(page):
+            frame[i] = fit_line(window[i] if i < len(window) else "", cols)
+        first = offset + 1 if total else 0
+        last = offset + len(window)
+        status = (
+            self.theme.paint(t(' 浏览 '), "bold", "bmagenta")
+            + self.theme.paint(t('{first}-{last}/{total} 行', first=first, last=last, total=total), "bold")
+            + self.theme.paint(
+                t('  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回'), "gray")
+        )
+        frame[rows - 1] = fit_line(status, cols)
+        return frame
+
+    def _mini_line(self, idx: int, cols: int, live_h: int) -> str:
+        engine, cfg = self.app.engine, self.app.cfg
+        if idx == 0:
+            song = engine.current
+            if not song:
+                return self.theme.paint(t('未在播放 · help 查看命令'), "gray")
+            icon = engine.status_icon()
+            return (self.theme.paint(icon, "bgreen", "bold")
+                    + f" {slice_disp(song.name, max(4, cols - 12))} - "
+                    + slice_disp(song.artist, max(4, cols // 3)))
+        if idx == 1:
+            pos, dur = engine.position(), engine.duration
+            bar = progress_bar(engine.progress(), max(8, cols - 20), self.theme)
+            return (self.theme.paint(f"{fmt_time(pos)}/{fmt_time(dur)}", "yellow")
+                    + " " + bar
+                    + self.theme.paint(f" {engine.volume}%", "cyan"))
+        sheet = engine.lyric
+        n = idx - 2
+        if sheet and not sheet.empty():
+            i = sheet.index_at(engine.position())
+            li = i + n - (live_h - 3) // 2 if i >= 0 else n
+            if 0 <= li < len(sheet.lines):
+                cur = (li == i)
+                text = slice_disp(sheet.lines[li].main or "…", cols - 2)
+                if cur:
+                    return self.theme.paint(f"›{text}", "byellow", "bold")
+                return self.theme.paint(f" {text}", "gray")
+        return ""
+
+    def _prompt_line(self, cols: int) -> str:
+        if self.app.secret_active:
+            label = self.app.secret_label or t('请输入：')
+            if self.app.secret_mask:
+                echo = "●" * len(self.app.secret_buf)
+            else:
+                echo = self.app.secret_buf
+            line = self.theme.paint(label, "byellow") + echo
+            return ansi_cut(line, cols - 1) if ansi_width(line) >= cols else line
+        prompt = self.theme.paint("> ", "bgreen", "bold")
+        text = self.input_text
+        before, at, after = text[:self.cursor], text[self.cursor:self.cursor + 1], text[self.cursor + 1:]
+        body = before + (self.theme.paint(at, "reverse") if at else "") + after
+        line = prompt + body
+        # 保留行末一个空格，避免光标换行
+        if ansi_width(line) >= cols:
+            line = ansi_cut(line, cols - 1)
+        return line
+
+    def _cursor_col(self) -> int:
+        if self.app.secret_active:
+            label = self.app.secret_label or t('请输入：')
+            return min(self.cols, disp_width(label) + len(self.app.secret_buf) + 1)
+        base = 2 + disp_width(self.input_text[:self.cursor])
+        return min(self.cols, base + 1)
+
+    def render(self, force: bool = False) -> None:
+        if not self.app.running:
+            return
+        app = self.app
+        if (app.browse_pending is not None and not app.qr_active
+                and not app.cm_active):
+            # 有超长输出待展示：进入全屏浏览并定位到该次输出的开头
+            offset = int(clamp(app.browse_pending or 0, 0,
+                               max(0, len(app.messages) - 1)))
+            app.browse_pending = None
+            app.browse = True
+            app.browse_offset = offset
+        try:
+            frame = self.build_frame()
+        except (OSError, ValueError):
+            self.app.running = False
+            return
+        if force or frame != self.prev_frame:
+            out: List[str] = []
+            full = force or not self.prev_frame or len(frame) != len(self.prev_frame)
+            if full:
+                out.append("\x1b[2J")
+                for i, line in enumerate(frame):
+                    out.append(f"\x1b[{i + 1};1H\x1b[2K{line}")
+            else:
+                for i, (new, old) in enumerate(zip(frame, self.prev_frame)):
+                    if new != old:
+                        out.append(f"\x1b[{i + 1};1H\x1b[2K{new}")
+            out.append(f"\x1b[{len(frame)};{self._cursor_col()}H\x1b[?25h")
+            self._write("".join(out))
+            self.prev_frame = frame
+
+    # -- 主循环 --------------------------------------------------------
+    def run(self) -> None:
+        self._enter()
+        reader = threading.Thread(target=self._reader, daemon=True)
+        reader.start()
+        try:
+            self.app.startup()
+            self.render(force=True)
+            while self.app.running:
+                events: List[KeyEvent] = []
+                try:
+                    events = self.key_queue.get(timeout=self.TICK)
+                except queue.Empty:
+                    pass
+                while True:                     # 一次循环内清空按键队列
+                    try:
+                        events += self.key_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                if events:
+                    self.handle_events(events)
+                    if not self.app.running:
+                        break
+                self.app.pump_events()
+                self.render()
+        except KeyboardInterrupt:
+            self.app.info(t('（Ctrl-C）输入 quit 退出'))
+        finally:
+            try:
+                self.app.shutdown()
+            finally:
+                self._leave()

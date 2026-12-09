@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import os
+import queue
+import threading
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from .api import NcmApi
+from .audio import configured_download_dir
+from .client import ApiError
+from .commands.registry import ALIASES, COMMANDS
+from .config import Config
+from .constants import APP_NAME, APP_VERSION
+from .engine import PlayerEngine
+from .models import LyricSheet, ResultSet, Song
+from .textwidth import fmt_time
+from .theme import Theme
+from .util import config_home
+from .i18n import list_sep, t
+
+# --------------------------------------------------------------------------
+# 应用核心：消息缓冲 / 事件 / 任务队列
+# --------------------------------------------------------------------------
+
+class Application:
+    """命令与状态的中枢（与具体终端形式解耦）。"""
+
+    MAX_MESSAGES = 600
+
+    def __init__(self, args: Any):
+        self.args = args
+        self.cfg_dir = config_home()
+        self.cfg = Config(self.cfg_dir)
+        if getattr(args, "backend", None):
+            self.cfg.set("backend", args.backend, save=True)
+        if getattr(args, "mono", False):
+            self.cfg.set("theme", "mono", save=True)
+        color_ok = (self.cfg.get("theme", "color") == "color"
+                    and not os.environ.get("NO_COLOR"))
+        self.theme = Theme(enabled=color_ok)
+        self.api = NcmApi(self.cfg_dir)
+        self.engine = PlayerEngine(self.api, self.cfg, self.cfg_dir)
+
+        self.messages: List[str] = []
+        self.scroll: int = 0            # 0=贴底；>0 向上翻的行数
+        self.results: Optional[ResultSet] = None
+        self.user: Dict[str, Any] = {}
+        self.running: bool = True
+        self.busy: str = ""             # 状态栏上的“正在…”提示
+        self.output_width = int(os.environ.get("COLUMNS") or 100)
+        self.output_height = int(os.environ.get("LINES") or 30)
+        # 安全输入（密码）交互：TUI 会在命令行上以 ● 回显
+        self.supports_secret = False
+        self.secret_active = False
+        self.secret_label = ""
+        self.secret_buf = ""
+        self.secret_mask = True            # False=明文回显（如短信验证码）
+        self.secret_cb: Optional[Callable[[str], None]] = None
+        # 全屏浏览模式（PgUp / Ctrl-B 进入，j/k 翻行、q 返回）
+        self.supports_browse = False       # TUI 才开启
+        self.browse_pending: Optional[int] = None   # 长输出自动切入浏览
+        self.browse = False
+        self.browse_offset: Optional[int] = None   # 浏览模式首行下标（None=自动到底部）
+        # 扫码登录：全屏二维码视图（二维码比普通输出高得多，必须独占整屏）
+        self.qr_poll_id = 0              # 轮询代次：新的 login qr 取代旧轮询
+        self.qr_active = False
+        self.qr_lines: List[str] = []
+        self.qr_url = ""
+        self.qr_status = ""
+        self.qr_need_rows = 0
+        self.screen_rows = int(os.environ.get("LINES") or 30)
+        # 评论页：全屏浏览全部评论 + 发表评论
+        self.cm_active = False
+        self.cm_song: Optional[Song] = None
+        self.cm_comments: List[Dict[str, Any]] = []
+        self.cm_total = 0
+        self.cm_loaded = 0            # 已加载条数（不含热评）
+        self.cm_more = False
+        self.cm_loading = False
+        self.cm_offset = 0            # 视口首行（按渲染后的行号）
+        self.cm_page = 20
+        self.cm_composing = False
+        self.cm_input = ""
+        self.cm_status = ""
+        # 启动参数里预置的命令（-c），在 startup 时统一执行
+        self.pending_commands: List[str] = list(
+            getattr(args, "command", None) or [])
+        self._jobs: "queue.Queue[Tuple[str, Callable[[], Any]]]" = queue.Queue()
+        self._jobs_pending: int = 0
+        self._jobs_lock = threading.Lock()
+        self._job_thread = threading.Thread(target=self._job_worker, daemon=True)
+        self._job_thread.start()
+        self._main_lock = threading.RLock()
+        # 当前打开的歌单 / 专辑（id, name, 封面地址），供 download pl / al 使用
+        self.pl_meta: Optional[Tuple[int, str, str]] = None
+        self.al_meta: Optional[Tuple[int, str, str]] = None
+
+    @property
+    def download_dir(self) -> str:
+        """当前下载目录（默认程序目录 / download）。"""
+        return configured_download_dir(self.cfg)
+
+    # -- 输出缓冲 ------------------------------------------------------
+    def println(self, text: str = "", *styles: str) -> None:
+        for i, line in enumerate(str(text).split("\n")):
+            painted = self.theme.paint(line, *styles) if styles else line
+            if i == 0 and self.messages and self.messages[-1] == "" and not text:
+                continue
+            self.messages.append(painted)
+        if len(self.messages) > self.MAX_MESSAGES:
+            del self.messages[:len(self.messages) - self.MAX_MESSAGES]
+        self.scroll = 0
+
+    def info(self, text: str) -> None:
+        self.println(text, "bcyan")
+
+    def ok(self, text: str) -> None:
+        self.println(text, "bgreen")
+
+    def warn(self, text: str) -> None:
+        self.println(text, "byellow")
+
+    def error(self, text: str) -> None:
+        self.println(f"✗ {text}", "bred")
+
+    def blank(self) -> None:
+        self.println("")
+
+    def heading(self, text: str) -> None:
+        self.println(text, "bold", "bmagenta")
+
+    def table(self, rows: List[str], header: Optional[str] = None,
+              footer: Optional[str] = None) -> None:
+        if header:
+            self.println(header, "bold", "bcyan")
+        for row in rows:
+            self.println(row)
+        if footer:
+            self.println(footer, "gray")
+
+    # -- 后台任务 ------------------------------------------------------
+    def run_job(self, name: str, fn: Callable[[], Any]) -> None:
+        with self._jobs_lock:
+            self._jobs_pending += 1
+        self._jobs.put((name, fn))
+
+    def has_pending_jobs(self) -> bool:
+        with self._jobs_lock:
+            return self._jobs_pending > 0
+
+    def _job_worker(self) -> None:
+        while True:
+            name, fn = self._jobs.get()
+            try:
+                fn()
+            except ApiError as exc:
+                self.error(f"{name}：{exc.message}")
+            except Exception as exc:      # 网络 / 解析异常兜底
+                self.error(f"{name}：{exc}")
+            finally:
+                with self._jobs_lock:
+                    self._jobs_pending = max(0, self._jobs_pending - 1)
+                self.busy = ""
+
+    # -- 事件泵 --------------------------------------------------------
+    def pump_events(self) -> List[str]:
+        """处理引擎事件，返回需要立刻刷新的原因说明。"""
+        reasons: List[str] = []
+        for ev in self.engine.drain():
+            kind = ev[0]
+            if kind == "log":
+                _, level, text = ev
+                if level == "error":
+                    self.error(text)
+                elif level == "warn":
+                    self.warn(text)
+                elif level == "info":
+                    self.info(text)
+                else:
+                    self.println(text)
+                reasons.append("message")
+            elif kind == "track":
+                song: Song = ev[1]
+                self.println(
+                    self.theme.paint("▶ ", "bgreen", "bold")
+                    + f"{song.name} - {song.artist} "
+                    + self.theme.paint(f"({fmt_time(song.duration_s)})", "gray"))
+                reasons.append("track")
+            elif kind == "lyric":
+                sheet: LyricSheet = ev[1]
+                if sheet.has_translation and self.cfg.get("translation", True):
+                    reasons.append("lyric")
+            elif kind == "backend_end":
+                reasons.append("end")
+                self.engine.handle_backend_end(ev[1])
+            elif kind == "backend_error":
+                reasons.append("error")
+                self.engine.handle_backend_error(ev[1])
+        return reasons
+
+    # -- 命令分发 ------------------------------------------------------
+    def execute(self, line: str) -> None:
+        line = line.strip()
+        if not line:
+            return
+        parts = line.split()
+        cmd, args = parts[0].lower(), parts[1:]
+        if cmd in ("quit", "exit", "q", t('退出'), "bye"):
+            self.running = False
+            return
+        handler = COMMANDS.get(cmd)
+        if handler is None:
+            alias = ALIASES.get(cmd)
+            handler = COMMANDS.get(alias) if alias else None
+        if handler is None:
+            self.error(t('未知命令：{cmd}（输入 help 查看帮助）', cmd=cmd))
+            suggestion = [name for name in COMMANDS if name.startswith(cmd[:2])]
+            if suggestion:
+                self.info(t('你是不是想输入：') + list_sep().join(suggestion[:5]))
+            return
+        before = len(self.messages)
+        try:
+            handler(self, args, line)
+        except ApiError as exc:
+            self.error(exc.message)
+        except KeyboardInterrupt:
+            self.warn(t('已取消'))
+        except Exception as exc:      # 命令级兜底，避免整个界面崩溃
+            self.error(t('命令执行出错：{exc}', exc=exc))
+            if os.environ.get("NCM_DEBUG"):
+                import traceback
+                self.println(traceback.format_exc(), "gray")
+        emitted = len(self.messages) - before
+        if self.supports_browse and emitted > max(8, (self.output_height or 20) - 2):
+            # 输出比窗口高：自动切入全屏浏览，从本次输出的开头看起（q 返回）
+            self.browse_pending = before
+
+    # -- 启动流程 ------------------------------------------------------
+    def startup(self) -> None:
+        self.println(
+            self.theme.paint(f" {APP_NAME} ", "bold", "bcyan")
+            + self.theme.paint(f"v{APP_VERSION}", "gray")
+            + "   "
+            + self.theme.paint(t('help 查看命令 · PgUp/Ctrl-B 回看输出 · quit 退出'),
+                               "gray"))
+        # 播放内核探测
+        pref = str(self.cfg.get("backend", "auto"))
+        chosen = type(self.engine.backend) if self.engine.backend else None
+        if chosen and chosen.name == "sim":
+            self.warn(t('未找到可用的音频播放程序（mpv / ffplay / mpg123），已切换到“模拟播放”模式：进度与歌词仍可用，但不会出声'))
+            self.info(t('安装任意一个即可恢复真实出声：apt install mpv / ffmpeg / mpg123'))
+        # 登录状态
+        if self.api.logged_in:
+            self.run_job(t('读取账号'), self._load_profile_quiet)
+        self.pump_events()          # 先消化启动阶段的引擎事件（播放内核提示等）
+        # 启动参数 -c 预置的命令
+        while self.pending_commands:
+            cmd_line = self.pending_commands.pop(0)
+            self.println(self.theme.paint(f"> {cmd_line}", "bgreen", "bold"))
+            self.execute(cmd_line)
+
+    def _load_profile_quiet(self) -> None:
+        try:
+            data = self.api.account()
+            profile = (data.get("profile") or {})
+            if profile:
+                self.user = profile
+        except Exception:
+            pass
+
+    def shutdown(self) -> None:
+        try:
+            self.engine.stop()
+        except Exception:
+            pass
+        self.api.save_cookies()
+        self.cfg.save()

@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""多语言（i18n）支持。
+
+语言来源
+--------
+Linux 上依次读取 ``LC_ALL`` → ``LC_MESSAGES`` → ``LANG`` → ``LANGUAGE``，
+取第一个非空值作为 locale；另外可以用环境变量 ``NCM_LANG`` 强制指定
+（``main.py --lang`` 就是通过它生效的）。
+
+语言映射
+--------
+======================  ==========
+locale                  语言
+======================  ==========
+``zh_CN``               简体中文
+``zh_TW`` / ``zh_HK``   繁体中文
+``en`` / ``en_*``       英语
+其它任何取值            回退到英语
+======================  ==========
+
+实现约定
+--------
+刻意**不做「非中文即英语」这类硬编码分支**：语言通过 :data:`LOCALE_TO_LANG`
+显式登记，消息目录通过 :data:`CATALOG_MODULE` 显式挂载。将来新增语言时，
+只要在这两张表里各加一条、并补一份 ``ncm_player/locale/<语言>.py`` 即可；
+无法识别的 locale 一律回退到 :data:`DEFAULT_LANG`（英语）。
+
+简体中文是源码语言：代码里的中文串本身就是消息键（key），
+因此 ``zh_CN`` 不需要消息目录，:func:`t` 直接返回键本身。
+"""
+from __future__ import annotations
+
+import importlib
+import os
+import threading
+from typing import Any, Dict, Optional
+
+# --------------------------------------------------------------------------
+# 语言登记表
+# --------------------------------------------------------------------------
+
+# 语言代码 -> 显示名
+LANGUAGES: Dict[str, str] = {
+    "en": "English",
+    "zh_CN": "简体中文",
+    "zh_TW": "繁體中文",
+    "zh_HK": "繁體中文（香港）",
+}
+
+# 兜底语言：无法识别的 locale 一律回退到这里
+DEFAULT_LANG = "en"
+
+# 规范化后的 locale -> 语言代码（显式登记，未登记的一律回退 DEFAULT_LANG）
+LOCALE_TO_LANG: Dict[str, str] = {
+    "zh_cn": "zh_CN",
+    "zh_tw": "zh_TW",
+    "zh_hk": "zh_HK",
+    "en": "en",
+}
+
+# 语言代码 -> 消息目录模块名（相对 ncm_player.locale）。
+# None 表示「源码即该语言」，无需目录。
+CATALOG_MODULE: Dict[str, Optional[str]] = {
+    "en": "en",
+    "zh_CN": None,
+    "zh_TW": "zh_TW",
+    "zh_HK": "zh_TW",
+}
+
+# 读取 locale 的环境变量，按优先级从高到低
+LOCALE_ENV_VARS = ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE")
+
+# 强制指定语言的覆盖环境变量（优先级最高）
+OVERRIDE_ENV = "NCM_LANG"
+
+# 明确表示「不区分语言」的特殊 locale
+_NEUTRAL_LOCALES = frozenset({"c", "posix"})
+
+# 列表分隔符：语言代码 -> 分隔符（同样显式登记，缺失时回退 DEFAULT_LANG）
+LIST_SEP: Dict[str, str] = {
+    "en": ", ",
+    "zh_CN": "、",
+    "zh_TW": "、",
+    "zh_HK": "、",
+}
+
+
+# --------------------------------------------------------------------------
+# locale 解析
+# --------------------------------------------------------------------------
+
+def normalize_locale(raw: str) -> str:
+    """把 locale 规范成 ``语言_地区`` 的小写形式。
+
+    ``"zh_CN.UTF-8@euro"`` → ``"zh_cn"``；``"zh-Hans-CN"`` → ``"zh_hans_cn"``。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = text.split("@", 1)[0]        # 去掉修饰符 @euro
+    text = text.split(".", 1)[0]        # 去掉编码 .UTF-8
+    return text.replace("-", "_").lower()
+
+
+def resolve_language(locale: str) -> str:
+    """把 locale 解析成 :data:`LANGUAGES` 里的语言代码。
+
+    先按完整 locale 精确匹配，再按语言主项匹配；都匹配不到时回退到
+    :data:`DEFAULT_LANG`。注意这里没有任何「不是中文就是英语」的判断，
+    回退目标只由 :data:`DEFAULT_LANG` 决定。
+    """
+    norm = normalize_locale(locale)
+    if not norm or norm in _NEUTRAL_LOCALES:
+        return DEFAULT_LANG
+    lang = LOCALE_TO_LANG.get(norm)
+    if lang is not None:
+        return lang
+    base = norm.split("_", 1)[0]
+    lang = LOCALE_TO_LANG.get(base)
+    if lang is not None:
+        return lang
+    return DEFAULT_LANG
+
+
+def resolve_language_strict(locale: str) -> Optional[str]:
+    """严格解析 locale：识别不了就返回 ``None``，而不是回退到默认语言。
+
+    与 :func:`resolve_language` 的区别在于「无法识别」时不会静默回退，
+    供启动参数校验使用 —— 用户显式指定了语言时应当得到明确反馈。
+    ``"C"`` / ``"POSIX"`` 视为「不指定语言」，同样返回 ``None``。
+    """
+    norm = normalize_locale(locale)
+    if not norm or norm in _NEUTRAL_LOCALES:
+        return None
+    lang = LOCALE_TO_LANG.get(norm)
+    if lang is not None:
+        return lang
+    base = norm.split("_", 1)[0]
+    return LOCALE_TO_LANG.get(base)
+
+
+def detect_locale() -> str:
+    """按优先级读取当前终端的 locale；都没有时返回空串。"""
+    override = os.environ.get(OVERRIDE_ENV, "").strip()
+    if override:
+        return override
+    for name in LOCALE_ENV_VARS:
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            continue
+        # LANGUAGE 是冒号分隔的优先级列表，取第一项
+        return raw.split(":", 1)[0].strip() if name == "LANGUAGE" else raw
+    return ""
+
+
+# --------------------------------------------------------------------------
+# 消息目录
+# --------------------------------------------------------------------------
+
+_lock = threading.Lock()
+_state: Dict[str, Any] = {
+    "lang": None,                       # None = 尚未初始化
+    "locale": "",
+    "catalogs": {},                     # 模块名 -> dict
+}
+
+
+def _load_catalog(module: str) -> Dict[str, str]:
+    """载入并缓存 ``ncm_player.locale.<module>`` 里的 MESSAGES。"""
+    cached = _state["catalogs"].get(module)
+    if cached is not None:
+        return cached
+    try:
+        mod = importlib.import_module(f"{__package__}.locale.{module}")
+        table = dict(getattr(mod, "MESSAGES", {}) or {})
+    except ImportError:
+        table = {}
+    _state["catalogs"][module] = table
+    return table
+
+
+def _ensure_language() -> str:
+    lang = _state["lang"]
+    if lang is None:
+        set_language_from_env()
+        lang = _state["lang"]
+    return lang
+
+
+def set_language(lang: str) -> str:
+    """显式切换语言；传入未登记的语言代码时回退到 :data:`DEFAULT_LANG`。"""
+    code = str(lang or "").strip()
+    if code not in LANGUAGES:
+        # 也允许传 locale 形式（zh_CN.UTF-8 等）
+        code = resolve_language(code)
+    if code not in LANGUAGES:
+        code = DEFAULT_LANG
+    _state["lang"] = code
+    _state["locale"] = code
+    return code
+
+
+def set_language_from_env() -> str:
+    """按环境变量（locale 或 ``NCM_LANG``）确定语言。"""
+    locale = detect_locale()
+    lang = resolve_language(locale)
+    _state["lang"] = lang
+    _state["locale"] = locale
+    return lang
+
+
+def current_language() -> str:
+    """当前生效的语言代码。"""
+    return _ensure_language()
+
+
+def current_locale() -> str:
+    """探测到的原始 locale 字符串（可能为空）。"""
+    _ensure_language()
+    return _state["locale"]
+
+
+def available_languages() -> Dict[str, str]:
+    """已实现的语言：代码 -> 显示名（显示名本身即翻译键）。"""
+    return dict(LANGUAGES)
+
+
+def translated_languages() -> Dict[str, str]:
+    """已实现的语言：代码 -> 按当前语言翻译后的显示名。"""
+    return {code: t(name) for code, name in LANGUAGES.items()}
+
+
+def language_locale_examples() -> Dict[str, str]:
+    """每个语言代码可接受的 locale 写法示例，供 ``--help`` 与报错提示使用。"""
+    return {
+        "en": "en / en_US / en_GB",
+        "zh_CN": "zh_CN / zh_CN.UTF-8",
+        "zh_TW": "zh_TW / zh_TW.UTF-8",
+        "zh_HK": "zh_HK / zh_HK.UTF-8",
+    }
+
+
+def list_sep() -> str:
+    """列表项之间的分隔符（中文用顿号，英语用逗号）。"""
+    return LIST_SEP.get(current_language(), LIST_SEP[DEFAULT_LANG])
+
+
+# --------------------------------------------------------------------------
+# 翻译入口
+# --------------------------------------------------------------------------
+
+def t(key: str, *args: Any, **kwargs: Any) -> str:
+    """翻译一条消息。
+
+    查找顺序：当前语言目录 → 默认语言（英语）目录 → 消息键本身。
+    消息键里可以带 ``{name}`` / ``{name:格式}`` / ``{name!r}`` 占位符，
+    参数原样交给 :meth:`str.format`。
+    """
+    lang = _ensure_language()
+    module = CATALOG_MODULE.get(lang)
+    if module is None:
+        # 源码即该语言（简体中文）：键本身就是译文
+        text = key
+    else:
+        text = _load_catalog(module).get(key)
+        if text is None:
+            fallback = CATALOG_MODULE.get(DEFAULT_LANG)
+            text = (_load_catalog(fallback).get(key, key)
+                    if fallback else key)
+    if args or kwargs:
+        try:
+            text = text.format(*args, **kwargs)
+        except (IndexError, KeyError, ValueError):
+            # 译文缺占位符时不要让界面崩掉，退回未格式化的文本
+            pass
+    return text
+
+
+# 常用别名
+_ = t

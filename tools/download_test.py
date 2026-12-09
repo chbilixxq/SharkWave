@@ -6,7 +6,6 @@
 已存在跳过 / 下载目录配置。
 """
 import base64
-import importlib.util
 import json
 import os
 import struct
@@ -17,12 +16,30 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER = os.path.join(ROOT, "netease_player.py")
 
-_spec = importlib.util.spec_from_file_location("ncm_player_dl", PLAYER)
-np = importlib.util.module_from_spec(_spec)
-sys.modules["ncm_player_dl"] = np
-_spec.loader.exec_module(np)
+# 断言与截图依赖简体中文界面：固定语言，避免受终端 locale 影响
+os.environ.setdefault("NCM_LANG", "zh_CN")
+sys.path.insert(0, ROOT)
+import ncm_player.commands  # noqa: F401  注册全部命令
+from ncm_player.audio import (
+    NCM_CORE_KEY,
+    NCM_KEY_PREFIX,
+    NCM_MAGIC,
+    NCM_META_KEY,
+    NCM_META_PREFIX,
+    _ncm_keybox,
+    _ncm_xor,
+    audio_format_from_head,
+    configured_download_dir,
+    default_download_dir,
+    ncm_extract,
+    quality_ladder,
+)
+from ncm_player.cover import _id3_read
+from ncm_player.crypto import aes_ecb_encrypt
+from ncm_player.downloader import DownloadManager
+from ncm_player.models import Song
+
 
 FAILURES: list = []
 
@@ -35,18 +52,18 @@ def check(cond: bool, label: str) -> None:
 
 def make_ncm(audio: bytes, meta: dict) -> bytes:
     """按 NCM 格式构造一个加密样本（与真实文件结构一致）。"""
-    key_plain = np.NCM_KEY_PREFIX + bytes((i * 37 + 11) & 0xFF for i in range(111))
-    enc_key = bytes(b ^ 0x64 for b in np.aes_ecb_encrypt(
-        key_plain, np.NCM_CORE_KEY, pad=False))
+    key_plain = NCM_KEY_PREFIX + bytes((i * 37 + 11) & 0xFF for i in range(111))
+    enc_key = bytes(b ^ 0x64 for b in aes_ecb_encrypt(
+        key_plain, NCM_CORE_KEY, pad=False))
     meta_plain = b"music:" + json.dumps(
         meta, ensure_ascii=False).encode("utf-8")
-    meta_blob = np.NCM_META_PREFIX + base64.b64encode(
-        np.aes_ecb_encrypt(meta_plain, np.NCM_META_KEY, pad=True))
+    meta_blob = NCM_META_PREFIX + base64.b64encode(
+        aes_ecb_encrypt(meta_plain, NCM_META_KEY, pad=True))
     enc_meta = bytes(b ^ 0x63 for b in meta_blob)
-    enc_audio = np._ncm_xor(
-        audio, np._ncm_keybox(key_plain[len(np.NCM_KEY_PREFIX):]))
+    enc_audio = _ncm_xor(
+        audio, _ncm_keybox(key_plain[len(NCM_KEY_PREFIX):]))
     blob = bytearray()
-    blob += np.NCM_MAGIC + b"\x00\x00"
+    blob += NCM_MAGIC + b"\x00\x00"
     blob += struct.pack("<I", len(enc_key)) + enc_key
     blob += struct.pack("<I", len(enc_meta)) + enc_meta
     blob += b"\x00" * 4 + b"\x00" * 5
@@ -75,12 +92,24 @@ class _Handler(BaseHTTPRequestHandler):
 class FakeApi:
     def __init__(self, urls: dict):
         self.urls = urls
+        self.cover = b"\xff\xd8\xff\xe0" + b"COVERIMG" * 64
+        self.lyrics = {"lrc": "[00:01.00]测试歌词", "tlyric": "[00:01.00]test",
+                       "romalrc": ""}
 
     def resolve_download_info(self, song, quality="exhigh"):
         return self.urls[song.id]
 
     def open_url(self, url, timeout=30):
         return urllib.request.urlopen(url)
+
+    def cover_url(self, song, size=800):
+        return f"http://cover/{song.id}"
+
+    def cover_bytes(self, url, timeout=20):
+        return self.cover
+
+    def lyric_raw(self, song_id):
+        return dict(self.lyrics)
 
 
 class FakeApp:
@@ -127,15 +156,15 @@ def main() -> int:
             "freeTrialInfo": {"start": 0, "end": 30}},
     })
     app = FakeApp(api)
-    song1 = np.Song(id=1, name="晴天", artists=["周杰伦"], duration=269000)
-    song2 = np.Song(id=2, name='A/B:C*?"<>|', artists=["歌手/二"],
+    song1 = Song(id=1, name="晴天", artists=["周杰伦"], duration=269000)
+    song2 = Song(id=2, name='A/B:C*?"<>|', artists=["歌手/二"],
                     duration=200000)
-    song3 = np.Song(id=3, name="试听片段", artists=["X"], duration=200000)
+    song3 = Song(id=3, name="试听片段", artists=["X"], duration=200000)
 
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            # 1) 单曲 mp3
-            mgr = np.DownloadManager(app, tmp)
+            # 1) 单曲 mp3（关掉封面 / 歌词，验证字节级一致）
+            mgr = DownloadManager(app, tmp, cover=False, lyric=False)
             p1 = mgr.download(song1)
             check(p1 is not None and p1.endswith("周杰伦 - 晴天.mp3"),
                   "单曲下载：生成「歌手 - 歌名.mp3」")
@@ -160,8 +189,8 @@ def main() -> int:
 
             # 4) 批量下载 / 失败不中断
             api.urls[99] = {"url": base + "/not-found.mp3", "type": "mp3"}
-            missing = np.Song(id=99, name="坏链接", artists=["X"], duration=1000)
-            mgr2 = np.DownloadManager(app, tmp)
+            missing = Song(id=99, name="坏链接", artists=["X"], duration=1000)
+            mgr2 = DownloadManager(app, tmp, cover=False, lyric=False)
             mgr2.download_many([song1, song2, missing, song3], "测试歌单")
             check(mgr2.skipped == 2 and mgr2.failed == 1 and mgr2.success == 1,
                   "批量下载：统计成功 / 跳过 / 失败，单曲失败不中断")
@@ -174,7 +203,7 @@ def main() -> int:
                 dst = os.path.join(tmp2, "x.flac")
                 with open(src, "wb") as fh:
                     fh.write(ncm)
-                meta = np.ncm_extract(src, dst)
+                meta = ncm_extract(src, dst)
                 with open(dst, "rb") as fh:
                     check(fh.read() == flac, "ncm_extract：解密结果正确")
                 check(meta.get("format") == "flac", "ncm_extract：读取元数据")
@@ -187,22 +216,87 @@ def main() -> int:
                 def get(self, _key, default=None):
                     return self.value
 
-            check(np.default_download_dir()
+            check(default_download_dir()
                   == os.path.join(ROOT, "download"),
                   "默认下载目录：程序目录 / download")
-            check(np.configured_download_dir(FakeCfg(""))
-                  == np.default_download_dir(),
+            check(configured_download_dir(FakeCfg(""))
+                  == default_download_dir(),
                   "下载目录：配置为空时使用默认目录")
             custom = os.path.join(tmp, "custom")
-            check(np.configured_download_dir(FakeCfg(custom)) == custom,
+            check(configured_download_dir(FakeCfg(custom)) == custom,
                   "下载目录：支持配置自定义路径")
 
             # 7) 音质回退阶梯 / 格式识别
-            check(np.quality_ladder("lossless")[0][1] == 999000
-                  and np.quality_ladder("exhigh")[0][1] == 320000
-                  and np.audio_format_from_head(b"fLaC....") == "flac"
-                  and np.audio_format_from_head(b"ID3....") == "mp3",
+            check(quality_ladder("lossless")[0][1] == 999000
+                  and quality_ladder("exhigh")[0][1] == 320000
+                  and audio_format_from_head(b"fLaC....") == "flac"
+                  and audio_format_from_head(b"ID3....") == "mp3",
                   "音质回退阶梯与音频格式识别")
+
+            # 8) 封面内嵌：mp3 写 APIC，音频数据保持不变
+            with tempfile.TemporaryDirectory() as tmp3:
+                mgr3 = DownloadManager(app, tmp3, cover=True, lyric=False)
+                p = mgr3.download(song1)
+                ver, _flags, frames, rest = _id3_read(p)
+                ids = [f[0] for f in frames]
+                check(ver in (3, 4) and b"APIC" in ids,
+                      "封面：mp3 写入 ID3v2 APIC 帧")
+                check(api.cover in b"".join(f[2] for f in frames if f[0] == b"APIC"),
+                      "封面：APIC 内含原始图片字节")
+                check(rest == mp3[10:],
+                      "封面：写入后音频数据未被破坏")
+                check(not any(f.endswith(".jpg") for f in os.listdir(tmp3)),
+                      "封面：mp3 内嵌成功时不产生旁挂图片")
+
+            # 9) 封面旁挂：不支持内嵌的格式改为同名 .jpg
+            with tempfile.TemporaryDirectory() as tmp4:
+                api.urls[4] = {"url": base + "/song.m4a", "type": "m4a",
+                               "br": 320000}
+                _Handler.payloads["/song.m4a"] = (
+                    b"\x00\x00\x00\x20ftypM4A "
+                    + bytes((i * 3) & 0xFF for i in range(9000)))
+                song4 = Song(id=4, name="旁挂测试", artists=["Y"],
+                                duration=100000)
+                mgr4 = DownloadManager(app, tmp4, cover=True, lyric=False)
+                p = mgr4.download(song4)
+                check(p is not None and p.endswith(".m4a"),
+                      "封面：m4a 原样保存为 .m4a")
+                sidecar = os.path.splitext(p)[0] + ".jpg"
+                check(os.path.isfile(sidecar),
+                      "封面：不支持内嵌的格式旁挂同名 .jpg")
+                with open(sidecar, "rb") as fh:
+                    check(fh.read() == api.cover, "封面：旁挂图片内容正确")
+
+            # 10) 歌词旁挂：.lrc 与 .trans.lrc
+            with tempfile.TemporaryDirectory() as tmp5:
+                mgr5 = DownloadManager(app, tmp5, cover=False, lyric=True)
+                p = mgr5.download(song1)
+                base = os.path.splitext(p)[0]
+                check(os.path.isfile(base + ".lrc"), "歌词：旁挂 .lrc")
+                check(os.path.isfile(base + ".trans.lrc"), "歌词：翻译另存 .trans.lrc")
+                with open(base + ".lrc", encoding="utf-8") as fh:
+                    check("[00:01.00]测试歌词" in fh.read(), "歌词：内容正确")
+
+            # 11) --no-cover：不应产生封面
+            with tempfile.TemporaryDirectory() as tmp6:
+                mgr6 = DownloadManager(app, tmp6, cover=False, lyric=False)
+                p = mgr6.download(song1)
+                _v, _f, frames, _r = _id3_read(p)
+                check(not any(f[0] == b"APIC" for f in frames),
+                      "--no-cover：不写入 APIC 帧")
+
+            # 12) 歌单 / 专辑落到同名子目录，并保存容器封面
+            with tempfile.TemporaryDirectory() as tmp7:
+                mgr7 = DownloadManager(app, tmp7, cover=True, lyric=False)
+                mgr7.download_many([song1], "CON:歌单/名", subdir="CON:歌单/名",
+                                   cover_url="http://cover/pl")
+                sub = os.path.join(tmp7, "CON_歌单_名")
+                check(os.path.isdir(sub), "子目录：歌单名做 NTFS/ext4 兼容清洗")
+                names = sorted(os.listdir(sub))
+                check(any(n.endswith(".mp3") for n in names),
+                      "子目录：歌曲落在子目录内")
+                check(any(n == "CON_歌单_名.jpg" for n in names),
+                      "子目录：歌单封面另存为 jpg")
     finally:
         server.shutdown()
 

@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import binascii
+import http.cookiejar
+import json
+import os
+import random
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Dict, Optional
+
+from .constants import API_HOST, BASE_HEADERS
+from .crypto import encode_anon_username, weapi_encrypt
+from .util import now_ms, safe_json
+from .i18n import t
+
+# --------------------------------------------------------------------------
+# HTTP 客户端：Cookie 管理 + api / weapi 双通道
+# --------------------------------------------------------------------------
+
+class ApiError(Exception):
+    """接口调用错误，message 面向用户展示。"""
+
+    def __init__(self, message: str, code: Optional[int] = None):
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
+_CODE_HINTS = {
+    301: t('需要登录后才能使用该功能'),
+    404: t('接口不存在'),
+    405: t('接口禁止访问'),
+    406: t('服务器拒绝了请求'),
+    408: t('请求超时'),
+    500: t('服务器开小差了'),
+    502: t('账号或密码错误'),
+    802: t('登录已确认（等待服务器下发凭证）'),
+    803: t('登录成功'),
+    -460: t('操作过于频繁，被风控拦下了，请稍后再试'),
+    -462: t('触发风控，请稍后再试'),
+    -100: t('需要登录'),
+    -101: t('账号未登录'),
+    -110: t('需要开通 VIP 才能收听'),
+}
+
+
+def friendly_code_message(code: Optional[int], raw: str = "") -> str:
+    if code in _CODE_HINTS:
+        base = _CODE_HINTS[code]
+        if raw and raw != base:
+            return f"{base}（{raw}）"
+        return base
+    return raw or t('接口返回异常 code={code}', code=code)
+
+
+class NetEaseClient:
+    """网易云音乐接口客户端（单例式，内部维护 Cookie）。"""
+
+    def __init__(self, cfg_dir: str):
+        self.cfg_dir = cfg_dir
+        self.cookie_path = os.path.join(cfg_dir, "cookies.txt")
+        self.jar = http.cookiejar.MozillaCookieJar(self.cookie_path)
+        self._load_cookies()
+        self.device: Dict[str, str] = self._load_device()
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.jar)
+        )
+        self.anon_registered = False
+        self._lock = threading.Lock()
+
+    # -- 持久化 --------------------------------------------------------
+    def _load_cookies(self) -> None:
+        try:
+            if os.path.exists(self.cookie_path):
+                self.jar.load(ignore_discard=True, ignore_expires=True)
+        except Exception:
+            try:
+                os.remove(self.cookie_path)
+            except OSError:
+                pass
+
+    def save_cookies(self) -> None:
+        try:
+            self.jar.save(ignore_discard=True, ignore_expires=True)
+        except Exception:
+            pass
+
+    def _load_device(self) -> Dict[str, str]:
+        path = os.path.join(self.cfg_dir, "device.json")
+        device: Dict[str, str] = {}
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    device = json.load(fh) or {}
+            except Exception:
+                device = {}
+        if not device.get("deviceId"):
+            device = {
+                "deviceId": binascii.hexlify(os.urandom(26)).decode().upper(),
+                "_ntes_nuid": binascii.hexlify(os.urandom(16)).decode(),
+                "WNMCID": "%s.%d.01.0" % (
+                    "".join(random.choices("abcdefghijklmnopqrstuvwxyz", k=6)),
+                    now_ms(),
+                ),
+                "os": "pc",
+                "appver": "3.0.18.203152",
+                "osver": "Microsoft-Windows-10-build-22631",
+                "channel": "netease",
+            }
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(device, fh, ensure_ascii=False, indent=2)
+            except OSError:
+                pass
+        return device
+
+    # -- 状态查询 ------------------------------------------------------
+    @property
+    def cookies_dict(self) -> Dict[str, str]:
+        out: Dict[str, str] = {}
+        for c in self.jar:
+            out[c.name] = c.value
+        return out
+
+    @property
+    def logged_in(self) -> bool:
+        return bool(self.cookies_dict.get("MUSIC_U"))
+
+    @property
+    def csrf(self) -> str:
+        return self.cookies_dict.get("__csrf", "")
+
+    def _extra_cookies(self) -> Dict[str, str]:
+        """随请求附带的客户端设备信息 Cookie。"""
+        base = {
+            "__remember_me": "true",
+            "_ntes_nuid": self.device.get("_ntes_nuid", ""),
+            "WNMCID": self.device.get("WNMCID", ""),
+            "WEVNSM": "1.0.0",
+            "os": self.device.get("os", "pc"),
+            "osver": self.device.get("osver", ""),
+            "deviceId": self.device.get("deviceId", ""),
+            "channel": self.device.get("channel", "netease"),
+            "appver": self.device.get("appver", ""),
+        }
+        if not self.logged_in:
+            base.setdefault("ntes_kaola_ad", "1")
+        return base
+
+    def _cookie_header(self, url: str) -> str:
+        """把 cookiejar 中与目标相关的 Cookie 与设备 Cookie 合并。"""
+        merged: Dict[str, str] = self._extra_cookies()
+        host = urllib.parse.urlparse(url).hostname or ""
+        for c in self.jar:
+            domain = (c.domain or "").lstrip(".")
+            if not domain or host == domain or host.endswith("." + domain):
+                merged[c.name] = c.value
+        return "; ".join(f"{k}={v}" for k, v in merged.items() if v != "")
+
+    # -- 底层请求 ------------------------------------------------------
+    def request(
+        self,
+        path: str,
+        data: Optional[Dict[str, Any]] = None,
+        weapi: bool = False,
+        method: Optional[str] = None,
+        timeout: float = 15.0,
+        retries: int = 2,
+    ) -> Dict[str, Any]:
+        """POST 一个接口。weapi=True 时走加密通道。"""
+        data = dict(data or {})
+        if weapi:
+            data.setdefault("csrf_token", self.csrf)
+            params, enc_sec = weapi_encrypt(data)
+            url = f"{API_HOST}/weapi/{path[5:] if path.startswith('/api/') else path.lstrip('/')}"
+            body = urllib.parse.urlencode({"params": params, "encSecKey": enc_sec})
+        else:
+            url = f"{API_HOST}{path}"
+            body = urllib.parse.urlencode(data)
+
+        headers = dict(BASE_HEADERS)
+        headers["Cookie"] = self._cookie_header(url)
+        headers["Content-Length"] = str(len(body.encode()))
+
+        last_err: Optional[Exception] = None
+        for attempt in range(retries + 1):
+            req = urllib.request.Request(
+                url, data=body.encode("utf-8"), headers=headers,
+                method=method or "POST",
+            )
+            try:
+                with self.opener.open(req, timeout=timeout) as resp:
+                    raw = resp.read().decode("utf-8", "replace")
+                result = safe_json(raw, None)
+                if result is None:
+                    raise ApiError(t('服务器返回了无法解析的内容'), None)
+                return result
+            except ApiError as exc:
+                raise exc
+            except urllib.error.HTTPError as exc:
+                last_err = exc
+                try:
+                    payload = exc.read().decode("utf-8", "replace")
+                except Exception:
+                    payload = ""
+                info = safe_json(payload, {}) or {}
+                code = info.get("code")
+                if exc.code in (405, 406) or code in (405, 406):
+                    raise ApiError(friendly_code_message(code or exc.code), code)
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+                last_err = exc
+            if attempt < retries:
+                time.sleep(0.6 * (attempt + 1))
+        raise ApiError(t('网络请求失败：{last_err}', last_err=last_err), None)
+
+    def get(self, url: str, timeout: float = 15.0) -> bytes:
+        """普通 GET（用于下载音频流等）。"""
+        headers = dict(BASE_HEADERS)
+        headers.pop("Content-Type", None)
+        headers["Cookie"] = self._cookie_header(url)
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        with self.opener.open(req, timeout=timeout) as resp:
+            return resp.read()
+
+    def open_url(self, url: str, timeout: float = 15.0):
+        headers = dict(BASE_HEADERS)
+        headers.pop("Content-Type", None)
+        headers["Cookie"] = self._cookie_header(url)
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        return self.opener.open(req, timeout=timeout)
+
+    # -- 抽象检查 ------------------------------------------------------
+    @staticmethod
+    def check(result: Dict[str, Any], tip: str = t('请求失败')) -> Dict[str, Any]:
+        code = result.get("code")
+        if code is not None and code != 200:
+            raise ApiError(friendly_code_message(code, str(result.get("message") or result.get("msg") or "")) or tip, code)
+        return result
+
+    # -- 匿名登录 ------------------------------------------------------
+    def anonymous_register(self) -> bool:
+        """匿名注册，获取游客凭证（失败不影响主流程）。"""
+        if self.logged_in or self.anon_registered:
+            return False
+        try:
+            device_id = self.device.get("deviceId", "")
+            res = self.request(
+                "/api/register/anonimous",
+                {"username": encode_anon_username(device_id)},
+                weapi=True,
+                timeout=8,
+                retries=0,
+            )
+            if res.get("code") == 200:
+                self.anon_registered = True
+                self.save_cookies()
+                return True
+        except Exception:
+            pass
+        return False

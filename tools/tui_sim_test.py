@@ -12,7 +12,16 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYER = os.path.join(ROOT, "netease_player.py")
+
+# 断言与截图依赖简体中文界面：固定语言，避免受终端 locale 影响
+os.environ.setdefault("NCM_LANG", "zh_CN")
+sys.path.insert(0, ROOT)
+import ncm_player.commands  # noqa: F401  注册全部命令
+from ncm_player.app import Application
+from ncm_player.keys import KeyEvent
+from ncm_player.models import Playlist, ResultSet, Song
+from ncm_player.ui.terminal import TerminalUI
+
 SHOT_DIR = os.path.join(ROOT, "screenshots")
 
 # 复用 tui_test.py 里的终端仿真器
@@ -23,10 +32,6 @@ _spec.loader.exec_module(_tmod)
 Screen = _tmod.Screen
 
 # 载入播放器本体
-_spec2 = importlib.util.spec_from_file_location("ncm_player", PLAYER)
-np = importlib.util.module_from_spec(_spec2)
-sys.modules["ncm_player"] = np
-_spec2.loader.exec_module(np)
 os.environ.setdefault("NCM_CONFIG_DIR",
                       os.path.join(os.environ.get("TMPDIR", "/tmp"),
                                   "ncm-test-config"))
@@ -53,9 +58,9 @@ def main() -> int:
 
     args = type("Args", (), {"backend": "sim", "mono": False,
                              "command": [], "plain": False})()
-    app = np.Application(args)
+    app = Application(args)
     app.theme.enable(True)          # 测试环境可能注入 NO_COLOR，这里强制开色
-    ui = np.TerminalUI(app)
+    ui = TerminalUI(app)
 
     emu = Screen(140, 40)
     raw_log: list = []
@@ -70,7 +75,7 @@ def main() -> int:
     ui._leave = lambda: None
 
     def key(name: str, char: str = "") -> None:
-        ev = np.KeyEvent("kind_char", char=char) if char else np.KeyEvent("key", name=name)
+        ev = KeyEvent("kind_char", char=char) if char else KeyEvent("key", name=name)
         ui.key_queue.put([ev])
 
     def type_line(text: str) -> None:
@@ -231,7 +236,7 @@ def main() -> int:
             check("浏览" in txt.splitlines()[-1], "view 命令进入浏览模式")
             key("", char="g")
             time.sleep(0.5)
-            check("网易云音乐终端播放器" in emu.text(), "浏览模式 g 跳到最顶部")
+            check("SharkWave" in emu.text(), "浏览模式 g 跳到最顶部")
             key("", char="q")
             time.sleep(0.5)
             check(emu.text().splitlines()[-1].startswith(">"),
@@ -346,6 +351,60 @@ def main() -> int:
             type_line("help login")
             time.sleep(1.2)
             check("sms" in emu.text(), "sms：help login 列出子命令")
+
+            # add 加入歌单：打桩 api，验证「列出歌单 → 就地输入序号 → 完成添加」
+            api_cls = type(app.api)
+            had_own = "logged_in" in api_cls.__dict__
+            orig_own = api_cls.__dict__.get("logged_in")
+            orig_user_pl = app.api.user_playlists
+            orig_add = app.api.playlist_add_tracks
+            added: list = []
+            try:
+                api_cls.logged_in = property(lambda _self: True)
+                app.api.user_playlists = lambda uid, limit=100, offset=0: [
+                    Playlist(id=8801, name="老歌", creator="测试", track_count=12),
+                    Playlist(id=8802, name="新歌", creator="测试", track_count=3),
+                ]
+
+                def _fake_add(pid, ids):
+                    added.append((pid, list(ids)))
+                    return {"code": 200, "playlistId": pid, "count": 12}
+
+                app.api.playlist_add_tracks = _fake_add
+                app.user = {"userId": 12345}
+                if app.browse:            # 上一步的长输出可能触发了全屏浏览，先退出
+                    key("q")
+                    time.sleep(0.6)
+                # 等前面的后台任务（如评论加载）跑完，避免 add 的请求排在后面
+                for _ in range(60):
+                    if not app.has_pending_jobs():
+                        break
+                    time.sleep(0.5)
+                app.results = ResultSet(
+                    kind="tracks",
+                    items=[Song(id=1357375695, name="测试歌曲", artists=["测试歌手"])],
+                    total=1, query="测试")
+                type_line("add 1")
+                time.sleep(1.5)
+                check("请输入歌单序号" in emu.text(), "add：列出歌单后就地提示输入序号")
+                check("老歌" in emu.text() and "新歌" in emu.text(), "add：歌单列表可见")
+                key("", char="1"); time.sleep(0.05)
+                key("enter")
+                for _ in range(40):
+                    if added and "已把" in emu.text():
+                        break
+                    time.sleep(0.25)
+                    emu.feed(b"")
+                check(bool(added), "add：输入序号后发出加入请求")
+                check(bool(added) and added[0][0] == 8801, "add：加入第 1 个歌单")
+                check("已把" in emu.text(), "add：完成后给出提示")
+            finally:
+                if had_own:
+                    api_cls.logged_in = orig_own
+                else:
+                    del api_cls.logged_in
+                app.api.user_playlists = orig_user_pl
+                app.api.playlist_add_tracks = orig_add
 
             type_line("quit")
         except Exception as exc:            # noqa: BLE001
