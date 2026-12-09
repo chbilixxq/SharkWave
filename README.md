@@ -88,7 +88,6 @@ backend auto                                 # 自动探测（默认）
 | Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
 | macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
 | macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
-| Windows | `sharkwave-windows-x86_64.zip` | ~10 MB |
 
 在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。Linux / macOS 需要先 `chmod +x`：
 
@@ -113,7 +112,7 @@ python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
 
 | 触发方式 | 行为 |
 | -------- | ---- |
-| 推送到 `main` 分支 | 自动构建 4 个平台的产物，作为 artifact 上传（不发布 Release） |
+| 推送到 `main` 分支 | 自动构建 3 个平台的产物，作为 artifact 上传（不发布 Release） |
 | 推送 `v*` tag（如 `v1.0.0`） | 构建后自动发布到 Releases，附带完整说明 |
 | 手动触发（Actions 页面） | 只构建，可选开启 UPX 压缩 |
 | 提交 Pull Request | 构建并跑冒烟测试，确认没有把 CI 弄坏 |
@@ -547,7 +546,7 @@ tools/
   asoundrc               # 可选：无声环境的 ALSA null 设备配置
 .github/
   workflows/
-    release.yml          # GitHub Actions：构建四平台可执行程序并发布 Release
+    release.yml          # GitHub Actions：构建三平台可执行程序并发布 Release
 screenshots/             # 测试产生的屏幕快照
 ```
 

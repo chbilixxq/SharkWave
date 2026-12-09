@@ -88,7 +88,7 @@ ncm-terminal-player/
 │   ├── backend_test.py  make_shots.py  resize_debug.py  pty_size_test.py
 │   ├── build_exe.py      # 打包成单文件可执行程序（见 §12）
 │   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
-├── .github/workflows/     # GitHub Actions（release.yml：构建四平台可执行程序）
+├── .github/workflows/     # GitHub Actions（release.yml：构建三平台可执行程序）
 ├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
 ├── README.md  README_EN.md  # 用户文档（首行必须是 AI 作品警告）
 ├── LICENSE  LICENSES/       # 代码 GPL-3.0 · 图片 CC BY-NC-SA 4.0 · 图标保留所有权利
@@ -698,8 +698,12 @@ python3 tools/build_exe.py --onedir     # 单目录，启动更快
 python3 tools/build_exe.py --upx-dir /path/to/upx   # 再压 20-30%
 ```
 
-CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux / Windows /
-macOS(arm64 + x86_64) 四个产物 → 自动发 Release。
+CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux 与
+macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
+
+> **当前不构建 Windows**：Windows 版尚未验证可用，CI 里暂时没有这一档。
+> 但源码的 Windows 兼容层（见 §12.4）是齐的，将来要加回 Windows 构建，
+> 只需在 workflow 的 matrix 里补一条 `windows-latest` 并加回对应的打包步骤。
 
 ### 12.2 关键参数
 
@@ -736,8 +740,9 @@ macOS(arm64 + x86_64) 四个产物 → 自动发 Release。
 
 ## 12.4 跨平台兼容性约定
 
-CI 会同时构建 Windows 产物，所以**任何 POSIX 专有的 API 都不能无条件使用**。
-Windows 上模块缺失会导致打包后的 exe 一启动就 ImportError。
+**任何 POSIX 专有的 API 都不能无条件使用**。Windows 上模块缺失会导致打包后的
+exe 一启动就 ImportError——即便 CI 当前不构建 Windows，源码也必须保持
+「在 Windows 上不崩」，否则将来加回 Windows 构建时会立刻踩坑。
 
 | POSIX 专有 | Windows 上的情况 | 本项目的做法 |
 | --- | --- | --- |

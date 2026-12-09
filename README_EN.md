@@ -89,7 +89,6 @@ If you would rather not install Python, grab a pre-built single-file binary (**n
 | Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
 | macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
 | macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
-| Windows | `sharkwave-windows-x86_64.zip` | ~10 MB |
 
 Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Linux / macOS need `chmod +x` first:
 
@@ -114,7 +113,7 @@ GitHub Actions does the building for you (see `.github/workflows/release.yml`):
 
 | Trigger | What happens |
 | ------- | ------------ |
-| Push to the `main` branch | Builds all four platforms and uploads the binaries as artifacts (no Release) |
+| Push to the `main` branch | Builds all three platforms and uploads the binaries as artifacts (no Release) |
 | Push a `v*` tag (e.g. `v1.0.0`) | Builds, then publishes to Releases with full release notes |
 | Manual trigger (Actions page) | Builds only, with an optional UPX compression switch |
 | Pull request | Builds and runs the smoke tests to confirm CI is not broken |
@@ -550,7 +549,7 @@ tools/
   asoundrc               # optional: ALSA null device configuration for silent environments
 .github/
   workflows/
-    release.yml          # GitHub Actions: build executables for four platforms and publish a Release
+    release.yml          # GitHub Actions: build executables for three platforms and publish a Release
 screenshots/             # screen snapshots produced by the tests
 ```
 

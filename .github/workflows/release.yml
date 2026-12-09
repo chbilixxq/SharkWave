@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       upx:
-        description: "启用 UPX 压缩（体积再降 20-30%，但 Windows 杀毒软件可能误报）"
+        description: "启用 UPX 压缩（体积再降 20-30%）"
         default: false
         type: boolean
 
@@ -40,11 +40,6 @@ jobs:
             name: Linux x86_64
             artifact: sharkwave-linux-x86_64
             binary: sharkwave
-            python: "3.12"
-          - os: windows-latest
-            name: Windows x86_64
-            artifact: sharkwave-windows-x86_64
-            binary: sharkwave.exe
             python: "3.12"
           # macOS 分 Apple Silicon 与 Intel 两档，各自命名避免混淆。
           # 注意：macos-13 已于 2025-12-04 退役，Intel 档改用 macos-15-intel
@@ -78,39 +73,18 @@ jobs:
           restore-keys: ${{ runner.os }}-pip-
 
       # UPX：可执行文件压缩器，能再省 20-30%。
-      # Ubuntu 自带；Windows 手动下载；macOS 没有官方二进制且容易装失败，
+      # Ubuntu 自带；macOS 没有官方二进制且容易装失败，
       # 因此 macOS 档不做 UPX（省下的体积远小于构建失败的代价）。
       - name: 安装 UPX（Linux）
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y upx-ucl
 
-      - name: 安装 UPX（Windows）
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $url = "https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-win64.zip"
-          Invoke-WebRequest -Uri $url -OutFile upx.zip
-          Expand-Archive -Path upx.zip -DestinationPath upx
-          $upx = (Get-ChildItem -Path upx -Filter "upx.exe" -Recurse | Select-Object -First 1).FullName
-          "UPX_PATH=$upx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      # 干净虚拟环境：避免把 runner 上其它包卷进来。
-      # 注意 Windows 的 venv 是 Scripts\python.exe，Unix 是 bin/python，
-      # 这里按平台分开写，否则 Windows 步骤会因找不到 bin/python 直接失败。
-      - name: 创建构建虚拟环境（Linux / macOS）
-        if: runner.os != 'Windows'
+      # 干净虚拟环境：避免把 runner 上其它包卷进来
+      - name: 创建构建虚拟环境
         run: |
           python -m venv .build-venv
           .build-venv/bin/python -m pip install --upgrade pip
           .build-venv/bin/python -m pip install pyinstaller==6.22.3
-
-      - name: 创建构建虚拟环境（Windows）
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          python -m venv .build-venv
-          .build-venv\Scripts\python.exe -m pip install --upgrade pip
-          .build-venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
 
       # 打包。--strip / --optimize 2 是体积的大头（68 MB -> 9.8 MB）
       - name: 打包（Linux）
@@ -138,42 +112,8 @@ jobs:
             --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
             --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
             --exclude-module venv --exclude-module site \
-            $UPX \
+            $UPY \
             main.py
-
-      - name: 打包（Windows）
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          # Windows 不加 --strip：PE 文件靠 strip 减不了体积，
-          # 反而会让每个二进制都刷一条 strip 失败警告。
-          $upy = @()
-          if ("${{ inputs.upx }}" -eq "true" -and $env:UPX_PATH) {
-            $upy = @("--upx-dir", $env:UPX_PATH)
-          }
-          .build-venv\Scripts\python.exe -m PyInstaller `
-            --noconfirm --clean --onefile `
-            --optimize 2 `
-            --name sharkwave `
-            --distpath dist --workpath build --specpath build `
-            --hidden-import ncm_player.locale.en `
-            --hidden-import ncm_player.locale.zh_TW `
-            --exclude-module tkinter --exclude-module unittest `
-            --exclude-module pydoc_data --exclude-module test `
-            --exclude-module xml --exclude-module xmlrpc `
-            --exclude-module ftplib --exclude-module telnetlib `
-            --exclude-module smtpd --exclude-module imaplib --exclude-module poplib `
-            --exclude-module asyncio --exclude-module multiprocessing `
-            --exclude-module curses --exclude-module sqlite3 `
-            --exclude-module turtle --exclude-module wsgiref `
-            --exclude-module pdb --exclude-module cProfile --exclude-module profile `
-            --exclude-module pstats --exclude-module trace --exclude-module timeit `
-            --exclude-module cgitb --exclude-module doctest --exclude-module distutils `
-            --exclude-module setuptools --exclude-module pip --exclude-module ensurepip `
-            --exclude-module venv --exclude-module site `
-            @upy `
-            main.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 打包（macOS）
         if: runner.os == 'macOS'
@@ -201,8 +141,7 @@ jobs:
             main.py
 
       # 冒烟测试：确认打出来的包真能跑，且三语言都在
-      - name: 冒烟测试（Linux / macOS）
-        if: runner.os != 'Windows'
+      - name: 冒烟测试
         run: |
           chmod +x dist/sharkwave
           ./dist/sharkwave --version
@@ -213,39 +152,21 @@ jobs:
           quit" | head -3
           done
 
-      - name: 冒烟测试（Windows）
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          .\dist\sharkwave.exe --version
-          .\dist\sharkwave.exe --selftest
-          foreach ($L in @("zh_CN","zh_TW","en")) {
-            Write-Host "--- $L ---"
-            $env:NCM_LANG = $L
-            "about`nquit" | .\dist\sharkwave.exe --plain --backend sim | Select-Object -First 3
-          }
-
-      # 每个平台的产物都叫 sharkwave，先改成带平台名的文件名，
+      # 各平台产物都叫 sharkwave，先改成带平台名的文件名，
       # 这样多个 artifact 合并下载时不会互相覆盖。
       - name: 重命名产物
-        shell: bash
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            mv dist/sharkwave.exe dist/${{ matrix.artifact }}.exe
-          else
-            mv dist/sharkwave dist/${{ matrix.artifact }}
-            chmod +x dist/${{ matrix.artifact }}
-          fi
+          mv dist/sharkwave dist/${{ matrix.artifact }}
+          chmod +x dist/${{ matrix.artifact }}
 
       - name: 收集产物
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}${{ runner.os == 'Windows' && '.exe' || '' }}
+          path: dist/${{ matrix.artifact }}
           if-no-files-found: error
 
       - name: 记录体积
-        shell: bash
         run: |
           echo "### 产物体积（${{ matrix.name }}）" >> $GITHUB_STEP_SUMMARY
           ls -la dist/ | grep -i sharkwave >> $GITHUB_STEP_SUMMARY
@@ -262,15 +183,6 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # Windows 版打个 zip，其余平台保持单文件
-      - name: 打包成 zip（Windows）
-        working-directory: artifacts
-        run: |
-          if [ -f sharkwave-windows-x86_64.exe ]; then
-            zip -j sharkwave-windows-x86_64.zip sharkwave-windows-x86_64.exe
-            rm sharkwave-windows-x86_64.exe
-          fi
-
       - name: 创建 Release
         uses: softprops/action-gh-release@v2
         with:
@@ -278,7 +190,6 @@ jobs:
             artifacts/sharkwave-linux-x86_64
             artifacts/sharkwave-macos-arm64
             artifacts/sharkwave-macos-x86_64
-            artifacts/sharkwave-windows-x86_64.zip
           generate_release_notes: true
           body: |
             ## SharkWave ${{ github.ref_name }}
@@ -290,7 +201,6 @@ jobs:
             | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后运行 |
             | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，可能需要在「系统设置 → 隐私与安全性」里放行 |
             | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
-            | Windows | `sharkwave-windows-x86_64.zip` | 解压后运行 `sharkwave.exe` |
 
             播放出声仍需系统里有 `mpv` / `ffplay` / `mpg123` 任意一个，
             没有时会自动降级为「模拟播放」（进度、歌词、队列照常，只是不出声）。
