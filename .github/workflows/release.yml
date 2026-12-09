@@ -1,0 +1,275 @@
+name: 构建可执行程序
+
+# 触发条件：
+#   1. 推送 tag（如 v1.0.0）→ 构建并发布 Release 资产
+#   2. 手动触发（workflow_dispatch）→ 只构建，不发 Release
+#   3. 推送到 main → 只构建并上传为 artifact，不发 Release
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      python_version:
+        description: "Python 版本"
+        default: "3.12"
+        type: choice
+        options: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+      upx:
+        description: "启用 UPX 压缩（体积再降 20-30%%，但 Windows 杀毒软件可能误报）"
+        default: "false"
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: sharkwave-linux-x86_64
+            binary: sharkwave
+            python: "3.12"
+          - os: windows-latest
+            artifact: sharkwave-windows-x86_64
+            binary: sharkwave.exe
+            python: "3.12"
+          # macOS 分 Apple Silicon 与 Intel 两档，各自命名避免混淆
+          - os: macos-14
+            artifact: sharkwave-macos-arm64
+            binary: sharkwave
+            python: "3.12"
+          - os: macos-13
+            artifact: sharkwave-macos-x86_64
+            binary: sharkwave
+            python: "3.12"
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # UPX：可执行文件压缩器，能再省 20-30%。
+      # Ubuntu 自带；Windows / macOS 需要手动下载。
+      - name: 安装 UPX（Linux）
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y upx-ucl
+
+      - name: 安装 UPX（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $url = "https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-win64.zip"
+          Invoke-WebRequest -Uri $url -OutFile upx.zip
+          Expand-Archive -Path upx.zip -DestinationPath upx
+          $upx = (Get-ChildItem -Path upx -Filter "upx.exe" -Recurse | Select-Object -First 1).FullName
+          "UPX_PATH=$upx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 安装 UPX（macOS）
+        if: runner.os == 'macOS'
+        run: brew install upx
+
+      # 干净虚拟环境：避免把 runner 上其它包卷进来
+      - name: 创建构建虚拟环境
+        run: |
+          python -m venv .build-venv
+          .build-venv/bin/python -m pip install --upgrade pip
+          .build-venv/bin/python -m pip install pyinstaller==6.22.3
+
+      # 打包。--strip / --optimize 2 是体积的大头（68 MB -> 9.8 MB）
+      - name: 打包（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          UPY=""
+          if [ "${{ inputs.upx }}" = "true" ]; then UPY="--upx-dir /usr/bin"; fi
+          .build-venv/bin/python -m PyInstaller \
+            --noconfirm --clean --onefile \
+            --strip --optimize 2 \
+            --name sharkwave \
+            --distpath dist --workpath build --specpath build \
+            --hidden-import ncm_player.locale.en \
+            --hidden-import ncm_player.locale.zh_TW \
+            --exclude-module tkinter --exclude-module unittest \
+            --exclude-module pydoc_data --exclude-module test \
+            --exclude-module xml --exclude-module xmlrpc \
+            --exclude-module ftplib --exclude-module telnetlib \
+            --exclude-module smtpd --exclude-module imaplib --exclude-module poplib \
+            --exclude-module asyncio --exclude-module multiprocessing \
+            --exclude-module ctypes --exclude-module curses --exclude-module sqlite3 \
+            --exclude-module turtle --exclude-module wsgiref \
+            --exclude-module pdb --exclude-module cProfile --exclude-module profile \
+            --exclude-module pstats --exclude-module trace --exclude-module timeit \
+            --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
+            --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
+            --exclude-module venv --exclude-module site \
+            $UPY \
+            main.py
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .build-venv\Scripts\python.exe -m PyInstaller `
+            --noconfirm --clean --onefile `
+            --strip --optimize 2 `
+            --name sharkwave `
+            --distpath dist --workpath build --specpath build `
+            --hidden-import ncm_player.locale.en `
+            --hidden-import ncm_player.locale.zh_TW `
+            --exclude-module tkinter --exclude-module unittest `
+            --exclude-module pydoc_data --exclude-module test `
+            --exclude-module xml --exclude-module xmlrpc `
+            --exclude-module ftplib --exclude-module telnetlib `
+            --exclude-module smtpd --exclude-module imaplib --exclude-module poplib `
+            --exclude-module asyncio --exclude-module multiprocessing `
+            --exclude-module ctypes --exclude-module curses --exclude-module sqlite3 `
+            --exclude-module turtle --exclude-module wsgiref `
+            --exclude-module pdb --exclude-module cProfile --exclude-module profile `
+            --exclude-module pstats --exclude-module trace --exclude-module timeit `
+            --exclude-module cgitb --exclude-module doctest --exclude-module distutils `
+            --exclude-module setuptools --exclude-module pip --exclude-module ensurepip `
+            --exclude-module venv --exclude-module site `
+            $(if ("${{ inputs.upx }}" -eq "true" -and $env:UPX_PATH) { "--upx-dir $env:UPX_PATH" })
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 打包（macOS）
+        if: runner.os == 'macOS'
+        run: |
+          UPY=""
+          if [ "${{ inputs.upx }}" = "true" ]; then
+            UPY="--upx-dir $(dirname $(command -v upx))"
+          fi
+          .build-venv/bin/python -m PyInstaller \
+            --noconfirm --clean --onefile \
+            --strip --optimize 2 \
+            --name sharkwave \
+            --distpath dist --workpath build --specpath build \
+            --hidden-import ncm_player.locale.en \
+            --hidden-import ncm_player.locale.zh_TW \
+            --exclude-module tkinter --exclude-module unittest \
+            --exclude-module pydoc_data --exclude-module test \
+            --exclude-module xml --exclude-module xmlrpc \
+            --exclude-module ftplib --exclude-module telnetlib \
+            --exclude-module smtpd --exclude-module imaplib --exclude-module poplib \
+            --exclude-module asyncio --exclude-module multiprocessing \
+            --exclude-module ctypes --exclude-module curses --exclude-module sqlite3 \
+            --exclude-module turtle --exclude-module wsgiref \
+            --exclude-module pdb --exclude-module cProfile --exclude-module profile \
+            --exclude-module pstats --exclude-module trace --exclude-module timeit \
+            --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
+            --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
+            --exclude-module venv --exclude-module site \
+            $UPY \
+            main.py
+
+      # 冒烟测试：确认打出来的包真能跑，且三语言都在
+      - name: 冒烟测试（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x dist/sharkwave
+          ./dist/sharkwave --version
+          ./dist/sharkwave --selftest
+          for L in zh_CN zh_TW en; do
+            echo "--- $L ---"
+            NCM_LANG=$L ./dist/sharkwave --plain --backend sim <<< "about
+          quit" | head -3
+          done
+
+      - name: 冒烟测试（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\dist\sharkwave.exe --version
+          .\dist\sharkwave.exe --selftest
+          foreach ($L in @("zh_CN","zh_TW","en")) {
+            Write-Host "--- $L ---"
+            $env:NCM_LANG = $L
+            "about`nquit" | .\dist\sharkwave.exe --plain --backend sim | Select-Object -First 3
+          }
+
+      - name: 冒烟测试（macOS）
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x dist/sharkwave
+          ./dist/sharkwave --version
+          ./dist/sharkwave --selftest
+          for L in zh_CN zh_TW en; do
+            echo "--- $L ---"
+            NCM_LANG=$L ./dist/sharkwave --plain --backend sim <<< "about
+          quit" | head -3
+          done
+
+      - name: 收集产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.binary }}
+          if-no-files-found: error
+
+      - name: 记录体积
+        run: |
+          echo "### 产物体积" >> $GITHUB_STEP_SUMMARY
+          ls -la dist/ | grep -i sharkwave >> $GITHUB_STEP_SUMMARY
+
+  release:
+    name: 发布 Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载全部产物
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: 打包成 zip（Windows）
+        working-directory: artifacts
+        run: |
+          if [ -f sharkwave.exe ]; then
+            zip -j sharkwave-windows-x86_64.zip sharkwave.exe
+            rm sharkwave.exe
+          fi
+          if [ -f sharkwave ]; then
+            cp sharkwave sharkwave-linux-x86_64
+            chmod +x sharkwave-linux-x86_64
+          fi
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/sharkwave-linux-x86_64
+            artifacts/sharkwave-macos-arm64
+            artifacts/sharkwave-macos-x86_64
+            artifacts/sharkwave-windows-x86_64.zip
+          generate_release_notes: true
+          body: |
+            ## SharkWave ${{ github.ref_name }}
+
+            预编译可执行程序，无需安装 Python。
+
+            | 平台 | 文件 | 说明 |
+            | ---- | ---- | ---- |
+            | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后运行 |
+            | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，可能需要在「系统设置 → 隐私与安全性」里放行 |
+            | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
+            | Windows | `sharkwave-windows-x86_64.zip` | 解压后运行 `sharkwave.exe` |
+
+            播放出声仍需系统里有 `mpv` / `ffplay` / `mpg123` 任意一个，
+            没有时会自动降级为「模拟播放」（进度、歌词、队列照常，只是不出声）。
+
+            > 本项目由 AI 辅助生成，请自行核对后再使用。

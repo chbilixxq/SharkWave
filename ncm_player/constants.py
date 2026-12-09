@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from .i18n import t
 
 # --------------------------------------------------------------------------
@@ -12,9 +13,42 @@ from .i18n import t
 APP_NAME = t('SharkWave')
 APP_VERSION = "1.0.0"
 
-# 项目根目录（main.py 所在目录）。本文件位于 ncm_player/ 下，因此取上一级。
-# 默认下载目录、便携配置目录、tools/ffbin 查找都以此为基准。
-APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def _app_root() -> str:
+    """程序所在目录：默认下载目录、便携配置目录、tools/ffbin 查找都以此为基准。
+
+    源码运行时是项目根目录（main.py 所在目录，本文件位于 ncm_player/ 下故取上一级）。
+
+    打包成单文件可执行程序后（PyInstaller / Nuitka 等），``__file__`` 指向的是
+    运行时解压出来的临时目录（``/tmp/_MEIxxxx`` / ``/tmp/onefile_xxx``），
+    每次运行路径都不同，下载到那里会被系统清理。因此改用**用户实际双击的
+    那个可执行文件**所在目录 —— 这样 ``download/`` 与便携配置会落在
+    用户放程序的那个文件夹里。
+
+    两种打包器的路径语义不同，需要分别处理：
+
+    * PyInstaller onefile：``sys.frozen`` 为 True，``sys.executable`` 指向
+      原始可执行文件（解包出的副本不会覆盖它），直接用它。
+    * Nuitka onefile：``sys.frozen`` 仍为 False（不是 PyInstaller 语义），
+      ``sys.executable`` 指向解包目录里的 python，必须改用 ``sys.argv[0]``。
+    """
+    if getattr(sys, "frozen", False):
+        # PyInstaller：可执行文件所在目录
+        return os.path.dirname(os.path.abspath(sys.executable))
+
+    # Nuitka onefile：sys.frozen 为 False，但 argv[0] 仍是用户的可执行文件
+    argv0 = (sys.argv or [""])[0]
+    if argv0:
+        base = os.path.basename(argv0)
+        # 源码运行时空 argv0 是 main.py（同名脚本），仍按项目根目录处理
+        if base and base != "main.py" and not base.endswith(".py"):
+            return os.path.dirname(os.path.abspath(argv0))
+
+    # 源码运行：项目根目录
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+APP_ROOT = _app_root()
 
 API_HOST = "https://music.163.com"
 

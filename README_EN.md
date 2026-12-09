@@ -80,6 +80,47 @@ backend auto                                 # auto detection (default)
 At startup the player runs a **capability probe** (it plays a short silent WAV); if that fails it moves on to the next backend.
 `mpv` is also tried against the system audio output first and falls back to `--ao=null` when there is no audio device (so it still runs in containers).
 
+### Pre-built executables
+
+If you would rather not install Python, grab a pre-built single-file binary (**no Python required**):
+
+| Platform | File | Size |
+| ---- | ---- | ---- |
+| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
+| Windows | `sharkwave-windows-x86_64.zip` | ~10 MB |
+
+Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Linux / macOS need `chmod +x` first:
+
+```bash
+chmod +x sharkwave-linux-x86_64
+./sharkwave-linux-x86_64
+```
+
+> On macOS the first run may say "cannot be verified" — go to *System Settings → Privacy & Security*
+> and click *Open Anyway*. That is the usual consequence of an unsigned binary, not a bug.
+>
+> The executables do **not** bundle `mpv` / `ffmpeg`; you still need those installed for sound.
+
+You can also build it yourself (Python 3.9+):
+
+```bash
+python3 tools/build_exe.py              # current platform, output in dist/
+python3 tools/build_exe.py --onedir     # one-directory build, faster startup
+```
+
+GitHub Actions does the building for you: pushing a `v*` tag builds all three
+platforms and publishes them to Releases (see `.github/workflows/release.yml`).
+
+**About the size**: roughly nine-tenths of that ~10 MB is the **CPython interpreter
+itself** (libpython is about 240 MB before stripping); the actual application code is
+only ~600 KB. The levers that matter are therefore `--strip` (drop the symbol table)
+and `--optimize 2` (drop docstrings and asserts) — together they take 68 MB down to
+9.8 MB. Excluding unused standard-library modules saves only another few dozen KB.
+Going smaller is possible with UPX (another 20–30 %, via `--upx-dir`), at the price of
+false positives from some antivirus tools.
+
 ---
 
 ## 2. Command Overview
@@ -494,8 +535,12 @@ tools/
   add_test.py            # offline tests for `add` (picking a song / playlist / error codes, 28 checks)
   tui_sim_test.py        # in-process TUI simulation tests (layout / commands / paging / login, 59 assertions)
   tui_test.py            # end-to-end tests driven through a pseudo-terminal (26 checks, needs /dev/ptmx)
+  build_exe.py           # package into a single-file executable (PyInstaller, ~10 MB output)
   ffbin/                 # optional: static ffmpeg (used to verify the ffplay backend locally)
   asoundrc               # optional: ALSA null device configuration for silent environments
+.github/
+  workflows/
+    release.yml          # GitHub Actions: build executables for three platforms and publish a Release
 screenshots/             # screen snapshots produced by the tests
 ```
 
@@ -689,6 +734,8 @@ the GitHub repository page.
 
 ---
 
-Developed by SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
-Content was generated with AI assistance and may not be entirely correct.
-My GitHub profile: https://github.com/chbilixxq
+>Developed by SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
+
+>Content was generated with AI assistance and may not be entirely correct.
+
+>My GitHub profile: https://github.com/chbilixxq

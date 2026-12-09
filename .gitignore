@@ -17,6 +17,12 @@ config_local.*
 # ---- 默认下载目录（音乐文件不入库）----
 download/
 
+# ---- 打包产物（tools/build_exe.py 生成）----
+build/
+dist/
+.build-venv/
+*.spec
+
 # ---- 编辑器 / 系统 ----
 .DS_Store
 .idea/

@@ -16,10 +16,11 @@
 | 入口 | `main.py`（唯一入口，其余全在 `ncm_player/` 包内） |
 | 依赖 | 无。标准库之外不许新增依赖 |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 10900 行 / 48 个模块 + `main.py` + `tools/` 8 个脚本 |
+| 代码规模 | `ncm_player/` 约 10900 行 / 48 个模块 + `main.py` + `tools/` 9 个脚本 |
 | 命令数 | 36 条命令 / 60 个别名 |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
 | 测试 | `--selftest` 14 项 + `tools/` 下 4 个离线测试脚本 |
+| 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `.github/workflows/release.yml` |
 | 许可 | 分资源授权：代码 GPL-3.0（`LICENSE`）· 图片 CC BY-NC-SA 4.0（`LICENSES/CC-BY-NC-SA-4.0.txt`）· 应用图标保留所有权利（`LICENSES/ICON-RIGHTS-RESERVED.txt`） |
 
 ```bash
@@ -85,7 +86,9 @@ ncm-terminal-player/
 │   ├── tui_sim_test.py      # 59 项：TUI 仿真（PTY 模拟）
 │   ├── tui_test.py          # PTY 端到端（需真实 pty 设备）
 │   ├── backend_test.py  make_shots.py  resize_debug.py  pty_size_test.py
+│   ├── build_exe.py      # 打包成单文件可执行程序（见 §12）
 │   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
+├── .github/workflows/     # GitHub Actions（release.yml：构建三平台可执行程序）
 ├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
 ├── README.md  README_EN.md  # 用户文档（首行必须是 AI 作品警告）
 ├── LICENSE  LICENSES/       # 代码 GPL-3.0 · 图片 CC BY-NC-SA 4.0 · 图标保留所有权利
@@ -407,8 +410,20 @@ $NCM_CONFIG_DIR  →  $XDG_CONFIG_HOME/ncm-player  →  ~/.config/ncm-player
 
 ### 4.4 路径基准
 
-**一律用 `constants.APP_ROOT`（包目录的上一级），不要用 `__file__`**。
+**源码运行时一律用 `constants.APP_ROOT`**（包目录的上一级），不要直接用 `__file__`。
 拆包后 `__file__` 指向 `ncm_player/`，直接用会算错下载目录与便携配置路径。
+
+**打包成可执行程序后**，`APP_ROOT` 由 `constants._app_root()` 计算，规则是：
+
+| 运行环境 | 判定依据 | `APP_ROOT` 取值 |
+| --- | --- | --- |
+| 源码运行 | `sys.frozen` 为 False 且 `argv[0]` 是 `*.py` | 项目根目录 |
+| PyInstaller onefile | `sys.frozen` 为 True | `dirname(sys.executable)` |
+| Nuitka onefile | `sys.frozen` 仍为 **False**，但 `argv[0]` 是可执行文件名 | `dirname(argv[0])` |
+
+> ⚠️ Nuitka 的 onefile 模式下 `sys.executable` 指向**解压出来的临时 python**，
+> `sys.frozen` 也保持 False —— 只判 `sys.frozen` 会把下载目录指到 `/tmp/onefile_xxx`，
+> 每次运行路径都不同，下载的歌会被系统清理。改代码涉及路径时务必覆盖这三种情形。
 
 ---
 
@@ -667,10 +682,53 @@ locale 解析与语言回退 · 加密 · NCM 解密等。
 | 导入期语言定型 | 类属性里的 `t()` 在 import 时求值；语言要在 import 前定 |
 | 二维码需要底色 | `NO_COLOR` / `--mono` / `theme mono` 下无法渲染，自动改用登录链接；需 ~45 列 × 22 行 |
 | ID3 特殊头 | 带 unsynchronisation(`0x80`) 或扩展头(`0x40`) 的 mp3 **拒绝改写**，改旁挂封面 |
+| 打包后路径 | Nuitka onefile 的 `sys.frozen` 是 False、`sys.executable` 指向临时目录；只判 `sys.frozen` 会让 `download/` 落到 `/tmp` |
+| 打包体积 | 九成体积是 libpython（约 240 MB）；`--strip` + `--optimize 2` 才能从 68 MB 降到 9.8 MB |
+| 打包需干净 venv | 本机装了 numpy / PyQt5 会被依赖分析卷进来，体积暴涨；必须用空 venv 构建 |
 
 ---
 
-## 12. 硬性禁止
+## 12. 打包成可执行程序
+
+### 12.1 方式
+
+```bash
+python3 tools/build_exe.py              # 当前平台 → dist/
+python3 tools/build_exe.py --onedir     # 单目录，启动更快
+python3 tools/build_exe.py --upx-dir /path/to/upx   # 再压 20-30%
+```
+
+CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux / Windows /
+macOS(arm64 + x86_64) 四个产物 → 自动发 Release。
+
+### 12.2 关键参数
+
+| 参数 | 作用 | 体积影响 |
+| --- | --- | --- |
+| `--strip` | 剥离符号表 | **68 MB → 9.8 MB 的最大功臣** |
+| `--optimize 2` | 去掉 docstring 与 assert | 再省几百 KB |
+| `--exclude-module` | 排除无关标准库 | 只省几十 KB（标准库本来就小） |
+| `--hidden-import` | 显式声明动态导入的模块 | 无体积影响，防语言目录丢失 |
+| `--upx-dir` | UPX 二次压缩 | 再省 20-30%，但杀软可能误报 |
+
+### 12.3 必须注意
+
+1. **干净虚拟环境**：脚本默认建 `.build-venv/`（用完删除）。
+   本机若装了 numpy / PyQt5 / scipy 等大包，PyInstaller 的依赖分析可能把它们卷进来。
+2. **`--hidden-import`**：`ncm_player/i18n.py` 用 `importlib.import_module` 加载
+   `ncm_player.locale.<lang>`。实测 PyInstaller 6.x 能静态发现这类字面量参数，
+   但仍显式声明一份作为保险，防止将来版本行为变化导致界面语言静默退化成英文。
+3. **排除清单要克制**：排除被间接依赖的模块（如 `email` 被 `urllib` 拉入）
+   不会有收益，但排除真正在用的模块会让运行时才崩。清单在 `tools/build_exe.py`。
+4. **不要把 `dist/`、`build/`、`.build-venv/`、`*.spec` 提交进仓库**（已在 `.gitignore`）。
+5. **macOS 架构**：`macos-latest` 现在是 arm64，产物必须分别命名
+   `sharkwave-macos-arm64` / `sharkwave-macos-x86_64`，否则会误导用户。
+6. **UPX 可选**：Windows 上 UPX 压缩过的可执行文件常被杀毒软件误报，
+   默认关闭，需要时用 `workflow_dispatch` 的 `upx` 开关打开。
+
+---
+
+## 13. 硬性禁止
 
 1. ❌ 新增第三方依赖（项目定位是纯标准库）
 2. ❌ 提交凭证、Cookie、`device.json`、真实 `config.json`
@@ -679,5 +737,6 @@ locale 解析与语言回退 · 加密 · NCM 解密等。
 5. ❌ 改动 `qrcode/_vendor.py` 的任何字节
 6. ❌ 用正则批量改写 Python / locale 文件
 7. ❌ 在 README 首行去掉 AI 作品警告（中英文两份都要保留）
+8. ❌ 用带第三方大包的解释器打包（体积会暴涨）
 
 ---

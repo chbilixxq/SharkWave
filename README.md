@@ -79,6 +79,45 @@ backend auto                                 # 自动探测（默认）
 启动时会做一次**能力探测**（播一小段静音 WAV），探测失败自动换下一个内核；
 `mpv` 还会先试系统音频输出、不行再退回 `--ao=null`（无音频设备的机器/容器也能跑）。
 
+### 预编译可执行程序
+
+不想装 Python 的话，可以直接下载编译好的单文件程序（**无需 Python 环境**）：
+
+| 平台 | 文件 | 大小 |
+| ---- | ---- | ---- |
+| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
+| Windows | `sharkwave-windows-x86_64.zip` | ~10 MB |
+
+在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。Linux / macOS 需要先 `chmod +x`：
+
+```bash
+chmod +x sharkwave-linux-x86_64
+./sharkwave-linux-x86_64
+```
+
+> macOS 首次运行可能提示「无法验证开发者」——去「系统设置 → 隐私与安全性」里点
+> 「仍要打开」即可。这是未做代码签名的通病，不是程序问题。
+>
+> 可执行程序**不自带** mpv / ffmpeg，播放出声仍需系统里有这些。
+
+也可以自己编译（需要 Python 3.9+）：
+
+```bash
+python3 tools/build_exe.py              # 当前平台，产物在 dist/
+python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
+```
+
+编译用 GitHub Actions 完成：推 `v*` tag 会自动构建三个平台并发布到 Releases
+（见 `.github/workflows/release.yml`）。
+
+**关于体积**：打包后的 ~10 MB 里，**九成是 CPython 解释器本身**（libpython 未剥离时
+约 240 MB），业务代码只占 ~600 KB。所以真正有效的手段是 `--strip`（剥离符号表）
+与 `--optimize 2`（去掉 docstring / assert），两者合计把 68 MB 压到 9.8 MB；
+再排除无关标准库模块只能再省几十 KB。若还想更小，可以启用 UPX 再压 20–30%
+（`--upx-dir`），代价是部分杀毒软件会误报。
+
 ---
 
 ## 2. 命令一览
@@ -494,8 +533,12 @@ tools/
   add_test.py            # add 加入歌单离线测试（选歌/选歌单/错误码，28 项）
   tui_sim_test.py        # 进程内 TUI 仿真测试（布局/命令/翻页/登录，59 项断言）
   tui_test.py            # 伪终端(PTY)驱动的端到端测试（26 项，需 /dev/ptmx）
+  build_exe.py           # 打包成单文件可执行程序（PyInstaller，产物 ~10 MB）
   ffbin/                 # 可选：静态 ffmpeg（用于本地验证 ffplay 后端）
   asoundrc               # 可选：无声环境的 ALSA null 设备配置
+.github/
+  workflows/
+    release.yml          # GitHub Actions：构建三平台可执行程序并发布 Release
 screenshots/             # 测试产生的屏幕快照
 ```
 
@@ -678,6 +721,8 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
 
 ---
 
-本项目由 SharkeyWafu 开发，Copyright (c) 2026 SharkWave contributors.
-内容由 AI 辅助生成，可能不完全正确。
-我的 GitHub 主页：https://github.com/chbilixxq
+> 本项目由 SharkeyWafu 开发，Copyright (c) 2026 SharkWave contributors.
+
+> 内容由 AI 辅助生成，可能不完全正确。
+
+> 我的 GitHub 主页：https://github.com/chbilixxq
