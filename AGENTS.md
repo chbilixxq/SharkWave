@@ -801,12 +801,53 @@ v1.0.0 的 Linux 产物在部分用户机器上**一运行就崩**：无任何�
 
 | 环节 | 做法 |
 | --- | --- |
-| Linux 构建用的 Python | **在官方 `python:3.12-slim-bookworm` 镜像里构建**（Debian 官方构建 = baseline），见 `.github/workflows/release.yml` 的「打包（Linux）」步骤 |
+| Linux 构建用的 Python | **在官方 `python:3.12-slim-bookworm` 镜像里构建**（Debian 官方构建 = baseline），见 `.github/workflows/release.yml` 的「构建并验证（Linux）」步骤 |
 | macOS 构建用的 Python | 保持 `actions/setup-python`（官方构建本就是 baseline，且 macOS 老机器压力小） |
-| 产物自检 | CI 里「检查指令集兼容性（Linux）」步骤用 `objdump` 扫 AVX2/BMI2/FMA 指令，命中就直接把 job 打红 |
+| 产物自检 | 同一步骤内用 `tools/check_isa.py` 扫 AVX2/BMI2/FMA 指令，命中就直接把 job 打红 |
 | 冒烟测试 | Linux 档**在同一个容器内**跑（构建环境 = 测试环境 = 用户环境） |
-| glibc 依赖 | CI 里「检查 glibc 依赖（Linux）」步骤记录产物实际需要的最高 `GLIBC_x.y`，写进 README |
+| glibc 依赖 | `tools/check_isa.py` 一并输出产物实际需要的最高 `GLIBC_x.y`，写进 README |
 | 本地打包 | `tools/build_exe.py` 用的是**系统 Python**（Ubuntu/Debian 官方构建是 baseline），天然无此问题；脚本打包后会自动做 ISA 扫描 |
+
+**⚠ slim 镜像不含 binutils —— 打包前必须装**：
+
+`python:3.12-slim-bookworm` 基于 `debian:bookworm-slim`，**不含 binutils**。
+而 PyInstaller 在 Linux 上硬依赖 binutils 里的三个命令：
+
+| 命令 | 缺失后果 | 出处 |
+| --- | --- | --- |
+| `objdump` | **直接 `SystemExit`**，报 `ERROR: On Linux, objdump is required.` | `PyInstaller/compat.py` 启动时 `shutil.which("objdump") is None` 检查 |
+| `objcopy` | **直接 `SystemError`**：`objcopy Failure` | `PyInstaller/building/api.py`，onefile 模式要把 PKG 附加为 ELF 自定义 section |
+| `strip` | **只 warning 不报错**，产物悄悄从 9.8 MB 膨胀到 68 MB | `PyInstaller/building/utils.py`，`--strip` 是体积大头 |
+
+v1.0.1 首次上 CI 就是踩了这个坑：只有「检查指令集兼容性」那一步装了 binutils，
+「打包」那一步没装，于是 job 直接挂在 `objdump is required`。
+
+修法（已落地，见 workflow 的「构建并验证（Linux）」）：
+
+```bash
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends binutils
+for t in objdump objcopy strip; do
+  command -v "$t" >/dev/null || { echo "构建环境缺少 $t"; exit 1; }
+done
+```
+
+> 兜底说明：某些包布局下 `objdump` 只会带 `x86_64-linux-gnu-` 前缀，
+> 而 PyInstaller 找的是无前缀名字。原生架构上 `binutils` 包会通过
+> `binutils-x86-64-linux-gnu` 依赖给出 `/usr/bin/objdump`，
+> 但为防镜像变体差异，workflow 里还加了一层软链兜底。
+
+**为什么 Linux 的打包/测试/检查合并成一个步骤**：
+
+1. `apt-get install binutils` 只做一次（拆成三步要重复三次，每次 20-30 秒）；
+2. **容器以 root 运行**，产出的 `dist/sharkwave` 属主是 root，
+   宿主 runner 用户对它 `chmod` 会 **EPERM**（属主不是自己）——
+   所以权限必须在**容器内**设好，宿主步骤只能 `mv` 不能 `chmod`；
+3. 构建环境 = 测试环境 = 检查环境，三者一致才能真实反映用户机器的启动情况。
+
+**⚠ Linux 档已不再有独立的「检查 glibc 依赖」步骤** —— 它与「检查指令集兼容性」
+跑的是同一个 `tools/check_isa.py`（该脚本已同时输出 glibc 依赖），
+原先两份完全重复的配置已合并，避免多跑一遍容器。
 
 **为什么选 Docker 镜像而不是「在 runner 上源码编译 CPython」**：
 
@@ -849,6 +890,19 @@ python3 tools/check_isa.py dist/sharkwave
 （TOC 里 `flag=1`），直接对产物跑 `objdump -d` **扫不到里面的 AVX2 指令**。
 必须先用 `CArchiveReader` 解包出内嵌的 `.so` 再逐个扫。
 早先的检查直接扫产物，等于永远绿灯 —— 这种"看起来有检查、其实没生效"的坑很隐蔽。
+
+**已实测验证过这个坑**（2026-12-09）：
+
+1. 用汇编造一个真含 AVX2 的 `libbad.so`（`vpbroadcastd %eax,%ymm0`），打进
+   一个 PyInstaller onefile 产物；
+2. 旧方法 `objdump -d <产物> | grep -c '%ymm'` → **0**（假绿灯）；
+3. 新方法 `python3 tools/check_isa.py <产物>` → 正确报出
+   `libbad.so: ymm=4`，同时报出内嵌的
+   `libpython3.13.so.1.0: ymm=42535`（WorkBuddy 自带的 x86-64-v3 Python，
+   **正是原始 SIGILL 故障的根因**）。
+
+`tools/build_exe.py` 里原先的 `check_isa()` 用的就是旧方法（直接扫产物），
+现已改为复用 `tools/check_isa.py` 的解包扫描，两处检查口径一致。
 
 **分级判定**（脚本已实现）：
 

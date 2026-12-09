@@ -86,6 +86,17 @@ jobs:
       #
       #   顺带好处：构建环境与用户环境一致（Debian bookworm = glibc 2.36），
       #   产物不会因为链接到 runner 上更新的 glibc 符号而拒绝在老系统上启动。
+      #
+      # 【重要】为什么必须在容器里装 binutils：
+      #   python:3.12-slim-bookworm 基于 debian:bookworm-slim，**不含 binutils**。
+      #   而 PyInstaller 在 Linux 上硬依赖 binutils 里的三个命令：
+      #     - objdump ：PyInstaller/compat.py 启动时检查，缺失直接 SystemExit
+      #                 "ERROR: On Linux, objdump is required."
+      #     - objcopy ：onefile 模式要把 PKG 附加为 ELF 自定义 section，
+      #                 缺失直接 raise SystemError("objcopy Failure")
+      #     - strip   ：--strip 是 68 MB -> 9.8 MB 的最大功臣，
+      #                 缺失时 PyInstaller 只 warning 不报错，产物会悄悄膨胀
+      #   这三个都来自 binutils 包，apt-get 一次装齐即可。
       # ------------------------------------------------------------------
       - name: 拉取构建镜像（Linux）
         if: runner.os == 'Linux'
@@ -119,10 +130,18 @@ jobs:
           .build-venv/bin/python -m pip install --upgrade pip
           .build-venv/bin/python -m pip install pyinstaller==6.22.3
 
-      # 打包（Linux）：在容器内完成 venv 与 PyInstaller，
-      # 产物挂载到宿主机的 ./dist 供后续步骤使用。
-      # --strip / --optimize 2 是体积的大头（68 MB -> 9.8 MB）
-      - name: 打包（Linux）
+      # ------------------------------------------------------------------
+      # 打包 + 冒烟测试 + 指令集检查（Linux）
+      #
+      # 三件事放在**同一个容器**里做，理由有三：
+      #   1. binutils 只需 apt-get 一次，venv 与 PyInstaller 也只需装一次
+      #      （拆成三步要重复三次 pip install，每次 10-20 秒）；
+      #   2. 容器内产出的文件属主是 root，宿主 runner 用户对它 chmod 会 EPERM，
+      #      所以权限必须在容器内设好；
+      #   3. 构建环境 = 测试环境 = 检查环境，完全一致，
+      #      才能真实反映用户机器上的启动情况（Debian bookworm = glibc 2.36）。
+      # ------------------------------------------------------------------
+      - name: 构建并验证（Linux）
         if: runner.os == 'Linux'
         run: |
           mkdir -p dist build
@@ -133,12 +152,26 @@ jobs:
             python:3.12-slim-bookworm \
             bash -c '
               set -e
+
+              # PyInstaller 在 Linux 上硬依赖 binutils（objdump/objcopy/strip），
+              # 而 slim 镜像默认不带 —— 必须先装，否则打包立刻失败。
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends binutils
+              # 兜底：某些包布局下 objdump 只会带 x86_64-linux-gnu- 前缀，
+              # PyInstaller 找的是无前缀名字，这里补上软链。
+              for t in objdump objcopy strip; do
+                command -v "$t" >/dev/null || {
+                  [ -x "/usr/bin/x86_64-linux-gnu-$t" ] \
+                    && ln -sf "/usr/bin/x86_64-linux-gnu-$t" "/usr/bin/$t"
+                }
+                command -v "$t" >/dev/null || { echo "构建环境缺少 $t"; exit 1; }
+              done
+
               python -m venv /tmp/venv
               /tmp/venv/bin/pip install -q --upgrade pip
               /tmp/venv/bin/pip install -q pyinstaller==6.22.3
               UPY=""
               if [ "$UPX_FLAG" = "true" ]; then
-                apt-get update -qq >/dev/null 2>&1 || true
                 apt-get install -y -qq upx-ucl >/dev/null 2>&1 || true
                 UPY="--upx-dir /usr/bin"
               fi
@@ -164,6 +197,34 @@ jobs:
                 --exclude-module venv --exclude-module site \
                 $UPX \
                 main.py
+
+              # 权限必须在容器内设：容器以 root 运行，宿主 runner 用户
+              # 无权 chmod 属主为 root 的文件。
+              chmod 755 dist/sharkwave
+
+              echo "================ 冒烟测试 ================"
+              ./dist/sharkwave --version
+              ./dist/sharkwave --selftest
+              for L in zh_CN zh_TW en; do
+                echo "--- $L ---"
+                NCM_LANG=$L ./dist/sharkwave --plain --backend sim <<< "about
+              quit" | head -3
+              done
+
+              # ------------------------------------------------------------
+              # 架构兼容性回归防护
+              #
+              # 这道检查的必要性：runner 是新 CPU（支持 AVX2/AVX-512），
+              # 所以「在 runner 上能跑」并不能证明「在用户机器上能跑」。
+              # v1.0.0 就因为 setup-python 的预编译 CPython 带 AVX2 指令，
+              # 产物在老 CPU 上于 Py_Initialize 时 SIGILL（退出码 132）。
+              #
+              # 关键：PyInstaller 把 libpython **zlib 压缩**后存进产物，
+              # 直接 `objdump -d` 扫产物是扫不到的 —— 必须先解包再扫。
+              # 详见 tools/check_isa.py 的说明。
+              # ------------------------------------------------------------
+              echo "================ 指令集 / glibc 检查 ================"
+              /tmp/venv/bin/python tools/check_isa.py dist/sharkwave
             '
           ls -la dist/
 
@@ -191,32 +252,12 @@ jobs:
             --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
             --exclude-module venv --exclude-module site \
             main.py
+          chmod 755 dist/sharkwave
 
       # 冒烟测试：确认打出来的包真能跑，且三语言都在。
-      # Linux 档在**同一个容器内**测试 —— 构建环境与测试环境一致，
-      # 才能真实反映用户机器上的启动情况（Debian bookworm = glibc 2.36）。
-      - name: 冒烟测试（Linux）
-        if: runner.os == 'Linux'
-        run: |
-          docker run --rm \
-            -v "$PWD:/src" -w /src \
-            python:3.12-slim-bookworm \
-            bash -c '
-              set -e
-              chmod +x dist/sharkwave
-              ./dist/sharkwave --version
-              ./dist/sharkwave --selftest
-              for L in zh_CN zh_TW en; do
-                echo "--- $L ---"
-                NCM_LANG=$L ./dist/sharkwave --plain --backend sim <<< "about
-              quit" | head -3
-              done
-            '
-
       - name: 冒烟测试（macOS）
         if: runner.os == 'macOS'
         run: |
-          chmod +x dist/sharkwave
           ./dist/sharkwave --version
           ./dist/sharkwave --selftest
           for L in zh_CN zh_TW en; do
@@ -225,68 +266,16 @@ jobs:
           quit" | head -3
           done
 
-      # ------------------------------------------------------------------
-      # 架构兼容性回归防护（Linux）
-      #
-      # 这道检查的必要性：runner 是新 CPU（支持 AVX2/AVX-512），
-      # 所以「在 runner 上能跑」并不能证明「在用户机器上能跑」。
-      # 之前就因为 setup-python 的预编译 CPython 带 AVX2 指令，
-      # 产物在老 CPU 上于 Py_Initialize 时 SIGILL（退出码 132）。
-      #
-      # 关键：PyInstaller 把 libpython **zlib 压缩**后存进产物
-      # （TOC 里 flag=1），所以 `objdump -d` 直接扫产物是**扫不到**的 ——
-      # 必须先用 PyInstaller 的 CArchiveReader 解包出内嵌的 .so 再扫。
-      # 否则这道检查会永远绿灯，等于没加。
-      # ------------------------------------------------------------------
-      # 架构兼容性回归防护（Linux）
-      #
-      # 这道检查的必要性：runner 是新 CPU（支持 AVX2/AVX-512），
-      # 所以「在 runner 上能跑」并不能证明「在用户机器上能跑」。
-      # v1.0.0 就因为 setup-python 的预编译 CPython 带 AVX2 指令，
-      # 产物在老 CPU 上于 Py_Initialize 时 SIGILL（退出码 132）。
-      #
-      # 关键：PyInstaller 把 libpython **zlib 压缩**后存进产物，
-      # 直接 `objdump -d` 扫产物是扫不到的 —— 必须先解包再扫。
-      # 详见 tools/check_isa.py 的说明。
-      # ------------------------------------------------------------------
-      - name: 检查指令集兼容性（Linux）
-        if: runner.os == 'Linux'
-        run: |
-          docker run --rm \
-            -v "$PWD:/src" -w /src \
-            python:3.12-slim-bookworm \
-            bash -c '
-              set -e
-              python -m venv /tmp/venv
-              /tmp/venv/bin/pip install -q --upgrade pip
-              /tmp/venv/bin/pip install -q pyinstaller==6.22.3
-              apt-get update -qq >/dev/null 2>&1 || true
-              apt-get install -y -qq binutils >/dev/null 2>&1
-              /tmp/venv/bin/python tools/check_isa.py dist/sharkwave
-            '
-
-      - name: 检查 glibc 依赖（Linux）
-        if: runner.os == 'Linux'
-        run: |
-          docker run --rm \
-            -v "$PWD:/src" -w /src \
-            python:3.12-slim-bookworm \
-            bash -c '
-              set -e
-              python -m venv /tmp/venv
-              /tmp/venv/bin/pip install -q --upgrade pip
-              /tmp/venv/bin/pip install -q pyinstaller==6.22.3
-              apt-get update -qq >/dev/null 2>&1 || true
-              apt-get install -y -qq binutils >/dev/null 2>&1
-              /tmp/venv/bin/python tools/check_isa.py dist/sharkwave
-            '
-
       # 各平台产物都叫 sharkwave，先改成带平台名的文件名，
       # 这样多个 artifact 合并下载时不会互相覆盖。
+      #
+      # 注意：这里**不能**再 chmod —— Linux 档的产物是容器以 root 写出的，
+      # 宿主 runner 用户对它 chmod 会 EPERM（属主不是自己）。
+      # 权限已在各自平台的打包步骤里设好了（容器内 chmod 755）。
       - name: 重命名产物
         run: |
           mv dist/sharkwave dist/${{ matrix.artifact }}
-          chmod +x dist/${{ matrix.artifact }}
+          ls -la dist/
 
       - name: 收集产物
         uses: actions/upload-artifact@v4

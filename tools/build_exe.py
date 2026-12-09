@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -103,39 +102,56 @@ def run(cmd: List[str], **kw) -> None:
     subprocess.run(cmd, check=True, cwd=ROOT, **kw)
 
 
-# x86-64-v3 专属指令（AVX2 / BMI2 / FMA）。产物若含这些，在没有 AVX2 的
-# CPU（2013 年前后的机器）上会在 Python 初始化瞬间 SIGILL（退出码 132）。
-# 详见 AGENTS.md §12.5「CPU 指令集兼容性」。
-_AVX2_PATTERN = re.compile(
-    r"vinserti128|vextracti128|vpbroadcast[bdqw]|vpermd|vpermq"
-    r"|vpsllv|vpsrlv|vfmadd|vfmul|vfmsub"
-)
-
-
 def check_isa(binary: str) -> int:
     """静态扫描产物是否含 x86-64-v3 专属指令。
 
     返回：0 = 干净；1 = 发现问题（仅告警，不阻断打包）。
+
+    **必须解包后再扫。** PyInstaller 把 libpython 与各扩展模块 zlib 压缩后
+    存进产物（TOC 里 flag=1），直接 ``objdump -d <产物>`` 扫的是压缩数据，
+    里面没有可反汇编的指令流 —— 那样检查永远绿灯，是道假检查。
+    正确做法是用 CArchiveReader 解包出内嵌的 .so 再逐个反汇编。
     """
     if not sys.platform.startswith("linux"):
         return 0
-    try:
-        out = subprocess.run(
-            ["objdump", "-d", binary],
-            capture_output=True, text=True, timeout=300,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        print("  （跳过指令集检查：objdump 不可用）")
+    if shutil.which("objdump") is None:
+        print("  （跳过指令集检查：objdump 不可用，"
+              "Linux 上请安装 binutils）")
         return 0
-    hits = _AVX2_PATTERN.findall(out)
-    if hits:
-        from collections import Counter
-        print("  ⚠ 警告：产物含 x86-64-v3 指令，老 CPU 上会 SIGILL（退出码 132）")
-        for op, n in Counter(hits).most_common(10):
-            print("      %-16s %d 处" % (op, n))
+
+    try:
+        from check_isa import scan
+    except ImportError:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        try:
+            from check_isa import scan
+        except ImportError:
+            print("  （跳过指令集检查：找不到 tools/check_isa.py）")
+            return 0
+
+    try:
+        scanned, py_bad, sys_bad = scan(binary)
+    except Exception as exc:  # noqa: BLE001 - 检查失败不应阻断打包
+        print("  （跳过指令集检查：%s）" % exc)
+        return 0
+
+    if scanned == 0:
+        print("  ⚠ 没有扫到任何共享库 —— 检查可能无效")
+        return 0
+
+    print("  已扫描内嵌共享库 %d 个" % scanned)
+    if sys_bad:
+        print("  ℹ 系统库副本含 x86-64-v3 指令（运行时 CPU 检测会绕开，仅提示）")
+        for name, ymm, v3 in sys_bad[:5]:
+            print("      %s: ymm=%d v3类=%d" % (name, ymm, v3))
+    if py_bad:
+        print("  ⚠ 警告：Python 运行时含 x86-64-v3 指令，"
+              "老 CPU 上会 SIGILL（退出码 132）")
+        for name, ymm, v3 in py_bad[:10]:
+            print("      %s: ymm=%d v3类=%d" % (name, ymm, v3))
         print("      换用系统 Python（Ubuntu/Debian 官方构建是 baseline）重新打包")
         return 1
-    print("  ✓ 指令集检查通过：不含 AVX2/BMI2/FMA，老 CPU 可运行")
+    print("  ✓ 指令集检查通过：Python 运行时不含 AVX2/BMI2/FMA，老 CPU 可运行")
     return 0
 
 
