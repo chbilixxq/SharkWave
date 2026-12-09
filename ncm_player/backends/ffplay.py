@@ -14,6 +14,11 @@ from .base import BackendError, PlaybackBackend, _find_binary, _silent_wav
 from ..util import clamp, ensure_dir
 from ..i18n import t
 
+# SIGSTOP / SIGCONT 是 POSIX 专有信号，Windows 上不存在。
+# 用信号挂起/恢复 ffplay 的做法在 Windows 上不可用，需要先探测。
+_HAS_SIGSTOP = hasattr(signal, "SIGSTOP")
+_HAS_SIGCONT = hasattr(signal, "SIGCONT")
+
 class FfplayBackend(PlaybackBackend):
     """ffplay 后端；系统里没有 ffplay 时自动改用 ffmpeg（同参数体系）。"""
 
@@ -190,10 +195,11 @@ class FfplayBackend(PlaybackBackend):
         if proc:
             try:
                 if was_running and proc.poll() is None:
-                    try:
-                        os.kill(proc.pid, signal.SIGCONT)
-                    except OSError:
-                        pass
+                    if _HAS_SIGCONT:
+                        try:
+                            os.kill(proc.pid, signal.SIGCONT)
+                        except (OSError, AttributeError, ValueError):
+                            pass
                     proc.terminate()
                 proc.wait(timeout=2)
             except Exception:
@@ -211,9 +217,12 @@ class FfplayBackend(PlaybackBackend):
         proc = self.proc
         if not proc or proc.poll() is not None:
             return False
+        if not _HAS_SIGSTOP:
+            # Windows 没有 SIGSTOP/SIGCONT，无法用信号挂起 ffplay
+            return False
         try:
             os.kill(proc.pid, signal.SIGSTOP)
-        except OSError:
+        except (OSError, AttributeError, ValueError):
             return False
         with self._lock:
             if not self._paused:
@@ -225,9 +234,11 @@ class FfplayBackend(PlaybackBackend):
         proc = self.proc
         if not proc or proc.poll() is not None:
             return False
+        if not _HAS_SIGCONT:
+            return False
         try:
             os.kill(proc.pid, signal.SIGCONT)
-        except OSError:
+        except (OSError, AttributeError, ValueError):
             return False
         with self._lock:
             if self._paused:

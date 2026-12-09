@@ -88,7 +88,7 @@ ncm-terminal-player/
 │   ├── backend_test.py  make_shots.py  resize_debug.py  pty_size_test.py
 │   ├── build_exe.py      # 打包成单文件可执行程序（见 §12）
 │   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
-├── .github/workflows/     # GitHub Actions（release.yml：构建三平台可执行程序）
+├── .github/workflows/     # GitHub Actions（release.yml：构建四平台可执行程序）
 ├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
 ├── README.md  README_EN.md  # 用户文档（首行必须是 AI 作品警告）
 ├── LICENSE  LICENSES/       # 代码 GPL-3.0 · 图片 CC BY-NC-SA 4.0 · 图标保留所有权利
@@ -725,6 +725,51 @@ macOS(arm64 + x86_64) 四个产物 → 自动发 Release。
    `sharkwave-macos-arm64` / `sharkwave-macos-x86_64`，否则会误导用户。
 6. **UPX 可选**：Windows 上 UPX 压缩过的可执行文件常被杀毒软件误报，
    默认关闭，需要时用 `workflow_dispatch` 的 `upx` 开关打开。
+7. **`ctypes` 不能排除**：`ncm_player/ui/winconsole.py` 用它调用
+   `kernel32.SetConsoleMode` 打开 Windows 的 `ENABLE_VIRTUAL_TERMINAL_PROCESSING`，
+   否则 Windows 上的 ANSI 序列（备用屏幕、颜色）会全部失效。
+   排除它只省约 90 KB，代价是 Windows 界面乱码。
+8. **`--strip` 只在 Linux / macOS 用**：Windows 的 PE 文件用不了 `strip`，
+   加上去只会在日志里刷一堆 "Failed to run strip" 警告，减不了体积。
+
+---
+
+## 12.4 跨平台兼容性约定
+
+CI 会同时构建 Windows 产物，所以**任何 POSIX 专有的 API 都不能无条件使用**。
+Windows 上模块缺失会导致打包后的 exe 一启动就 ImportError。
+
+| POSIX 专有 | Windows 上的情况 | 本项目的做法 |
+| --- | --- | --- |
+| `termios` / `tty` | 模块不存在 | `terminal.py` 改成 try/except 可选导入，缺失时降级为非 raw 模式 |
+| `signal.SIGWINCH` | 常量不存在 | `hasattr(signal, "SIGWINCH")` 探测，尺寸变化靠每帧轮询 `os.get_terminal_size()` 兜底 |
+| `signal.SIGSTOP` / `SIGCONT` | 常量不存在 | `ffplay.py` 用 `_HAS_SIGSTOP` 探测，Windows 上暂停/恢复返回 False（功能缺失但不崩） |
+| `select.select(管道)` | 只支持套接字 | `plain.py` 改用后台线程读 stdin + 队列，所有平台行为一致 |
+| `os.read(0)` 读控制台 | 不可靠 | `terminal.py` 的 `_reader` 在 Windows 走 `msvcrt.getwch()`（见 `ui/winconsole.py`） |
+
+**新增代码时的自检**：
+
+- 任何 `import xxx` 若模块在 Windows 上不存在，必须 try/except 包起来；
+- 任何 `signal.XXX` 常量，必须先 `hasattr` 判断；
+- 不要用 `select` 等 Unix 专有的 I多路复用；
+- 改完后用「模拟 Windows」脚本验证导入层不炸：
+
+  ```bash
+  # 抹掉 termios/tty 与 POSIX 信号，验证降级路径
+  python3 - <<'EOF'
+  import sys, builtins, signal
+  _ri = builtins.__import__
+  def fi(n, *a, **k):
+      if n in ("termios", "tty"): raise ImportError(n)
+      return _ri(n, *a, **k)
+  builtins.__import__ = fi
+  for s in ("SIGWINCH", "SIGSTOP", "SIGCONT"):
+      if hasattr(signal, s): delattr(signal, s)
+  sys.path.insert(0, ".")
+  import ncm_player.ui.terminal, ncm_player.ui.plain, ncm_player.backends.ffplay
+  print("导入正常")
+  EOF
+  ```
 
 ---
 

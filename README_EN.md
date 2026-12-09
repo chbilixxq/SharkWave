@@ -110,8 +110,18 @@ python3 tools/build_exe.py              # current platform, output in dist/
 python3 tools/build_exe.py --onedir     # one-directory build, faster startup
 ```
 
-GitHub Actions does the building for you: pushing a `v*` tag builds all three
-platforms and publishes them to Releases (see `.github/workflows/release.yml`).
+GitHub Actions does the building for you (see `.github/workflows/release.yml`):
+
+| Trigger | What happens |
+| ------- | ------------ |
+| Push to the `main` branch | Builds all four platforms and uploads the binaries as artifacts (no Release) |
+| Push a `v*` tag (e.g. `v1.0.0`) | Builds, then publishes to Releases with full release notes |
+| Manual trigger (Actions page) | Builds only, with an optional UPX compression switch |
+| Pull request | Builds and runs the smoke tests to confirm CI is not broken |
+
+Every push to `main` runs the full cross-platform build, so you can download the
+binaries produced by that exact commit straight from the Actions page. During
+day-to-day development, just check that CI stays green.
 
 **About the size**: roughly nine-tenths of that ~10 MB is the **CPython interpreter
 itself** (libpython is about 240 MB before stripping); the actual application code is
@@ -540,7 +550,7 @@ tools/
   asoundrc               # optional: ALSA null device configuration for silent environments
 .github/
   workflows/
-    release.yml          # GitHub Actions: build executables for three platforms and publish a Release
+    release.yml          # GitHub Actions: build executables for four platforms and publish a Release
 screenshots/             # screen snapshots produced by the tests
 ```
 

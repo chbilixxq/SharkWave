@@ -68,7 +68,6 @@ EXCLUDES: List[str] = [
     "poplib",
     "asyncio",
     "multiprocessing",
-    "ctypes",
     "curses",
     "sqlite3",
     "turtle",

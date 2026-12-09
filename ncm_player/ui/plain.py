@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-import select
+import queue
 import sys
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -60,21 +61,33 @@ class PlainUI:
         self._flush_messages()
         eof = False
         idle_ticks = 0
+        # 标准输入改用后台线程读取：Windows 的 select() 只支持套接字，
+        # 不能用来等管道；用线程 + 队列在所有平台行为一致。
+        inbox: "queue.Queue[Optional[str]]" = queue.Queue()
+
+        def _pump() -> None:
+            try:
+                for line in sys.stdin:
+                    inbox.put(line)
+            except (OSError, ValueError):
+                pass
+            inbox.put(None)                     # EOF 哨兵
+
+        reader = threading.Thread(target=_pump, daemon=True)
+        reader.start()
         try:
             while app.running:
                 if not eof:
                     try:
-                        ready, _, _ = select.select([sys.stdin], [], [], 0.5)
-                    except (OSError, ValueError):
-                        ready = []
-                        eof = True
-                    if ready:
-                        line = sys.stdin.readline()
-                        if line == "":
+                        line = inbox.get(timeout=0.5)
+                    except queue.Empty:
+                        line = ""                # 超时无输入，继续跑界面
+                    else:
+                        if line is None:        # 输入结束
                             eof = True
                             eng = app.engine
                             if not sys.stdin.isatty() and eng.queue:
-                                # 脚本模式：把队列改成“顺序播完即停”，保证进程能自然退出
+                                # 脚本模式：把队列改成"顺序播完即停"，保证进程能自然退出
                                 eng.mode = "seq"
                                 if eng.index > 0:
                                     eng.queue = eng.queue[eng.index:]

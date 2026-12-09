@@ -7,10 +7,23 @@ import queue
 import shutil
 import signal
 import sys
-import termios
 import threading
-import tty
+import time
 from typing import Any, List, Optional, Tuple, TYPE_CHECKING
+
+# termios / tty 只在 POSIX 存在；Windows 上没有这两个模块，
+# 直接顶层 import 会让整个包在 Windows 上 ImportError（打包后的 exe 起不来）。
+# 这里做成可选依赖：拿不到就退化为「非 raw 模式」运行，功能不缺失。
+try:
+    import termios
+    import tty
+except ImportError:            # Windows / 无 termios 的环境
+    termios = None            # type: ignore[assignment]
+    tty = None                # type: ignore[assignment]
+
+# SIGWINCH 同样是 POSIX 专有（Windows 上没有窗口尺寸变化信号），
+# 尺寸变化靠下面每帧轮询 os.get_terminal_size() 兜底。
+_HAS_SIGWINCH = hasattr(signal, "SIGWINCH")
 
 from ..ansi import ansi_cut, ansi_width, center_ansi, fit_line
 from ..commands.comment import comment_page_lines, load_comments, send_comment
@@ -26,6 +39,7 @@ from ..render import (
 from ..textwidth import disp_width, fmt_time, slice_disp
 from ..util import clamp
 from ..i18n import list_sep, t
+from .winconsole import IS_WINDOWS as _IS_WINDOWS, WinConsole
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
@@ -51,6 +65,7 @@ class TerminalUI:
         self._resized = True
         self._quit_hint = False
         self.key_queue: "queue.Queue[List[KeyEvent]]" = queue.Queue()
+        self._win = WinConsole()
         self.cols, self.rows = self._terminal_size()
         self.app.supports_secret = True      # TUI 支持“● 掩码”安全输入
         self.app.supports_browse = True      # TUI 支持全屏回看输出
@@ -74,25 +89,36 @@ class TerminalUI:
 
     def _enter(self) -> None:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            try:
-                self._saved_termios = termios.tcgetattr(0)
-                tty.setraw(0)
-                self._raw = True
-            except (termios.error, OSError):
-                self._raw = False
+            # raw 模式需要 termios；Windows 上没有，走 msvcrt 路径
+            if termios is not None and tty is not None:
+                try:
+                    self._saved_termios = termios.tcgetattr(0)
+                    tty.setraw(0)
+                    self._raw = True
+                except (termios.error, OSError):
+                    self._raw = False
+            else:
+                self._raw = self._win.enter_raw()
             self._write("\x1b[?1049h")        # 切换备用屏幕
             self._write("\x1b[?25l")          # 隐藏光标（渲染时临时显示）
-        signal.signal(signal.SIGWINCH, self._on_winch)
+        if _HAS_SIGWINCH:
+            try:
+                signal.signal(signal.SIGWINCH, self._on_winch)
+            except (ValueError, OSError, RuntimeError):
+                # 非主线程 / 不支持该信号时忽略：尺寸变化有轮询兜底
+                pass
 
     def _leave(self) -> None:
         self._write("\x1b[?25h")
         if self._raw:
             self._write("\x1b[?1049l")
-            if self._saved_termios is not None:
+            if self._saved_termios is not None and termios is not None:
                 try:
                     termios.tcsetattr(0, termios.TCSADRAIN, self._saved_termios)
                 except (termios.error, OSError):
                     pass
+            else:
+                self._win.leave_raw()
         else:
             self._write("\n")
 
@@ -107,6 +133,9 @@ class TerminalUI:
 
     def _reader(self) -> None:
         """后台线程：读取标准输入原始字节。"""
+        if _IS_WINDOWS:
+            self._reader_windows()
+            return
         while self.app.running:
             try:
                 data = os.read(0, 4096)
@@ -115,6 +144,19 @@ class TerminalUI:
             if not data:
                 self.key_queue.put([KeyEvent("key", name="eof")])
                 break
+            events, self._pending = parse_input(self._pending + data)
+            if events:
+                self.key_queue.put(events)
+        self.app.running = False
+
+    def _reader_windows(self) -> None:
+        """Windows 上用 msvcrt 读键：os.read(0) 在控制台上不可靠。"""
+        while self.app.running:
+            chunks = self._win.read_keys()
+            if not chunks:
+                time.sleep(0.05)
+                continue
+            data = "".join(chunks).encode("utf-8", "replace")
             events, self._pending = parse_input(self._pending + data)
             if events:
                 self.key_queue.put(events)
