@@ -615,6 +615,6 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
 
 ---
 
-本项目由 SharkeyWafu 开发，2026。
+本项目由 SharkeyWafu 开发，Copyright (c) 2026 SharkWave contributors.
 内容由 AI 辅助生成，可能不完全正确。
 我的 GitHub 主页：https://github.com/chbilixxq

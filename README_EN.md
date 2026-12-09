@@ -617,6 +617,6 @@ A suggested attribution (adjust as you like):
 
 ---
 
-Developed by SharkeyWafu, 2026.
+Developed by SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
 Content was generated with AI assistance and may not be entirely correct.
 My GitHub profile: https://github.com/chbilixxq
