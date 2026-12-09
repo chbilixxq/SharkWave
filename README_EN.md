@@ -12,8 +12,12 @@ and it switches automatically between a *wide two-column*, *stacked* and *minima
 
 **Current version: v1.0.0 Release**
 
-**License: CC BY-NC-SA 4.0** (Attribution-NonCommercial-ShareAlike) —
-anyone is free to **use, modify and redistribute** this project for **non-commercial purposes**. See
+**Licensing: code under GPL-3.0, images under CC BY-NC-SA 4.0, application icon all rights reserved**
+The code may be freely used, modified and redistributed (commercial use included),
+as long as derivative works are also released under GPL-3.0.
+The terminal screenshots are covered by CC BY-NC-SA 4.0 (**non-commercial purposes only**).
+**The copyright of the `icon.png` application icon is reserved by the author** — it may only
+be used unmodified to refer to this project. See
 [License and Disclaimer](#7-license-and-disclaimer) and [LICENSE](LICENSE).
 
 ```bash
@@ -471,9 +475,13 @@ the result is printed as usual, and a successful scan closes the view and saves 
 ```
 main.py                  # entry point (parses arguments, then hands over to the UI layer)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-LICENSE                  # the full CC BY-NC-SA 4.0 legal text + copyright notice
+LICENSE                  # the full GPL-3.0 legal text (**source code only**) + scope note
 LICENSES/
+  CC-BY-NC-SA-4.0.txt              # licence text for the image assets (screenshots/)
+  ICON-RIGHTS-RESERVED.txt         # all-rights-reserved notice for the application icon
   python-qrcode-BSD-3-Clause.txt   # licence copy of the bundled third-party component
+icon.png                 # the application icon (all rights reserved, see LICENSES/)
+about_icon.txt           # the prompt record used to generate the icon (same terms)
 README.md                # the Chinese documentation
 README_EN.md             # this document
 download/                # default download directory (created at runtime, gitignored)
@@ -575,10 +583,50 @@ Implementation notes:
 
 ## 7. License and Disclaimer
 
-### License
+### Licensing at a glance
 
-The source code, documentation and screenshots of this project are released under **CC BY-NC-SA 4.0**
-(Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International) — the full legal text is in [LICENSE](LICENSE).
+This project is **licensed per resource**: different kinds of files fall under different licences.
+
+| Resource | Scope | Licence | Full text |
+| ---- | ---- | ---- | ---- |
+| **Source code** | `main.py` / `ncm_player/` / `tools/` | **GPL-3.0** | [LICENSE](LICENSE) |
+| **Image assets** | the terminal screenshots and preview images under `screenshots/`, plus their HTML / text renderings | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
+| **Application icon** | `icon.png` and `about_icon.txt` | **All rights reserved** | [LICENSES/ICON-RIGHTS-RESERVED.txt](LICENSES/ICON-RIGHTS-RESERVED.txt) |
+| **Third-party components** | the bundled `python-qrcode` | BSD-3-Clause | [LICENSES/python-qrcode-BSD-3-Clause.txt](LICENSES/python-qrcode-BSD-3-Clause.txt) |
+
+The `LICENSE` file at the repository root covers **the source code only**.
+Images and the icon are governed by their own separate terms — do not read `LICENSE`
+as a blanket licence for the whole repository.
+
+### Source code: GPL-3.0
+
+The source code is released under the **GNU General Public License v3.0**.
+
+| | Meaning |
+| ---- | ---- |
+| ✅ Allowed | Free use, copying, modification and redistribution, **commercial use included** |
+| ✅ Allowed | Releasing your derivative under the same terms (GPL-3.0) — **ShareAlike** |
+| ⚠️ Required | **Must** ship this repository's `LICENSE` and the copyright notice, and name the original author |
+| ❌ Not allowed | Integrating the code into a closed-source proprietary product and distributing that product as a whole (using it as a separate library under GPL is fine) |
+| ❌ Not allowed | Claiming original authorship, or removing the copyright and licence notices |
+
+A suggested attribution (adjust as you like):
+
+> Based on SharkWave.
+> Original author: SharkeyWafu, released under the GPL-3.0 licence.
+
+> GPL's **copyleft** means a modified version must also be released under GPL-3.0 — it cannot
+> be closed-sourced. Unlike CC, however, **GPL does not forbid commercial use**: you may sell it
+> or bundle it into a commercial product, as long as your own modifications stay open.
+
+The full legal text is in [LICENSE](LICENSE).
+
+### Image assets: CC BY-NC-SA 4.0
+
+The terminal screenshots (`preview-*.png`) and their HTML / text renderings under `screenshots/`
+are released under **CC BY-NC-SA 4.0** (Creative Commons Attribution-NonCommercial-ShareAlike
+4.0 International) — the full legal text is in
+[LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt).
 
 | | Meaning |
 | ---- | ---- |
@@ -586,18 +634,35 @@ The source code, documentation and screenshots of this project are released unde
 | ✅ Allowed | Releasing your derivative under the same terms (CC BY-NC-SA 4.0) |
 | ❌ Not allowed | Any commercial use (selling it, paid courses or services, bundling it into commercial products, …) |
 | ❌ Not allowed | Releasing a modified version under terms incompatible with the original (especially proprietary or commercial ones) |
-| ⚠️ Required | **Attribution** when redistributing: keep this repository's `LICENSE` and copyright information, and name the original author |
-
-A suggested attribution (adjust as you like):
-
-> Based on SharkWave.
-> Original author: SharkeyWafu, released under the CC BY-NC-SA 4.0 licence.
-
->"ShareAlike" means a modified or extended version must also be released under CC BY-NC-SA 4.0
->(or a compatible licence) — it cannot be closed-sourced or switched to commercial terms, which keeps everyone's
->changes (including yours) inside the "free, non-commercial" ecosystem.
+| ⚠️ Required | **Attribution** when redistributing: keep the copyright information and name the original author |
 
 > The CC licences are not OSI-approved open-source licences, because they restrict commercial use.
+
+### Application icon: all rights reserved
+
+`icon.png` (and `about_icon.txt`, which records the prompt used to generate it) was produced by
+an AI image generation model. **The copyright is reserved by the author**; it is covered by
+neither GPL-3.0 nor CC BY-NC-SA 4.0.
+
+No separate permission is needed for:
+
+* using the icon **unmodified** in non-commercial contexts — reviews, articles, tutorials,
+  talks — to refer to or identify this project SharkWave;
+* keeping the icon **unmodified** in a derivative work of this project, together with
+  [LICENSES/ICON-RIGHTS-RESERVED.txt](LICENSES/ICON-RIGHTS-RESERVED.txt);
+* shipping the icon along with the rest of the project, including that notice file.
+
+**Explicitly not permitted**:
+
+* copying, distributing or downloading the icon on its own;
+* any modification of the icon (cropping, compositing, outlining, adding text or a background, remixing, …);
+* using the icon for products, services, organisations or people unrelated to this project;
+* using the icon as a trademark, or in any way that implies endorsement, authorisation,
+  sponsorship or approval by the author;
+* commercial use of the icon, or including it in any paid or revenue-generating product.
+
+For any other use (commercial bundling, brand identity, …) please contact the author through
+the GitHub repository page.
 
 ### Third-party components
 
@@ -607,13 +672,17 @@ A suggested attribution (adjust as you like):
 
 ### Disclaimer
 
-* This licence covers **the code and documentation of this project** only; it does not cover NetEase Cloud Music's
-  content, trademarks or API authorisation — the copyright of the music remains with its rightful owners.
-* This project fetches data through NetEase Cloud Music's public web interfaces, for study and personal use only;
-  please respect the NetEase Cloud Music terms of service and do not use it for bulk scraping or commercial purposes.
+* The licences above cover **this project's own code and assets** only; they do not cover NetEase
+  Cloud Music's content, trademarks or API authorisation — the copyright of the music remains with
+  its rightful owners.
+* This project fetches data through NetEase Cloud Music's public web interfaces; please respect
+  the NetEase Cloud Music terms of service and do not use it for bulk scraping or in ways that
+  violate those terms.
 * The project is provided "as is", without any express or implied warranty; any consequences of using it
   (including account risk control, bans and data loss) are borne by the user.
 * Login credentials (`cookies.txt` and friends) are confidential account data — never share them or ship them with the code.
+* The application icon was AI-generated and may resemble existing artwork or trademarks; users
+  should assess its usability themselves.
 
 ---
 

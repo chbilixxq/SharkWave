@@ -1,0 +1,65 @@
+SharkWave 应用图标（icon.png）—— 保留所有权利
+Copyright (c) 2026 SharkWave contributors
+
+本文件说明本项目**应用图标**（`icon.png`）的授权范围。
+
+=======================================================================
+适用范围
+=======================================================================
+
+本文件仅适用于：
+
+  * `icon.png`                 —— 应用图标（1254 × 1254，PNG，带透明通道）
+  * `about_icon.txt`           —— 该图标的生成提示词记录
+
+本项目中的其它资源适用各自的许可协议：
+
+  * 源代码（`main.py` / `ncm_player/` / `tools/`）→ GPL-3.0，见仓库根目录 `LICENSE`
+  * 图片资源（`screenshots/` 目录下的终端截图与预览图）→ CC BY-NC-SA 4.0，
+    见 `LICENSES/CC-BY-NC-SA-4.0.txt`
+
+=======================================================================
+授权条款
+=======================================================================
+
+该图标由 AI 图像生成模型（GPT Image 2）生成，作者保留其全部著作权。
+除下列情形外，**未获书面许可不得使用、复制、修改或再分发**：
+
+允许的使用方式（无需另行授权）：
+
+  1. 在介绍、宣传、评论或教学等非商业语境下，**按原样**使用该图标，
+     用于指代或标识本项目 SharkWave；
+  2. 在本项目的衍生作品中，**按原样**保留该图标并附上本文件；
+  3. 出于文件完整性需要，将本项目整体一并分发（含本文件与该图标）。
+
+明确禁止的行为：
+
+  1. 单独复制、单独分发或单独下载该图标；
+  2. 对该图标做任何形式的修改、裁剪、拼接、描边、加字、加背景或再创作；
+  3. 将该图标（或其修改版本）用于与本项目无关的产品、服务、组织或个人；
+  4. 将该图标用作注册商标、商标标识，或以任何方式暗示权利人背书、
+     授权、赞助或认可；
+  5. 在商业用途中使用该图标，或将其纳入任何需要付费或产生收益的产品中。
+
+若需要超出上述范围的授权（例如用于商业产品、发行版打包、或作为品牌标识），
+请通过 GitHub 仓库页面向作者提出申请并取得书面许可。
+
+=======================================================================
+免责声明
+=======================================================================
+
+该图标按「现状」提供，不附带任何明示或暗示的担保，包括对适销性、
+特定用途适用性或不侵权的担保。作者不对因使用该图标而产生的任何后果负责。
+
+=======================================================================
+The icon in English
+=======================================================================
+
+`icon.png` is an AI-generated image (GPT Image 2). All rights are reserved by
+the author. It may be used unmodified and non-commercially to refer to or
+identify this project, and must be shipped unmodified together with this file.
+Modifying it, redistributing it on its own, using it for commercial purposes,
+or using it as a trademark or in a way that implies endorsement is not permitted.
+Requests for other uses should be made to the author through the repository.
+
+English text prevails in case of discrepancy with the Chinese text above.

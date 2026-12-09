@@ -20,7 +20,7 @@
 | 命令数 | 36 条命令 / 60 个别名 |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
 | 测试 | `--selftest` 14 项 + `tools/` 下 4 个离线测试脚本 |
-| 许可 | CC BY-NC-SA 4.0（代码与文档同许可，见 `LICENSE` / `LICENSES/`） |
+| 许可 | 分资源授权：代码 GPL-3.0（`LICENSE`）· 图片 CC BY-NC-SA 4.0（`LICENSES/CC-BY-NC-SA-4.0.txt`）· 应用图标保留所有权利（`LICENSES/ICON-RIGHTS-RESERVED.txt`） |
 
 ```bash
 python3 main.py                  # 启动交互界面
@@ -88,8 +88,8 @@ ncm-terminal-player/
 │   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
 ├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
 ├── README.md  README_EN.md  # 用户文档（首行必须是 AI 作品警告）
-├── LICENSE  LICENSES/       # CC BY-NC-SA 4.0
-├── icon.png  about_icon.txt # 应用图标与生成提示词
+├── LICENSE  LICENSES/       # 代码 GPL-3.0 · 图片 CC BY-NC-SA 4.0 · 图标保留所有权利
+├── icon.png  about_icon.txt # 应用图标与生成提示词（保留所有权利）
 └── PUSH_GUIDE.md            # 发布流程（在仓库外，不入库）
 ```
 
@@ -681,17 +681,3 @@ locale 解析与语言回退 · 加密 · NCM 解密等。
 7. ❌ 在 README 首行去掉 AI 作品警告（中英文两份都要保留）
 
 ---
-
-## 13. 提交与发布
-
-```bash
-git add -A
-git commit -m "简明中文描述"
-git push origin main
-```
-
-- 远端：`https://github.com/chbilixxq/SharkWave.git`（HTTPS + PAT）
-- 标签：`git tag -a v1.0.0 -m "SharkWave v1.0.0 Release" && git push origin v1.0.0`
-- 推送细节与故障排查见仓库外的 `PUSH_GUIDE.md`
-- 版本号只有一处：`constants.APP_VERSION`
-- 改版本号时同步更新：`README.md` / `README_EN.md` 的「当前版本」行
