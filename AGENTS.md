@@ -1,0 +1,697 @@
+# AGENTS.md —— SharkWave 开发指南
+
+> 面向 AI 编码代理与新贡献者的**工程参考文档**。
+> 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
+> 不讲怎么用它。
+>
+> 项目：SharkWave v1.0.0 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 仓库：https://github.com/chbilixxq/SharkWave
+
+---
+
+## 0. 三十秒速览
+
+| 项目 | 值 |
+| --- | --- |
+| 入口 | `main.py`（唯一入口，其余全在 `ncm_player/` 包内） |
+| 依赖 | 无。标准库之外不许新增依赖 |
+| Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
+| 代码规模 | `ncm_player/` 约 10900 行 / 48 个模块 + `main.py` + `tools/` 8 个脚本 |
+| 命令数 | 36 条命令 / 60 个别名 |
+| 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
+| 测试 | `--selftest` 14 项 + `tools/` 下 4 个离线测试脚本 |
+| 许可 | CC BY-NC-SA 4.0（代码与文档同许可，见 `LICENSE` / `LICENSES/`） |
+
+```bash
+python3 main.py                  # 启动交互界面
+python3 main.py --plain          # 纯文本模式（管道 / 脚本）
+python3 main.py --lang en        # 显式指定语言
+python3 main.py --selftest       # 离线自检（不需要网络）
+```
+
+---
+
+## 1. 项目结构
+
+```
+ncm-terminal-player/
+├── main.py                  # 唯一入口：解析 argv → 选界面 → 交控制权
+├── ncm_player/              # 实现全部在这里（48 个模块）
+│   ├── constants.py         # 全局常量：APP_NAME/APP_VERSION/APP_ROOT/API_HOST/weapi 密钥/音质阶梯
+│   ├── textwidth.py         # 全角文本排版：disp_width / pad_disp / slice_disp / fmt_time
+│   ├── theme.py             # ANSI 主题（color / mono）
+│   ├── util.py              # clamp / ensure_dir / safe_json / config_home
+│   ├── crypto.py            # AES-CBC/ECB、RSA、weapi_encrypt、md5_hex
+│   ├── client.py            # NetEaseClient：Cookie 管理 + api/weapi 双通道 + 错误码文案
+│   ├── models.py            # 数据类：Song / Playlist / Album / Artist / LyricSheet / ResultSet
+│   ├── api.py               # NcmApi：36 个业务接口方法（继承 NetEaseClient）
+│   ├── cover.py             # 封面：mp3(APIC) / flac(PICTURE) 内嵌 + 格式识别
+│   ├── audio.py             # NCM 解密、文件名/目录名清洗、音质阶梯、下载目录
+│   ├── downloader.py        # DownloadManager：单首/批量下载、封面落盘
+│   ├── config.py            # Config：JSON 持久化配置
+│   ├── engine.py            # PlayerEngine：队列 / 模式 / 进度 / 歌词 / 后端调度
+│   ├── backends/            # 播放后端
+│   │   ├── base.py          # PlaybackBackend 抽象基类 + BackendError
+│   │   ├── mpv.py  ffplay.py  mpg123.py  sim.py
+│   │   └── __init__.py      # BACKEND_CLASSES / available_backends / select_backend
+│   ├── ansi.py  render.py   # ANSI 度量排版 + 渲染部件（歌曲行、进度条等）
+│   ├── app.py               # Application：命令分发、输出缓冲、后台任务队列
+│   ├── keys.py              # 原始字节 → KeyEvent（CSI / Ctrl / UTF-8）
+│   ├── ui/
+│   │   ├── terminal.py      # TUI：宽屏双栏 / 中屏堆叠 / 窄屏极简 + 三个全屏视图
+│   │   ├── plain.py         # PlainUI：管道友好
+│   │   └── prompt.py        # prompt_secret：就地输入（密码掩码 / 明文回显）
+│   ├── commands/            # 36 条命令，按域分 9 个文件
+│   │   ├── registry.py      # @command 装饰器 + COMMANDS/ALIASES + SONG_KINDS
+│   │   ├── helpers.py       # 跨命令共用：print_songs / print_playlists / resolve_*_id
+│   │   ├── discover.py      # add / album / artist / daily / fm / likes / mine / pl / rec / top
+│   │   ├── playback.py      # play / pause / stop / next / prev / seek / vol / mode / list / retry
+│   │   ├── account.py       # login / logout / me
+│   │   ├── download.py      # download
+│   │   ├── comment.py       # comment
+│   │   ├── search.py        # search / more
+│   │   ├── info.py          # info / lyric
+│   │   ├── misc.py          # backend / quality / theme / clear / view
+│   │   └── help.py          # help / about 渲染
+│   ├── i18n.py              # locale 解析、语言登记、t()、目录装载
+│   ├── locale/
+│   │   ├── en.py            # 英语目录（MESSAGES，874 条）
+│   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
+│   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
+│   └── selftest.py          # 14 项离线自检
+├── tools/                   # 开发工具（不进运行时）
+│   ├── download_test.py     # 28 项：download 命令离线测试
+│   ├── add_test.py         # 28 项：add 命令离线测试
+│   ├── tui_sim_test.py      # 59 项：TUI 仿真（PTY 模拟）
+│   ├── tui_test.py          # PTY 端到端（需真实 pty 设备）
+│   ├── backend_test.py  make_shots.py  resize_debug.py  pty_size_test.py
+│   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
+├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
+├── README.md  README_EN.md  # 用户文档（首行必须是 AI 作品警告）
+├── LICENSE  LICENSES/       # CC BY-NC-SA 4.0
+├── icon.png  about_icon.txt # 应用图标与生成提示词
+└── PUSH_GUIDE.md            # 发布流程（在仓库外，不入库）
+```
+
+### 1.1 依赖方向（单向，禁止反向导入）
+
+```
+main.py
+  └─> ncm_player.app
+        ├─> ncm_player.api ──> client ──> crypto ──> constants
+        │     └─> models, audio, cover
+        ├─> ncm_player.engine ──> backends.* , config, api
+        ├─> ncm_player.commands.* ──> registry, helpers, api, models
+        └─> ncm_player.ui.* ──> render, ansi, theme, textwidth
+```
+
+- **禁止** `commands/` 反向 import `app.py`；命令只通过传入的 `app` 参数使用应用。
+- **禁止** `ui/` 依赖 `commands/`；UI 只调用 `app.execute()`。
+- `constants.py` 只依赖 `i18n.t`，不依赖任何业务模块。
+
+---
+
+## 2. 命令系统规范
+
+### 2.1 注册机制
+
+```python
+# ncm_player/commands/registry.py
+COMMANDS: Dict[str, Callable[..., None]] = {}
+ALIASES: Dict[str, str] = {}
+
+def command(name, desc, usage="", aliases=(), subcmds=(),
+            params=(), detail=(), examples=(), notes=(), see_also=()):
+    def deco(fn):
+        fn.desc = desc; fn.usage = usage
+        fn.subcmds = list(subcmds); fn.params = list(params)
+        fn.detail = list(detail); fn.examples = list(examples)
+        fn.notes = list(notes); fn.see_also = list(see_also)
+        COMMANDS[name] = fn
+        for a in aliases:
+            ALIASES[a] = name
+        return fn
+    return deco
+```
+
+命令函数签名固定为：
+
+```python
+def cmd_xxx(app: Application, args: List[str], raw: str) -> None:
+    ...
+```
+
+- `args` = 已按空白切分的参数列表（**不含**命令名）
+- `raw` = 整行原文
+- 返回 `None`；出错请抛 `ApiError` 或调用 `app.error(...)`
+
+> ⚠️ **副作用注册**：`ncm_player/commands/__init__.py` 里的子模块 import **不是**无用导入，
+> 它们触发各模块的 `@command` 装饰器。删掉任何一条 import 都会导致对应命令消失。
+> 清理未使用导入的脚本必须基于 AST 定位真实 import 语句，不能按文本匹配。
+
+### 2.2 新增一条命令的完整步骤
+
+1. 在 `ncm_player/commands/<域>.py` 里写 `cmd_xxx`，加 `@command(...)` 装饰器
+2. 装饰器参数里 **所有面向用户的文案都过 `t()`**
+3. `usage` 必须与实际解析行为**逐字一致**（`help <命令>` 直接展示它）
+4. 若该命令出现在裸 `help` 的分组里，去 `commands/help.py` 的分组表加一行
+5. 补 `en.py` / `zh_TW.py` 消息目录条目（见 §6）
+6. 加离线测试到 `tools/` 下对应脚本
+7. 更新 `README.md` 与 `README_EN.md` 的命令表
+
+### 2.3 参数解析约定
+
+```python
+from .helpers import reject_extra_args, reject_unknown_value
+
+if not reject_extra_args(app, args, "about"):   # 无参命令：拒绝一切多余参数
+    return
+if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode"):
+    return
+```
+
+- **无参命令**必须调 `reject_extra_args`（当前 15 条：about / clear / info / likes / logout / me /
+  mine / more / next / pause / prev / rec / retry / stop / view）
+- **枚举参数**必须调 `reject_unknown_value`，并给出合法值列表
+- **选项可乱序**：`download` 的 `-q` / `-l` / `--no-cover` 在目标前后任意位置都合法
+
+### 2.4 「序号 vs ID」判定规则（全项目统一）
+
+纯数字且 **> 100000** → 视为网易云 ID；否则视为当前列表的序号。
+
+| 命令 | 序号来源 |
+| --- | --- |
+| `play <N>` / `download <N>` / `add <N>` / `comment <N>` | 当前列表（搜索结果 / 歌单 / 专辑 / 队列） |
+| `pl <N>` | 歌单列表（`top` / `rec` / `mine` / `search -t playlist`） |
+| `album <N>` | 专辑列表（`search -t album`） |
+| `artist <N>` | 歌手列表（`search -t artist`） |
+
+解析工具在 `commands/helpers.py`：`resolve_playlist_id` / `resolve_album_id` / `resolve_artist_id` / `song_context`。
+
+### 2.5 现有命令一览（36 条 / 60 别名）
+
+| 命令 | 别名 | 用法 |
+| --- | --- | --- |
+| `about` | `version` | `about` |
+| `add` | `添加` `加入` | `add <序号\|歌曲ID>` |
+| `album` | `专辑` | `album <序号\|专辑ID>` |
+| `artist` | `歌手` | `artist <序号\|歌手ID>` |
+| `backend` | `内核` | `backend [auto\|mpv\|ffplay\|mpg123\|sim]` |
+| `clear` | `cls` `清屏` | `clear` |
+| `comment` | `cm` `评论` | `comment [序号]` |
+| `daily` | `每日推荐` | `daily [pl]` |
+| `download` | `dl` `下载` | `download [目标] [-q <音质>] [-l] [--no-cover]` |
+| `fm` | `私人fm` | `fm [trash]` |
+| `help` | `h` `?` `帮助` | `help [命令]` |
+| `info` | `song` `歌曲信息` | `info` |
+| `likes` | `红心` `love` | `likes` |
+| `list` | `queue` `ls` `播放列表` | `list [clear]` |
+| `login` | `登录` | `login [qr\|sms <手机号> [验证码]\|pass <手机号>\|email <邮箱>\|cookie <MUSIC_U>]` |
+| `logout` | `登出` | `logout` |
+| `lyric` | `lrc` `歌词` | `lyric [on\|off\|trans\|roman\|full\|offset <±秒>]` |
+| `me` | `whoami` `账号` | `me` |
+| `mine` | `my` `我的` | `mine` |
+| `mode` | `播放模式` | `mode [list\|one\|seq\|shuffle]` |
+| `more` | `nextpage` | `more` |
+| `next` | `n` `skip` | `next` |
+| `pause` | `resume` `toggle` `空格` | `pause` |
+| `pl` | `playlist` `歌单` | `pl <序号\|歌单ID> [play]` |
+| `play` | `p` `播放` | `play [序号\|all\|歌曲ID\|关键词]` |
+| `prev` | `previous` `b` | `prev` |
+| `quality` | `音质` | `quality [lower\|standard\|higher\|exhigh\|hires\|lossless]` |
+| `rec` | `recommend` `推荐` | `rec` |
+| `retry` | `reload` | `retry` |
+| `search` | `s` `搜索` | `search <关键词> [-t <类型>] [-p <页码>]` |
+| `seek` | `跳转` | `seek <+秒\|-秒\|秒\|mm:ss\|百分比>` |
+| `stop` | `停止` | `stop` |
+| `theme` | `主题` | `theme [color\|mono]` |
+| `top` | `toplist` `排行榜` | `top [序号]` |
+| `view` | `pager` `浏览` | `view` |
+| `vol` | `volume` `音量` | `vol [0-100\|+N\|-N]` |
+
+**中文别名不走 `t()`** —— 它们是标识符不是文案，翻译会导致「加 入」这种带空格的坏别名。
+
+---
+
+## 3. 接口规范
+
+### 3.1 双通道
+
+| 通道 | 调用方式 | 端点 | 说明 |
+| --- | --- | --- | --- |
+| `api` | `self.request("/api/xxx", data)` | `https://music.163.com/api/xxx` | 明文 POST，参数直接 urlencode |
+| `weapi` | `self.request("/api/xxx", data, weapi=True)` | `https://music.163.com/weapi/xxx` | 加密通道，自动带 `csrf_token` |
+
+> `/api/xxx` 传 `weapi=True` 时，`request()` 会自动把路径前缀 `/api/` 换成 `/weapi/`。
+
+### 3.2 weapi 加密
+
+`crypto.weapi_encrypt(payload) -> (params, encSecKey)`
+
+- AES-128-CBC，密钥 `WEAPI_PRESET_KEY = b"0CoJUm6Qyw8W8jud"`，IV `WEAPI_IV = b"0102030405060708"`
+- `params` = AES-CBC 加密后再 hex 的 `{"params": ..., "encSecKey": ...}` 的 JSON
+- `encSecKey` = RSA 加密的 `"0CoJUm6Qyw8W8jud"`，公钥固定在 `constants.WEAPI_RSA_MODULUS`，指数 `0x10001`
+- 全部自己实现（`crypto.py`），**不依赖 pycryptodome**
+
+### 3.3 `request()` 参数
+
+```python
+def request(self, path, data=None, weapi=False, method=None,
+            timeout=15.0, retries=2) -> Dict[str, Any]
+```
+
+- 默认 POST；`method="GET"` 走 GET
+- `retries=0` 用于「不该重试」的接口（登录、评论发表）
+- 失败抛 `ApiError(message, code)`，message 面向用户
+- HTTP 405/406 直接抛错不重试；其余网络异常按 `0.6 * (attempt+1)` 秒退避
+
+### 3.4 错误码语义
+
+`client.friendly_code_message(code, raw)` 统一映射（`client._CODE_HINTS`）：
+
+| code | 含义 |
+| --- | --- |
+| 301 / -100 / -101 | 需要登录 |
+| 802 / 803 | 登录确认中 / 登录成功 |
+| 405 / 406 | 接口被拒 |
+| 500 | 服务端异常 |
+| 502 | 账号或密码错误 |
+| -460 / -462 | 触发风控 |
+
+`playlist_add_tracks` 有**专属**语义（覆盖通用映射）：
+502 = 歌单里已有该歌曲 · 404 = 歌单不存在或无权限 · 400 = 歌曲已下架。
+
+### 3.5 端点清单（`api.py` + `client.py`）
+
+| 方法 | 端点 | 通道 |
+| --- | --- | --- |
+| `search(kind=song)` | `/api/cloudsearch/pc` | api |
+| `search(kind≠song)` | `/api/search/get` | api |
+| `search_suggest` | `/api/search/suggest/web` | weapi |
+| `song_detail` | `/api/v3/song/detail`（`c` = JSON 数组串，200 一批） | weapi |
+| `song_urls` | `/api/song/enhance/player/url` | api |
+| `song_download_url` | `/api/song/enhance/download/url` | api |
+| `lyric_raw` | `/api/song/lyric`（`tv/lv/rv/kv=-1`） | api |
+| `cover_url` / `cover_bytes` | 由 `album()` 兜底查 | — |
+| `playlist_meta` | `/api/v6/playlist/detail` | api |
+| `toplists` | `/api/toplist` | weapi |
+| `hot_categories` | `/api/playlist/hot` | GET |
+| `playlists_by_cat` | `/api/playlist/list` | GET |
+| `personalized_playlists` | `/api/personalized/playlist` | weapi |
+| `artist` | `/api/artist/{id}` | GET |
+| `artist_top_songs` | `/api/artist/top/song` | GET |
+| `album` | `/api/v1/album/{id}` | weapi |
+| `account` | `/api/nuser/account/get` | weapi |
+| `login_status` | `/api/w/nuser/account/get` | weapi |
+| `user_playlists` | `/api/user/playlist` | weapi |
+| **`playlist_add_tracks`** | **`/api/playlist/manipulate/tracks`** | **weapi** |
+| `likelist` | `/api/song/like/get` | weapi |
+| `daily_songs` | `/api/v3/discovery/recommend/songs` | weapi |
+| `daily_playlists` | `/api/v1/discovery/recommend/resource` | weapi |
+| `personal_fm` | `/api/v1/radio/get` | weapi |
+| `fm_trash` | `/api/radio/trash/add` | weapi |
+| `like` | `/api/radio/like` | weapi |
+| `post_comment` | `/api/resource/comments/add` 或 `/reply` | weapi |
+| `comments` | `/api/v1/resource/comments/R_SO_4_{id}` | weapi |
+| `qr_key` | `/api/login/qrcode/unikey` | weapi |
+| `qr_check` | `/api/login/qrcode/client/login` | weapi |
+| `login_cellphone` | `/api/w/login/cellphone` | weapi |
+| `send_captcha` | `/api/sms/captcha/sent` | weapi |
+| `login_email` | `/api/w/login` | weapi |
+| `logout` | `/api/logout` | weapi |
+| 匿名注册 | `/api/register/anonimous` | weapi |
+
+> ### ⚠️ 加歌单端点踩坑记录
+> 网易云**已迁移**加歌单端点。旧路径 `/api/playlist/tracks`、`/api/playlist/tracks/add`、
+> `/api/playlist/track/add` 一律 404 或 400。
+> **唯一可用端点：`/api/playlist/manipulate/tracks`**，参数必须是：
+> - `op=add`（`del` 删歌）
+> - `pid` = 歌单 ID
+> - `trackIds` = **JSON 数组字符串**，如 `"[1357375695]"`（用旧参数名 `tracks` 直接 400）
+>
+> 另外：`/weapi/*` 路径**一律返回空响应**（连瞎写的路径也是），不能靠它判断端点是否存在；
+> 只有 `/api/*` 才有明确的 404 JSON 提示。探测端点时用 `/api/` 通道。
+
+### 3.6 认证
+
+- Cookie 存 `<配置目录>/cookies.txt`（`MozillaCookieJar` 格式）
+- 设备指纹存 `<配置目录>/device.json`（`deviceId` / `_ntes_nuid` / `WNMCID` / os / appver …）
+- 每个请求额外附加设备 Cookie（`_extra_cookies()`）
+- `MUSIC_U` 存在即视为已登录（`client.logged_in`）
+- **凭证绝不入库**（`.gitignore` 已排除 `*.cookie` / `*.cookies` / `.ncm_*` / `config_local.*`）
+
+---
+
+## 4. 配置、路径与环境变量
+
+### 4.1 配置项（`config.py` `Config.DEFAULTS`，落盘为 `config.json`）
+
+| 键 | 默认 | 取值 | 含义 |
+| --- | --- | --- | --- |
+| `backend` | `"auto"` | `auto`/`mpv`/`ffplay`/`mpg123`/`sim` | 播放内核 |
+| `quality` | `"exhigh"` | `lower`/`standard`/`higher`/`exhigh`/`hires`/`lossless` | 音质偏好 |
+| `volume` | `80` | 0–100 | 音量 |
+| `mode` | `"list"` | `list`/`one`/`seq`/`shuffle` | 播放模式 |
+| `theme` | `"color"` | `color`/`mono` | 主题 |
+| `translation` | `true` | bool | 显示歌词翻译 |
+| `roman` | `false` | bool | 显示罗马音 |
+| `page_size` | `30` | int | 搜索每页条数 |
+| `show_queue` | `true` | bool | 是否显示队列 |
+| `download_dir` | `""` | 路径 | 空 = `APP_ROOT/download/` |
+
+`Config.set(key, value, save=True)` 会立刻落盘。
+
+### 4.2 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `NCM_CONFIG_DIR` | 强制指定配置目录（测试时用它隔离） |
+| `NCM_LANG` | 强制指定语言（`--lang` 就是通过它生效的） |
+| `XDG_CONFIG_HOME` | 配置目录候选之一 |
+| `COLUMNS` / `LINES` | 终端尺寸（无 TTY 时的兜底） |
+| `LC_ALL` / `LC_MESSAGES` / `LANG` / `LANGUAGE` | locale 探测 |
+
+### 4.3 目录约定
+
+配置目录解析顺序（`util.config_home()`，取第一个可写的）：
+
+```
+$NCM_CONFIG_DIR  →  $XDG_CONFIG_HOME/ncm-player  →  ~/.config/ncm-player
+                 →  $APP_ROOT/.ncm-player        →  $TMPDIR/ncm-player
+```
+
+目录内容：
+
+```
+<配置目录>/
+├── config.json     # Config
+├── cookies.txt     # 登录凭证（勿外传）
+└── device.json     # 设备指纹
+```
+
+下载目录（`audio.configured_download_dir`）：
+
+```
+<下载目录>/
+├── <歌曲名> - <歌手>.mp3|.flac|.m4a|.ogg|.wav
+├── <歌曲名> - <歌手>.jpg          # 旁挂封面（无法内嵌时）
+├── <歌曲名> - <歌手>.lrc          # 旁挂歌词（-l 时）
+├── <歌曲名> - <歌手>.trans.lrc    # 翻译歌词
+├── <歌曲名> - <歌手>.rom.lrc      # 罗马音
+└── <歌单名|专辑名>/               # 整单/整专辑落此子目录
+```
+
+- **跨 NTFS / ext4 安全**：`audio.sanitize_dirname()` 处理 NTFS 保留设备名
+  （`CON`/`PRN`/`AUX`/`NUL`/`COM1-9`/`LPT1-9`）、非法字符、200 字节上限
+- `sanitize_filename()` 同理，180 字节上限
+
+### 4.4 路径基准
+
+**一律用 `constants.APP_ROOT`（包目录的上一级），不要用 `__file__`**。
+拆包后 `__file__` 指向 `ncm_player/`，直接用会算错下载目录与便携配置路径。
+
+---
+
+## 5. 播放后端规范
+
+### 5.1 抽象接口（`backends/base.py`）
+
+```python
+class PlaybackBackend:
+    name: str
+    capabilities: set          # exact / pause / seek / volume
+    @classmethod
+    def available(cls) -> bool         # 二进制是否存在
+    @classmethod
+    def probe(cls) -> Tuple[bool, str] # (是否可用, 说明)
+
+    def start(self, url, offset=0.0, duration=0.0,
+              on_end=None, on_error=None) -> None
+    def stop(self) -> None
+    def pause(self) -> bool
+    def resume(self) -> bool
+    def is_playing(self) -> bool
+    def seek(self, position: float) -> bool
+    def set_volume(self, volume: int) -> bool
+    def position(self) -> float
+```
+
+### 5.2 内置后端
+
+| 类 | name | 能力 | 依赖 |
+| --- | --- | --- | --- |
+| `MpvBackend` | `mpv` | exact / pause / seek / volume | `mpv`（IPC 控制，推荐） |
+| `FfplayBackend` | `ffplay` | pause / seek | `ffplay`，无则退回 `ffmpeg` |
+| `Mpg123Backend` | `mpg123` | pause / seek | `mpg123` |
+| `SimBackend` | `sim` | —— | 无（不出声，模拟进度/歌词/队列） |
+
+选择逻辑（`backends/__init__.py` `select_backend`）：
+`auto` → 按 `mpv → ffplay → mpg123` 顺序 `probe()`，全不可用则落 `sim`。
+显式指定的后端不可用时返回 `None`（由上层提示）。
+
+---
+
+## 6. i18n 规范
+
+### 6.1 机制
+
+**消息键 = 源码里的简体中文原文**。简体中文是源码语言，不需要目录；
+`en.py` / `zh_TW.py` 是 `键 → 译文` 的字典。
+
+```python
+from .i18n import t
+app.println(t('播放失败：{reason}', reason=reason))
+```
+
+`t()` 查找顺序：当前语言目录 → 英语目录（`DEFAULT_LANG`）→ 消息键本身。
+占位符走 `str.format`，译文缺占位符时**吞掉异常**退回未格式化文本（不让界面崩）。
+
+### 6.2 语言登记表（`i18n.py`）
+
+```python
+LANGUAGES      = {"en": "English", "zh_CN": "简体中文", "zh_TW": "繁體中文", "zh_HK": "繁體中文（香港）"}
+DEFAULT_LANG   = "en"
+LOCALE_TO_LANG = {"zh_cn": "zh_CN", "zh_tw": "zh_TW", "zh_hk": "zh_HK", "en": "en"}
+CATALOG_MODULE = {"en": "en", "zh_CN": None, "zh_TW": "zh_TW", "zh_HK": "zh_TW"}
+LIST_SEP       = {"en": ", ", "zh_CN": "、", "zh_TW": "、", "zh_HK": "、"}
+```
+
+> **刻意不做「非中文即英语」这类硬编码分支**。语言必须通过 `LOCALE_TO_LANG` 显式登记，
+> 目录通过 `CATALOG_MODULE` 显式挂载；无法识别的 locale 一律回退 `DEFAULT_LANG`。
+> 新增语言 = 两张表各加一条 + 补一份 `ncm_player/locale/<语言>.py`。
+
+locale 优先级：`--lang` → `NCM_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `LANGUAGE`。
+`resolve_language()` 静默回退；`resolve_language_strict()` 识别不了返回 `None`（用于 `--lang` 校验）。
+
+### 6.3 新增一条消息的步骤
+
+1. 源码里写 `t('新的消息文本')`
+2. 用 AST 扫描全项目 `t('...')` 调用，拿到全部键（**别用正则**）
+3. 在 `locale/en.py` 与 `locale/zh_TW.py` 补对应条目
+4. 校验：`en` 与 `zh_TW` 对源码键 **零缺口**，且 `zh_TW ⊆ en`
+
+```bash
+# 校验脚本要点（AST，不用正则）
+python3 - <<'PY'
+import ast, os, sys
+sys.path.insert(0, '.')
+from ncm_player.locale import en, zh_TW
+keys = set()
+for base, dirs, files in os.walk('.'):
+    dirs[:] = [d for d in dirs if d not in {'__pycache__', '.git', 'locale', 'ffbin'}]
+    for f in files:
+        if not f.endswith('.py'): continue
+        try: tree = ast.parse(open(os.path.join(base, f), encoding='utf-8').read())
+        except SyntaxError: continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 't' and n.args:
+                a = n.args[0]
+                if isinstance(a, ast.Constant) and isinstance(a.value, str): keys.add(a.value)
+print('源码键', len(keys), '| en 缺', len(keys - set(en.MESSAGES)), '| zh_TW 缺', len(keys - set(zh_TW.MESSAGES)))
+print('zh_TW ⊆ en:', not (set(zh_TW.MESSAGES) - set(en.MESSAGES)))
+PY
+```
+
+### 6.4 繁体转换规则
+
+繁体目录由「台湾用语词表 → 字形转换」两步生成，**顺序不能反**：
+
+1. 先按词表做词义替换：当前列表→目前清單、软件→軟體、程序→程式、缓存→快取、
+   用户→使用者、登录→登入、队列→佇列、默认→預設、内核→核心、信息→資訊、目录→目錄、文件→檔案 …
+2. 再做简→繁字形转换（`zhconv`，`zh-hant`）
+3. 后处理：`裏` → `裡`
+
+> ⚠️ **禁止用正则重写 `locale/*.py`**。正则会破坏转义序列（`\u3000` 被二次转义）并丢掉
+> 含引号 / 换行的条目。必须以 AST 或 `repr()` 重新序列化整个文件。
+> 繁体目录必须保持 `zh_TW ⊆ en`。
+
+### 6.5 导入期定型陷阱
+
+类属性如 `label = t('模拟播放')` 在**导入时**就定型了。语言必须在**导入包之前**确定，
+所以 `main.py` 用 `_preparse_lang()` 预先写 `NCM_LANG` 环境变量，再 import 包。
+
+---
+
+## 7. 数据模型（`models.py`）
+
+```python
+Song       id, name, artists, artist_ids, album, album_id, cover, duration,
+           fee, mv_id, alias, privilege, no, reason
+Playlist   id, name, creator, track_count, play_count, update_frequency, description, tags, kind
+Album      id, name, artist, artist_id, size, publish, kind
+Artist     id, name, music_size, album_size, brief, fans_count, kind
+LyricLine  time, main, trans, rom
+LyricSheet （build / parse_lrc / index_at / text_at / empty）
+ResultSet  kind, items, total, page, page_size, query, offset
+```
+
+- 每个模型都有 `from_api(raw)` 构造器与 `row()` 渲染器
+- `ResultSet.kind_cn` 是类型的中文显示名（走 `t()`）
+- `Song.privilege` 保存 VIP / 试听片段信息，影响播放与下载提示
+
+---
+
+## 8. 应用层与 UI
+
+### 8.1 `Application`（`app.py`）
+
+```python
+app.api       # NcmApi
+app.engine    # PlayerEngine
+app.cfg       # Config
+app.cfg_dir   # 配置目录
+app.results   # Optional[ResultSet]  ← 当前列表
+app.user      # 账号信息
+app.messages  # 输出缓冲（供 view 翻页）
+
+# 输出
+app.println(text, *styles)   # styles: "white" / "gray" / "red" / ...
+app.heading(text)  app.ok(text)  app.warn(text)  app.error(text)  app.info(text)
+app.table(rows, header=None, footer=None)  app.blank()
+
+# 任务
+app.run_job(name, fn)      # 提交后台任务（单 worker 队列）
+app.has_pending_jobs()     # 是否还有任务在跑
+app.pump_events()          # 取回后台结果
+```
+
+> ⚠️ **`run_job` 是单线程 worker 队列**。耗时超过数秒的任务（如扫码轮询，最长 3 分钟）
+> 会独占 worker，期间所有其它后台任务排队——界面看起来「卡住」。
+> 长轮询请用 `threading.Thread(target=..., daemon=True).start()`，不要走 `run_job`。
+
+### 8.2 界面
+
+- `ui/terminal.py`：TUI。三种布局随终端宽度自动切换
+  - 宽屏双栏（≥ ~110 列）/ 中屏堆叠 / 窄屏极简
+  - 三个全屏视图：浏览（`view` / PgUp）、二维码（`login qr`）、评论（`comment`）
+- `ui/plain.py`：PlainUI，无 ANSI、逐行输出，适合管道与脚本
+- `ui/prompt.py`：`prompt_secret(app, label, callback, secure=True)`
+  - `secure=True` 密码掩码（`login pass`）
+  - `secure=False` 明文回显（短信验证码、歌单序号）
+
+### 8.3 按键（`keys.py`）
+
+`parse_input(buffer) -> (List[KeyEvent], 剩余字节)`
+
+- `KeyEvent(kind="char", char=...)` 或 `KeyEvent(kind="key", name=...)`
+- 特殊键名：`up` `down` `left` `right` `home` `end` `delete` `pgup` `pgdn` `insert`
+  `shift-tab` `enter` `backspace` `tab` `eof`
+- Ctrl 键：`ctrl-a` `ctrl-c` `ctrl-d` `ctrl-e` `ctrl-l` `ctrl-n` `ctrl-p` `ctrl-u` `ctrl-w`
+
+常用交互键：`q`/`esc` 退出全屏视图 · `PgUp`/`ctrl-b` 回看输出 · `ctrl-l` 重绘 · `g` 跳到最顶部。
+
+---
+
+## 9. 命名约定：给人看的 vs 给机器看的
+
+这是本项目**最重要的一条规矩**。
+
+| 类别 | 例子 | 改名时 |
+| --- | --- | --- |
+| **给人看的**（显示名、界面文案、README、LICENSE 头） | `APP_NAME` 的值、`about` 页输出、命令的 `desc`、argparse description、locale 里的显示名 | ✅ 随便改 |
+| **给机器看的**（稳定标识） | 包名 `ncm_player`、模块名、函数名、变量名、命令名、环境变量 `NCM_*`、配置目录 `ncm-player`、`.ncm-player`、下载目录 `download/`、配置文件名 `config.json` / `cookies.txt`、接口路径 | ❌ **不要改** |
+
+用户可见文案一律过 `t()`，这样改文案时不用同时改三种语言。
+
+---
+
+## 10. 测试
+
+### 10.1 离线自检
+
+```bash
+python3 main.py --selftest          # 14 项，不需要网络
+NCM_LANG=en python3 main.py --selftest
+NCM_LANG=zh_TW python3 main.py --selftest
+```
+
+覆盖：二维码生成与渲染 · 封面内嵌（ID3 APIC / FLAC PICTURE）· 命令选项解析与目录名清洗 ·
+locale 解析与语言回退 · 加密 · NCM 解密等。
+
+### 10.2 离线测试脚本
+
+| 脚本 | 项数 | 说明 |
+| --- | --- | --- |
+| `tools/download_test.py` | 28 | download 命令：参数、目录命名、封面/歌词落盘 |
+| `tools/add_test.py` | 28 | add 命令：参数解析、当前列表、登录校验、歌单选择、API 参数、错误码 |
+| `tools/tui_sim_test.py` | 59 | TUI 仿真：按键流、列表渲染、全屏视图 |
+| `tools/tui_test.py` | —— | PTY 端到端（需真实 pty 设备，容器里常跑不了） |
+
+**跑测试前用 `NCM_CONFIG_DIR=/tmp/xxx` 隔离配置目录**，别污染用户真实配置。
+
+> ### ⚠️ TUI 仿真测试的两个坑
+> 1. 上一步输出过长会触发**全屏浏览**，后续按键会被浏览视图吞掉
+>    → 用例开头先 `if app.browse: key("q")` 退出浏览
+> 2. 断言前要等 `app.has_pending_jobs()` 变 False，否则后台任务结果还没落到输出区
+
+### 10.3 加测试的约定
+
+- 全部**离线**：用 `FakeApi` 打桩，不联网
+- 断言用户可见输出，不断言内部实现
+- 新增命令 → 在对应的 `tools/*_test.py` 里加用例
+
+---
+
+## 11. 已知坑清单
+
+| 坑 | 说明 |
+| --- | --- |
+| `__file__` vs `APP_ROOT` | 拆包后 `__file__` 在包内；路径一律用 `constants.APP_ROOT` |
+| 副作用注册 | `commands/__init__.py` 的 import 不能删，删了命令就没了 |
+| 正则改 locale | 会破坏转义、丢条目；必须 AST / repr 重写 |
+| AST 字节偏移 | `ast` 的 `col_offset` 是 **UTF-8 字节偏移**，不是字符偏移；批量改写要按字节定位 |
+| 内嵌二维码源码 | `qrcode/_vendor.py` 是第三方 BSD-3 代码，**逐字节保留**，不要用脚本改写 |
+| `run_job` 单 worker | 长任务会堵死其它后台任务；长轮询改用独立线程 |
+| `/weapi/*` 全空响应 | 不能用它探测端点存在性，用 `/api/*` |
+| 加歌单端点 | 已迁移到 `/api/playlist/manipulate/tracks`，参数 `trackIds` 是 JSON 数组串 |
+| 导入期语言定型 | 类属性里的 `t()` 在 import 时求值；语言要在 import 前定 |
+| 二维码需要底色 | `NO_COLOR` / `--mono` / `theme mono` 下无法渲染，自动改用登录链接；需 ~45 列 × 22 行 |
+| ID3 特殊头 | 带 unsynchronisation(`0x80`) 或扩展头(`0x40`) 的 mp3 **拒绝改写**，改旁挂封面 |
+
+---
+
+## 12. 硬性禁止
+
+1. ❌ 新增第三方依赖（项目定位是纯标准库）
+2. ❌ 提交凭证、Cookie、`device.json`、真实 `config.json`
+3. ❌ 修改「给机器看的」标识（见 §9）
+4. ❌ 在 `t()` 之外硬编码面向用户的中文文案
+5. ❌ 改动 `qrcode/_vendor.py` 的任何字节
+6. ❌ 用正则批量改写 Python / locale 文件
+7. ❌ 在 README 首行去掉 AI 作品警告（中英文两份都要保留）
+
+---
+
+## 13. 提交与发布
+
+```bash
+git add -A
+git commit -m "简明中文描述"
+git push origin main
+```
+
+- 远端：`https://github.com/chbilixxq/SharkWave.git`（HTTPS + PAT）
+- 标签：`git tag -a v1.0.0 -m "SharkWave v1.0.0 Release" && git push origin v1.0.0`
+- 推送细节与故障排查见仓库外的 `PUSH_GUIDE.md`
+- 版本号只有一处：`constants.APP_VERSION`
+- 改版本号时同步更新：`README.md` / `README_EN.md` 的「当前版本」行
