@@ -1,5 +1,7 @@
 > ⚠️ **This project was generated with AI assistance.** The code and documentation may contain inaccuracies — please verify before use.
 
+> ⚠️**This project is for learning and research purposes only and must not be used for commercial purposes. The copyrights of music downloaded using this project belong to the original copyright holders. Do not distribute or use it for commercial purposes.**
+
 # SharkWave
 
 <p align="center"><img src="icon.png" alt="SharkWave" width="110"></p>
@@ -19,6 +21,7 @@ The terminal screenshots are covered by CC BY-NC-SA 4.0 (**non-commercial purpos
 **The copyright of the `icon.png` application icon is reserved by the author** — it may only
 be used unmodified to refer to this project. See
 [License and Disclaimer](#7-license-and-disclaimer) and [LICENSE](LICENSE).
+Note: The CC BY-NC-SA license for the image and the GPL-3.0 license for the code are independent, and the two cannot be combined and distributed as a unified derivative work.
 
 ```bash
 python3 main.py
