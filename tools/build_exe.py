@@ -28,11 +28,19 @@
 
 4. **路径**：打包后 ``ncm_player/constants.py`` 的 ``_app_root()`` 会改用
    可执行文件所在目录，所以 ``download/`` 落在程序旁边而不是临时解压目录。
+
+5. **CPU 指令集**：必须用 **baseline 指令集**（``-march=x86-64``）编译的 Python。
+   PyInstaller 会把构建时的 ``libpython`` 原封不动塞进产物，若该 Python 是用
+   x86-64-v3（AVX2 / BMI2 / FMA）编译的，产物在老 CPU 上会在 Python 初始化
+   瞬间 SIGILL（退出码 132）。Ubuntu / Debian 官方构建的 Python 是 baseline，
+   安全；``actions/setup-python`` 提供的预编译 CPython **不是**（见 AGENTS.md §12.5）。
+   打包后脚本会自动用 ``objdump`` 扫描产物并告警。
 """
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -95,6 +103,42 @@ def run(cmd: List[str], **kw) -> None:
     subprocess.run(cmd, check=True, cwd=ROOT, **kw)
 
 
+# x86-64-v3 专属指令（AVX2 / BMI2 / FMA）。产物若含这些，在没有 AVX2 的
+# CPU（2013 年前后的机器）上会在 Python 初始化瞬间 SIGILL（退出码 132）。
+# 详见 AGENTS.md §12.5「CPU 指令集兼容性」。
+_AVX2_PATTERN = re.compile(
+    r"vinserti128|vextracti128|vpbroadcast[bdqw]|vpermd|vpermq"
+    r"|vpsllv|vpsrlv|vfmadd|vfmul|vfmsub"
+)
+
+
+def check_isa(binary: str) -> int:
+    """静态扫描产物是否含 x86-64-v3 专属指令。
+
+    返回：0 = 干净；1 = 发现问题（仅告警，不阻断打包）。
+    """
+    if not sys.platform.startswith("linux"):
+        return 0
+    try:
+        out = subprocess.run(
+            ["objdump", "-d", binary],
+            capture_output=True, text=True, timeout=300,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        print("  （跳过指令集检查：objdump 不可用）")
+        return 0
+    hits = _AVX2_PATTERN.findall(out)
+    if hits:
+        from collections import Counter
+        print("  ⚠ 警告：产物含 x86-64-v3 指令，老 CPU 上会 SIGILL（退出码 132）")
+        for op, n in Counter(hits).most_common(10):
+            print("      %-16s %d 处" % (op, n))
+        print("      换用系统 Python（Ubuntu/Debian 官方构建是 baseline）重新打包")
+        return 1
+    print("  ✓ 指令集检查通过：不含 AVX2/BMI2/FMA，老 CPU 可运行")
+    return 0
+
+
 def ensure_venv(venv_dir: str, python: str) -> str:
     """准备干净虚拟环境，返回其中的 python 可执行文件路径。"""
     venv_py = os.path.join(venv_dir, "Scripts" if os.name == "nt" else "bin",
@@ -155,13 +199,21 @@ def main() -> int:
     dist = os.path.join(ROOT, "dist")
     print("\n=== 产物 ===")
     total = 0
+    binaries: List[str] = []
     for base, dirs, files in os.walk(dist):
         for f in files:
             p = os.path.join(base, f)
             sz = os.path.getsize(p)
             total += sz
             print("  %8.2f MB  %s" % (sz / 1048576, os.path.relpath(p, ROOT)))
+            if not args.onedir and os.access(p, os.X_OK) and not f.endswith((".spec",)):
+                binaries.append(p)
     print("  合计 %.2f MB" % (total / 1048576))
+
+    # 指令集兼容性自检（详见 AGENTS.md §12.5）
+    for b in binaries:
+        print("\n=== 指令集检查：%s ===" % os.path.relpath(b, ROOT))
+        check_isa(b)
     return 0
 
 

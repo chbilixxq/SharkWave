@@ -11,7 +11,7 @@ from .i18n import t
 # --------------------------------------------------------------------------
 
 APP_NAME = t('SharkWave')
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 
 def _app_root() -> str:

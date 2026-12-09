@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.0 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.1 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -19,8 +19,8 @@
 | 代码规模 | `ncm_player/` 约 10900 行 / 48 个模块 + `main.py` + `tools/` 9 个脚本 |
 | 命令数 | 36 条命令 / 60 个别名 |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | `--selftest` 14 项 + `tools/` 下 4 个离线测试脚本 |
-| 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `.github/workflows/release.yml` |
+| 测试 | `--selftest` 14 项 + `tools/` 下 5 个离线测试脚本（add / download / backend / tui_sim / tui） |
+| 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
 | 许可 | 分资源授权：代码 GPL-3.0（`LICENSE`）· 图片 CC BY-NC-SA 4.0（`LICENSES/CC-BY-NC-SA-4.0.txt`）· 应用图标保留所有权利（`LICENSES/ICON-RIGHTS-RESERVED.txt`） |
 
 ```bash
@@ -87,6 +87,7 @@ ncm-terminal-player/
 │   ├── tui_test.py          # PTY 端到端（需真实 pty 设备）
 │   ├── backend_test.py  make_shots.py  resize_debug.py  pty_size_test.py
 │   ├── build_exe.py      # 打包成单文件可执行程序（见 §12）
+│   ├── check_isa.py      # 产物的 CPU 指令集兼容性检查（见 §12.5）
 │   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
 ├── .github/workflows/     # GitHub Actions（release.yml：构建三平台可执行程序）
 ├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
@@ -651,6 +652,7 @@ locale 解析与语言回退 · 加密 · NCM 解密等。
 | `tools/add_test.py` | 28 | add 命令：参数解析、当前列表、登录校验、歌单选择、API 参数、错误码 |
 | `tools/tui_sim_test.py` | 59 | TUI 仿真：按键流、列表渲染、全屏视图 |
 | `tools/tui_test.py` | —— | PTY 端到端（需真实 pty 设备，容器里常跑不了） |
+| `tools/check_isa.py` | —— | 产物的 CPU 指令集兼容性检查（需先打包，见 §12.5） |
 
 **跑测试前用 `NCM_CONFIG_DIR=/tmp/xxx` 隔离配置目录**，别污染用户真实配置。
 
@@ -700,6 +702,9 @@ python3 tools/build_exe.py --upx-dir /path/to/upx   # 再压 20-30%
 
 CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux 与
 macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
+
+> **Linux 档在 Docker 里构建**（`python:3.12-slim-bookworm`），不是直接在
+> runner 上装 Python。原因见 §12.5「CPU 指令集兼容性」——这是 v1.0.1 的关键修复。
 
 > **当前不构建 Windows**：Windows 版尚未验证可用，CI 里暂时没有这一档。
 > 但源码的 Windows 兼容层（见 §12.4）是齐的，将来要加回 Windows 构建，
@@ -775,6 +780,98 @@ exe 一启动就 ImportError——即便 CI 当前不构建 Windows，源码也�
   print("导入正常")
   EOF
   ```
+
+### 12.5 CPU 指令集兼容性（Linux 产物必须遵守）
+
+**这是 v1.0.1 修复的核心问题，也是最容易再次踩的坑。**
+
+v1.0.0 的 Linux 产物在部分用户机器上**一运行就崩**：无任何输出，退出码 **132**
+（= 128 + 4，即 **SIGILL** 非法指令）。
+
+**根因**：`actions/setup-python` 装的是 Actions 官方**预编译**的 CPython，编译时启用了
+**x86-64-v3** 微架构（含 AVX2 / BMI2 / FMA）。PyInstaller 会把构建时那个
+`libpython3.12.so.1.0` **原封不动**塞进产物，于是产物天然带 AVX2 指令。
+在没有 AVX2 的 CPU（2013 年前后的 Xeon / i5 / 笔记本）上，Python 初始化
+（`_PyMem_SetupAllocators`，内存分配器初始化）第一条 AVX2 指令就 SIGILL。
+
+**为什么 CI 测不出来**：runner 是新 CPU（支持 AVX2 甚至 AVX-512），
+「在 runner 上能跑」**完全不能**证明「在用户机器上能跑」。
+
+**本项目的做法**：
+
+| 环节 | 做法 |
+| --- | --- |
+| Linux 构建用的 Python | **在官方 `python:3.12-slim-bookworm` 镜像里构建**（Debian 官方构建 = baseline），见 `.github/workflows/release.yml` 的「打包（Linux）」步骤 |
+| macOS 构建用的 Python | 保持 `actions/setup-python`（官方构建本就是 baseline，且 macOS 老机器压力小） |
+| 产物自检 | CI 里「检查指令集兼容性（Linux）」步骤用 `objdump` 扫 AVX2/BMI2/FMA 指令，命中就直接把 job 打红 |
+| 冒烟测试 | Linux 档**在同一个容器内**跑（构建环境 = 测试环境 = 用户环境） |
+| glibc 依赖 | CI 里「检查 glibc 依赖（Linux）」步骤记录产物实际需要的最高 `GLIBC_x.y`，写进 README |
+| 本地打包 | `tools/build_exe.py` 用的是**系统 Python**（Ubuntu/Debian 官方构建是 baseline），天然无此问题；脚本打包后会自动做 ISA 扫描 |
+
+**为什么选 Docker 镜像而不是「在 runner 上源码编译 CPython」**：
+
+源码编译在 CI 上可行，但有两个真实风险：
+
+1. **`_ssl` 模块与 OpenSSL 版本耦合**。CPython 3.12 的 `Modules/_ssl/cert.c` 用了
+   `X509_get_subject_name`，在 OpenSSL 3.x 里返回 `X509_NAME *`（非 const）能编过，
+   但 OpenSSL **4.x** 改成返回 `const X509_NAME *` → 直接编译失败。
+   GitHub runner 今天是 OpenSSL 3.0.13（能编过），但 `ubuntu-latest` 即将切到
+   Ubuntu 26.04（OpenSSL 3.5），届时是否还兼容无法保证。**用官方镜像就没有这个变量** ——
+   镜像里的 CPython 与它的 OpenSSL 是配套的，Debian 官方构建已知可用。
+2. **编译耗时 3-5 分钟**，且要装一堆 `-dev` 包，任何一步失败都会让整个 job 挂掉。
+
+**为什么选 `python:3.12-slim-bookworm` 而不是 `ubuntu-latest` 的系统 Python**：
+
+runner 的系统 Python 版本随镜像漂移（24.04 是 3.12，26.04 是 3.14），
+而 Docker 镜像的版本是钉死的。同时 Debian bookworm 的 glibc 2.36 正好对应
+「产物需要 glibc 2.35」这一档，覆盖 Ubuntu 22.04 / Debian 12 / RHEL 9。
+
+**实测数据**（`objdump` 扫描内嵌 libpython）：
+
+| 构建用的 Python | AVX2 专属指令 | 最高 glibc 依赖 |
+| --- | --- | --- |
+| `actions/setup-python` 3.12 | **47 处** ❌ | 2.38 |
+| `python:3.12-slim-bookworm` | **0 处** ✓ | **2.35** |
+| 本机系统 libpython3.11 / 3.14 | 0 处 ✓ | 2.38 |
+| 旧 macOS runner（macos-13）系统 Python 3.12 | 0 处 ✓ | 2.35 |
+
+**改打包流程时的自检**（任何时候换了 Python 来源都要跑）：
+
+```bash
+# 一条命令搞定：解包内嵌 .so → 逐个反汇编 → 分级判定
+python3 tools/check_isa.py dist/sharkwave
+```
+
+这个脚本会输出：Python 运行时是否干净（致命项）、系统库副本的情况（仅提示）、
+以及内嵌 CPython 的最高 glibc 依赖（写进 README 用）。
+
+**⚠ 检查方法的关键点**：PyInstaller 把 `libpython` 与扩展模块 **zlib 压缩**后存进产物
+（TOC 里 `flag=1`），直接对产物跑 `objdump -d` **扫不到里面的 AVX2 指令**。
+必须先用 `CArchiveReader` 解包出内嵌的 `.so` 再逐个扫。
+早先的检查直接扫产物，等于永远绿灯 —— 这种"看起来有检查、其实没生效"的坑很隐蔽。
+
+**分级判定**（脚本已实现）：
+
+| 类别 | 例子 | 判定 |
+| --- | --- | --- |
+| Python 运行时（`libpython*.so`、`*.cpython-*.so`） | 解释器本体与扩展模块 | 有 AVX2 即 **失败**（启动必经，无兜底） |
+| 系统库副本（`libcrypto.so.3` 等） | OpenSSL、bzip2 | 仅**提示**。这些库用运行时 CPU 检测（IFUNC）选实现，实测在无 AVX2 机器上正常 |
+
+**实测**：在无 AVX2 的机器上，用 Debian 官方镜像构建的产物完成了 HTTPS 请求
+（网易云搜索返回 332 条结果），证实系统库副本的 AVX2 路径不会被触发。
+
+**判断某个二进制能否在目标机器上跑**（本机实测过的例子）：
+
+```bash
+# 本机 CPU 支持哪些 ISA
+grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx|avx2|avx512f|bmi1|fma)$'
+# 本机 glibc 版本
+ldd --version | head -1
+```
+
+**另一个必须记住的教训**：CI 里「在 runner 上能跑」**不能**证明「在用户机器上能跑」——
+runner 是新 CPU，用户的机器可能很老。凡是涉及**运行时环境假设**（CPU 指令集、glibc、
+内核版本），都要在 CI 里加一道**静态检查**，而不是只靠"跑通了"。
 
 ---
 

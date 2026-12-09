@@ -12,7 +12,7 @@ A **pure Python standard library** command-line player for NetEase Cloud Music.
 It covers the full set of features in your terminal: **search, playlists, charts, daily recommendations, private FM, QR-code / password login, line-by-line lyrics, the play queue, and song downloads**,
 and it switches automatically between a *wide two-column*, *stacked* and *minimal* layout depending on the terminal size.
 
-**Current version: v1.0.0 Release**
+**Current version: v1.0.1 Release**
 
 **Licensing: code under GPL-3.0, images under CC BY-NC-SA 4.0, application icon all rights reserved**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -97,6 +97,13 @@ chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
+> **Linux minimum requirements**: glibc 2.35 or newer (Ubuntu 22.04 / Debian 12 /
+> Fedora 39 and later). The Linux binary is compiled for the x86-64 **baseline** ISA
+> — no AVX2 / BMI2 / FMA — so machines from around 2013 and older work fine.
+>
+> If it **prints nothing and exits immediately with code 132**, your CPU is too old
+> for the build you downloaded — grab the latest release, or run from source instead.
+
 > On macOS the first run may say "cannot be verified" — go to *System Settings → Privacy & Security*
 > and click *Open Anyway*. That is the usual consequence of an unsigned binary, not a bug.
 >
@@ -114,7 +121,7 @@ GitHub Actions does the building for you (see `.github/workflows/release.yml`):
 | Trigger | What happens |
 | ------- | ------------ |
 | Push to the `main` branch | Builds all three platforms and uploads the binaries as artifacts (no Release) |
-| Push a `v*` tag (e.g. `v1.0.0`) | Builds, then publishes to Releases with full release notes |
+| Push a `v*` tag (e.g. `v1.0.1`) | Builds, then publishes to Releases with full release notes |
 | Manual trigger (Actions page) | Builds only, with an optional UPX compression switch |
 | Pull request | Builds and runs the smoke tests to confirm CI is not broken |
 

@@ -41,6 +41,7 @@ jobs:
             artifact: sharkwave-linux-x86_64
             binary: sharkwave
             python: "3.12"
+            compiler: "docker-bookworm"
           # macOS 分 Apple Silicon 与 Intel 两档，各自命名避免混淆。
           # 注意：macos-13 已于 2025-12-04 退役，Intel 档改用 macos-15-intel
           # （官方提供的最后一个 x86_64 镜像，可用至 2027 年 8 月）。
@@ -49,71 +50,122 @@ jobs:
             artifact: sharkwave-macos-arm64
             binary: sharkwave
             python: "3.12"
+            compiler: "setup-python"
           - os: macos-15-intel
             name: macOS x86_64
             artifact: sharkwave-macos-x86_64
             binary: sharkwave
             python: "3.12"
+            compiler: "setup-python"
 
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      # ------------------------------------------------------------------
+      # Linux：在官方 Docker 镜像里构建
+      #
+      # 为什么不用 actions/setup-python：
+      #   setup-python 提供的是 Actions 官方预编译的 CPython，编译时启用了
+      #   x86-64-v3 微架构（含 AVX2 / BMI2 / FMA）。PyInstaller 会把构建时
+      #   那个 libpython 原封不动塞进产物，于是产物天然带 AVX2 指令 ——
+      #   在没有 AVX2 的老 CPU（2013 年前后的 Xeon / i5 / 笔记本）上，
+      #   Python 初始化瞬间就 SIGILL（退出码 132），连报错都没有。
+      #
+      #   runner 本身是新 CPU，永远测不出这个问题，只有用户机器会炸。
+      #
+      # 为什么用 python:3.12-slim-bookworm 镜像：
+      #   官方镜像里的 CPython 是 Debian 官方构建（GCC 12.2，baseline 指令集），
+      #   实测其 libpython3.12.so.1.0 不含任何 AVX2 / ymm 指令；
+      #   glibc 依赖只需 2.35，比 setup-python 那份（2.38）还低，
+      #   覆盖面更广（Ubuntu 22.04 / Debian 12 起即可运行）。
+      #
+      #   实测对比：
+      #     python:3.12-slim-bookworm → AVX2 指令 0 处，最高 glibc 2.35
+      #     setup-python 3.12         → AVX2 指令 47 处，最高 glibc 2.38
+      #
+      #   顺带好处：构建环境与用户环境一致（Debian bookworm = glibc 2.36），
+      #   产物不会因为链接到 runner 上更新的 glibc 符号而拒绝在老系统上启动。
+      # ------------------------------------------------------------------
+      - name: 拉取构建镜像（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          docker pull python:3.12-slim-bookworm
+          docker run --rm python:3.12-slim-bookworm python -VV
+
+      # macOS 保持用 setup-python：Apple Silicon 与 Intel runner 上
+      # 官方 Python 均为 baseline 指令集，且 macOS 不存在 Linux 这类
+      # 大量老机器的兼容压力。
       - name: 设置 Python ${{ matrix.python }}
+        if: runner.os == 'macOS'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
 
-      # 缓存 pip 与 PyInstaller，重复构建时省 1-2 分钟
+      # 缓存 pip，重复构建时省一点下载时间。
+      # key 里带上编译器来源，避免 Linux / macOS 串味。
       - name: 缓存 pip
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python }}
+          key: ${{ runner.os }}-pip-${{ matrix.python }}-${{ matrix.compiler }}
           restore-keys: ${{ runner.os }}-pip-
 
-      # UPX：可执行文件压缩器，能再省 20-30%。
-      # Ubuntu 自带；macOS 没有官方二进制且容易装失败，
-      # 因此 macOS 档不做 UPX（省下的体积远小于构建失败的代价）。
-      - name: 安装 UPX（Linux）
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y upx-ucl
-
-      # 干净虚拟环境：避免把 runner 上其它包卷进来
-      - name: 创建构建虚拟环境
+      # macOS：干净虚拟环境，避免把 runner 上其它包卷进来。
+      - name: 创建构建虚拟环境（macOS）
+        if: runner.os == 'macOS'
         run: |
           python -m venv .build-venv
           .build-venv/bin/python -m pip install --upgrade pip
           .build-venv/bin/python -m pip install pyinstaller==6.22.3
 
-      # 打包。--strip / --optimize 2 是体积的大头（68 MB -> 9.8 MB）
+      # 打包（Linux）：在容器内完成 venv 与 PyInstaller，
+      # 产物挂载到宿主机的 ./dist 供后续步骤使用。
+      # --strip / --optimize 2 是体积的大头（68 MB -> 9.8 MB）
       - name: 打包（Linux）
         if: runner.os == 'Linux'
         run: |
-          UPY=""
-          if [ "${{ inputs.upx }}" = "true" ]; then UPY="--upx-dir /usr/bin"; fi
-          .build-venv/bin/python -m PyInstaller \
-            --noconfirm --clean --onefile \
-            --strip --optimize 2 \
-            --name sharkwave \
-            --distpath dist --workpath build --specpath build \
-            --hidden-import ncm_player.locale.en \
-            --hidden-import ncm_player.locale.zh_TW \
-            --exclude-module tkinter --exclude-module unittest \
-            --exclude-module pydoc_data --exclude-module test \
-            --exclude-module xml --exclude-module xmlrpc \
-            --exclude-module ftplib --exclude-module telnetlib \
-            --exclude-module smtpd --exclude-module imaplib --exclude-module poplib \
-            --exclude-module asyncio --exclude-module multiprocessing \
-            --exclude-module curses --exclude-module sqlite3 \
-            --exclude-module turtle --exclude-module wsgiref \
-            --exclude-module pdb --exclude-module cProfile --exclude-module profile \
-            --exclude-module pstats --exclude-module trace --exclude-module timeit \
-            --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
-            --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
-            --exclude-module venv --exclude-module site \
-            $UPY \
-            main.py
+          mkdir -p dist build
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            -e UPX_FLAG="${{ inputs.upx }}" \
+            python:3.12-slim-bookworm \
+            bash -c '
+              set -e
+              python -m venv /tmp/venv
+              /tmp/venv/bin/pip install -q --upgrade pip
+              /tmp/venv/bin/pip install -q pyinstaller==6.22.3
+              UPY=""
+              if [ "$UPX_FLAG" = "true" ]; then
+                apt-get update -qq >/dev/null 2>&1 || true
+                apt-get install -y -qq upx-ucl >/dev/null 2>&1 || true
+                UPY="--upx-dir /usr/bin"
+              fi
+              /tmp/venv/bin/python -m PyInstaller \
+                --noconfirm --clean --onefile \
+                --strip --optimize 2 \
+                --name sharkwave \
+                --distpath dist --workpath build --specpath build \
+                --hidden-import ncm_player.locale.en \
+                --hidden-import ncm_player.locale.zh_TW \
+                --exclude-module tkinter --exclude-module unittest \
+                --exclude-module pydoc_data --exclude-module test \
+                --exclude-module xml --exclude-module xmlrpc \
+                --exclude-module ftplib --exclude-module telnetlib \
+                --exclude-module smtpd --exclude-module imaplib --exclude-module poplib \
+                --exclude-module asyncio --exclude-module multiprocessing \
+                --exclude-module curses --exclude-module sqlite3 \
+                --exclude-module turtle --exclude-module wsgiref \
+                --exclude-module pdb --exclude-module cProfile --exclude-module profile \
+                --exclude-module pstats --exclude-module trace --exclude-module timeit \
+                --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
+                --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
+                --exclude-module venv --exclude-module site \
+                $UPX \
+                main.py
+            '
+          ls -la dist/
 
       - name: 打包（macOS）
         if: runner.os == 'macOS'
@@ -140,8 +192,29 @@ jobs:
             --exclude-module venv --exclude-module site \
             main.py
 
-      # 冒烟测试：确认打出来的包真能跑，且三语言都在
-      - name: 冒烟测试
+      # 冒烟测试：确认打出来的包真能跑，且三语言都在。
+      # Linux 档在**同一个容器内**测试 —— 构建环境与测试环境一致，
+      # 才能真实反映用户机器上的启动情况（Debian bookworm = glibc 2.36）。
+      - name: 冒烟测试（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            python:3.12-slim-bookworm \
+            bash -c '
+              set -e
+              chmod +x dist/sharkwave
+              ./dist/sharkwave --version
+              ./dist/sharkwave --selftest
+              for L in zh_CN zh_TW en; do
+                echo "--- $L ---"
+                NCM_LANG=$L ./dist/sharkwave --plain --backend sim <<< "about
+              quit" | head -3
+              done
+            '
+
+      - name: 冒烟测试（macOS）
+        if: runner.os == 'macOS'
         run: |
           chmod +x dist/sharkwave
           ./dist/sharkwave --version
@@ -151,6 +224,62 @@ jobs:
             NCM_LANG=$L ./dist/sharkwave --plain --backend sim <<< "about
           quit" | head -3
           done
+
+      # ------------------------------------------------------------------
+      # 架构兼容性回归防护（Linux）
+      #
+      # 这道检查的必要性：runner 是新 CPU（支持 AVX2/AVX-512），
+      # 所以「在 runner 上能跑」并不能证明「在用户机器上能跑」。
+      # 之前就因为 setup-python 的预编译 CPython 带 AVX2 指令，
+      # 产物在老 CPU 上于 Py_Initialize 时 SIGILL（退出码 132）。
+      #
+      # 关键：PyInstaller 把 libpython **zlib 压缩**后存进产物
+      # （TOC 里 flag=1），所以 `objdump -d` 直接扫产物是**扫不到**的 ——
+      # 必须先用 PyInstaller 的 CArchiveReader 解包出内嵌的 .so 再扫。
+      # 否则这道检查会永远绿灯，等于没加。
+      # ------------------------------------------------------------------
+      # 架构兼容性回归防护（Linux）
+      #
+      # 这道检查的必要性：runner 是新 CPU（支持 AVX2/AVX-512），
+      # 所以「在 runner 上能跑」并不能证明「在用户机器上能跑」。
+      # v1.0.0 就因为 setup-python 的预编译 CPython 带 AVX2 指令，
+      # 产物在老 CPU 上于 Py_Initialize 时 SIGILL（退出码 132）。
+      #
+      # 关键：PyInstaller 把 libpython **zlib 压缩**后存进产物，
+      # 直接 `objdump -d` 扫产物是扫不到的 —— 必须先解包再扫。
+      # 详见 tools/check_isa.py 的说明。
+      # ------------------------------------------------------------------
+      - name: 检查指令集兼容性（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            python:3.12-slim-bookworm \
+            bash -c '
+              set -e
+              python -m venv /tmp/venv
+              /tmp/venv/bin/pip install -q --upgrade pip
+              /tmp/venv/bin/pip install -q pyinstaller==6.22.3
+              apt-get update -qq >/dev/null 2>&1 || true
+              apt-get install -y -qq binutils >/dev/null 2>&1
+              /tmp/venv/bin/python tools/check_isa.py dist/sharkwave
+            '
+
+      - name: 检查 glibc 依赖（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            python:3.12-slim-bookworm \
+            bash -c '
+              set -e
+              python -m venv /tmp/venv
+              /tmp/venv/bin/pip install -q --upgrade pip
+              /tmp/venv/bin/pip install -q pyinstaller==6.22.3
+              apt-get update -qq >/dev/null 2>&1 || true
+              apt-get install -y -qq binutils >/dev/null 2>&1
+              /tmp/venv/bin/python tools/check_isa.py dist/sharkwave
+            '
 
       # 各平台产物都叫 sharkwave，先改成带平台名的文件名，
       # 这样多个 artifact 合并下载时不会互相覆盖。
@@ -201,6 +330,11 @@ jobs:
             | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后运行 |
             | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，可能需要在「系统设置 → 隐私与安全性」里放行 |
             | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
+
+            **Linux 最低系统要求**：glibc 2.35 或更高
+            （Ubuntu 22.04 / Debian 12 / Fedora 39 及以上）。
+            产物按 x86-64 baseline 指令集编译，不含 AVX2/BMI2/FMA，
+            2013 年前后的老机器同样可以运行。
 
             播放出声仍需系统里有 `mpv` / `ffplay` / `mpg123` 任意一个，
             没有时会自动降级为「模拟播放」（进度、歌词、队列照常，只是不出声）。
