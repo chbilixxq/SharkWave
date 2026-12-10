@@ -77,6 +77,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 安装开发依赖
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
       - name: i18n 消息目录与源码一致
         run: python tools/i18n_check.py
 
@@ -87,6 +90,21 @@ jobs:
         run: |
           python main.py --version
           python -m ncm_player --version
+          sharkwave --version
+
+      - name: 三种入口的版本号一致
+        run: |
+          a="$(python main.py --version)"
+          b="$(python -m ncm_player --version)"
+          c="$(sharkwave --version)"
+          if [ "$a" != "$b" ] || [ "$b" != "$c" ]; then
+            echo "::error::三种入口打印的版本号不一致"
+            echo "  main.py       -> $a"
+            echo "  -m ncm_player -> $b"
+            echo "  sharkwave     -> $c"
+            exit 1
+          fi
+          echo "三种入口版本号一致：$a"
 
   commit-message:
     name: 提交信息规范
