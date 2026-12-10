@@ -108,7 +108,39 @@ def build_arg_parser() -> Any:
     return parser
 
 
+def _force_utf8_stdio() -> None:
+    """把 stdout / stderr 的编码统一到 UTF-8。
+
+    Windows 的控制台（PEP 528）在 Python 3.6+ 上本来就是 UTF-8，
+    但**输出被重定向到文件或管道**时会回落到系统 ANSI 代码页：
+    简体中文机器是 cp936，英文机器是 cp1252。这两个代码页编不了本程序
+    输出的部分符号（``▶`` ``✓`` ``♪`` ``✗`` 等），于是一句普通的
+    ``print`` 就会抛 ``UnicodeEncodeError`` 把整个程序打断。
+
+    这里统一改成 UTF-8，让「重定向到文件」与「重定向到管道」的行为
+    和 Linux / macOS 一致（那边始终是 UTF-8）。非 Windows 平台上
+    stdout 本来就是 UTF-8，这一步是空操作。
+
+    ``reconfigure`` 是 Python 3.7+ 的 API；本项目要求 3.8+，可用。
+    已经读过数据的流不能改编码，遇到这种情况保持原样。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue                        # 被测试框架替换掉了
+        encoding = (getattr(stream, "encoding", "") or "").lower()
+        if encoding.replace("-", "") in ("utf8", "utf_8"):
+            continue                        # 已经是 UTF-8
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            # 流已经读过 / 已经关闭 —— 保持原样，不让程序起不来
+            pass
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    # 必须在任何输出之前统一编码：--lang 校验失败时马上要往 stderr 打印
+    _force_utf8_stdio()
     _preparse_lang(argv)
     parser = build_arg_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)

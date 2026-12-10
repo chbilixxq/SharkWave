@@ -180,10 +180,8 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 > signature match against the PyInstaller bootloader, unrelated to the application code. If it
 > happens, allow-list the file or run from source instead.
 >
-> **Known limitation**: when the output is redirected to a file or a pipe, stdout on Windows falls
-> back to cp936, and commands that emit special symbols (progress bars, status icons, the QR code)
-> may fail with an encoding error. The **interactive console is unaffected** — since Python 3.6 its
-> output encoding is already UTF-8, so only scripted / redirected usage is affected.
+> **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirecting
+> output to a file or a pipe never fails with an encoding error — the same behaviour as Linux and macOS.
 
 > **Linux minimum requirements**: glibc 2.35 or newer (Ubuntu 22.04 / Debian 12 /
 > Fedora 39 and later). The Linux binary is compiled for the x86-64 **baseline** ISA
@@ -671,7 +669,7 @@ the result is printed as usual, and a successful scan closes the view and saves 
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (200 checks)
+tests/                   # pytest suite (276 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -745,7 +743,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (200 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (276 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)

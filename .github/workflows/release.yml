@@ -334,9 +334,14 @@ jobs:
           Get-ChildItem dist | Format-Table | Out-String
 
       # 冒烟测试：确认打出来的包真能跑，且三语言都在。
+      #
+      # 编码：程序内部已把 stdout/stderr 统一成 UTF-8（见 cli._force_utf8_stdio），
+      # 这里再显式声明一次 —— 冒烟测试要覆盖的是「重定向到管道」这条路径，
+      # Windows runner 的默认代码页是 cp1252，编不了中文。
       - name: 冒烟测试（Windows）
         if: runner.os == 'Windows'
         run: |
+          $env:PYTHONIOENCODING = "utf-8"
           & .\dist\sharkwave\sharkwave.exe --version
           & .\dist\sharkwave\sharkwave.exe --selftest
           # 用 ascii 编码的临时文件喂 stdin：避免 PowerShell 管道的
@@ -347,6 +352,19 @@ jobs:
             Get-Content -Path run.txt -Raw |
               & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
               Select-Object -First 3
+          }
+          # 退出码检查单独做一遍：上面的 Select-Object -First 3 会提前
+          # 关掉管道，被中断的进程退出码不可靠，所以这里让输出跑完。
+          # PowerShell 不会因为上一条命令非零退出而中断脚本，
+          # 必须显式检查 —— 否则冒烟测试等于没测。
+          foreach ($L in @('zh_CN', 'zh_TW', 'en')) {
+            $env:NCM_LANG = $L
+            Get-Content -Path run.txt -Raw |
+              & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
+              Out-Null
+            if ($LASTEXITCODE -ne 0) {
+              throw "语言 $L 下 plain 模式退出码为 $LASTEXITCODE"
+            }
           }
 
       # 各平台产物都叫 sharkwave，先改成带平台名的文件名，

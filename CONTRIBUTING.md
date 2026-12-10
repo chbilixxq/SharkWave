@@ -107,7 +107,7 @@ python -m ruff check . --fix
 
 | 位置 | 类型 | 什么时候跑 | 说明 |
 |------|------|-----------|------|
-| `tests/` | pytest | 每次 CI | 单元测试，200 项，秒级完成 |
+| `tests/` | pytest | 每次 CI | 单元测试，276 项，秒级完成 |
 | `ncm_player/selftest.py` | 内置自检 | 每次 CI | 离线核心算法自检，`python main.py --selftest` |
 | `tools/*_test.py` | 独立脚本 | `add_test` / `download_test` 每次 CI | 历史脚本，已被 `tests/test_legacy_tools.py` 包进 pytest |
 

@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 14800 行 / 62 个模块 + `main.py` + `tests/` 10 个文件 + `tools/` 13 个脚本 |
+| 代码规模 | `ncm_player/` 约 15400 行 / 62 个模块 + `main.py` + `tests/` 12 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 37 条命令 / 60 个别名 |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 230 项（`tests/`）+ `--selftest` 16 项 + `tools/` 下 5 个离线测试脚本 |
+| 测试 | pytest 276 项（`tests/`）+ `--selftest` 16 项 + `tools/` 下 5 个离线测试脚本 |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -97,11 +97,11 @@ SharkWave/
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，896 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，905 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（200 项，CI 每次都跑）
+├── tests/                   # pytest 套件（276 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_crypto.py       # AES NIST 向量 + 后端一致性 + weapi
 │   ├── test_security.py     # 凭证不进历史、脱敏、三条输入通道
@@ -111,6 +111,7 @@ SharkWave/
 │   ├── test_providers.py    # 音源注册表 / 工厂 / 抽象接口
 │   ├── test_cli.py          # 参数解析 + 三种入口 + 版本号单一来源
 │   ├── test_selftest.py     # 内置自检的 pytest 包装
+│   ├── test_compat.py       # 3.8 源码降级 + stdout/stderr 编码归一化
 │   └── test_legacy_tools.py # 把 tools/*_test.py 接进 pytest
 ├── tools/                   # 开发工具（不进运行时）
 │   ├── download_test.py     # 28 项：download 命令离线测试
@@ -737,7 +738,7 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 200 项
+python3 -m pytest -v                # 276 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
@@ -752,6 +753,7 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_cli.py` | 参数解析、三种入口、版本号单一来源 |
 | `tests/test_selftest.py` | 内置自检的 pytest 包装 |
 | `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest |
+| `tests/test_compat.py` | 内嵌二维码源码的 3.8 降级、stdout/stderr 编码归一化 |
 
 `tests/conftest.py` 里的 `isolated_config` fixture 负责把
 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录、固定语言为 `zh_CN`、
@@ -854,10 +856,13 @@ macOS(arm64 + x86_64) 与 Windows(x86_64) 四个产物 → 自动发 Release。
 > 误报成 `Trojan:Win32/Wacatac` 的概率明显更高；③ 目录模式不需要把安装包
 > 附加成 PE 自定义 section，因此这一档完全用不到 binutils。
 >
-> **Windows 版仍有两处已知限制**：mpv 的 JSON IPC 在 Windows 上走命名管道，
+> **Windows 版仍有一处已知限制**：mpv 的 JSON IPC 在 Windows 上走命名管道，
 > 本项目的 AF_UNIX 实现只在 Unix 上成立（方案见 CHANGELOG 的 v1.0.3，
-> 代码落地排在下一轮）；输出重定向到文件或管道时 stdout 会回落到 cp936，
-> 含特殊符号的命令可能编码失败。
+> 代码落地排在下一轮）。
+>
+> 输出编码已在 v1.0.3 修复：`cli.main()` 启动时把 stdout 与 stderr 统一归一化到
+> UTF-8（`TextIOWrapper.reconfigure`，Python 3.7+），重定向到文件或管道时不再
+> 回落到 cp936 / cp1252。
 
 ### 12.2 关键参数
 

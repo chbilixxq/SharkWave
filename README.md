@@ -175,10 +175,8 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 > 可能把 `sharkwave.exe` 误报成 `Trojan:Win32/Wacatac` —— 这是 PyInstaller 引导程序
 > 的特征匹配，与程序代码无关。遇到误报请把文件加白名单，或改用源码运行。
 >
-> **已知限制**：把输出重定向到文件或管道时，Windows 的 stdout 会回落到 cp936，
-> 含特殊符号的命令（进度条、播放状态图标、二维码）可能因编码失败而中断。
-> **交互式控制台不受影响** —— Python 3.6 起控制台的输出编码已经是 UTF-8，
-> 受影响的只有脚本化 / 重定向用法。
+> **输出编码**：程序启动时会把 stdout 与 stderr 统一归一化到 UTF-8，
+> 所以重定向到文件或管道也不会因编码失败而中断 —— 与 Linux / macOS 行为一致。
 
 > **Linux 最低系统要求**：glibc 2.35 或更高（Ubuntu 22.04 / Debian 12 / Fedora 39
 > 及以上）。Linux 产物按 x86-64 **baseline** 指令集编译，不含 AVX2 / BMI2 / FMA，
@@ -659,7 +657,7 @@ sudo apt install mpg123
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（200 项）
+tests/                   # pytest 测试套件（276 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -738,7 +736,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（200 项，CI 每次都跑）
+python3 -m pytest -v                    # pytest 测试套件（276 项，CI 每次都跑）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）
