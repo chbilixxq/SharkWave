@@ -1,11 +1,34 @@
 # 更新日志
 
-本项目的重要改动都记录在这里。
 
 ## v1.0.3
 
-这一版收掉一轮复盘发现的 8 条残余问题：1 条必须修（CI 红着）、
-5 条应该修、2 条可以缓。另有 README 的四处过时描述一并更正。
+### Windows
+
+- **有了 Windows 构建产物**：`.github/workflows/release.yml` 的构建矩阵新增第四档
+  `windows-latest`，产物是 `sharkwave-windows-x86_64.zip`（解压后根目录直接是
+  `sharkwave.exe`）。这一档用**目录模式**打包而不是单文件：单文件模式每次运行
+  都要把整包解压到 `%TEMP%\_MEIxxxxxx`，目录名每次都不同，Windows Defender
+  缓存不了扫描结果只能全量重扫（启动慢、NCM 解密子进程更慢）；而且「自解压到
+  临时目录」正是杀软启发式规则的重点匹配对象，未签名的单文件产物被误报成
+  `Trojan:Win32/Wacatac` 的概率明显高于目录模式。目录模式还不需要把安装包
+  附加成 PE 自定义 section，因此 Windows 档完全用不到 binutils。
+- **数据存储路径改用 Windows 惯例**：配置目录落在 `%APPDATA%\ncm-player`
+  （漫游），用户数据目录落在 `%LOCALAPPDATA%\sharkwave`（本地），与 Windows
+  其它软件的存放习惯一致。此前两处都落在 `~/.config` 与 `~/.local/share` ——
+  能写，但不符合 Windows 用户的预期（在「下载」文件夹里找不到歌）。
+  `NCM_CONFIG_DIR` / `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 的优先级不变，
+  Linux 与 macOS 的落点完全不变。
+- **切换播放内核时给出平台提示**：界面内 `backend <内核>` 与启动参数
+  `--backend <内核>` 都会多出一行提示，说明该内核适配哪些平台
+  （mpv 与 mpg123 只适配 Linux / macOS，ffmpeg 家族三个平台都能用，sim 全平台）。
+  这是**静态说明**，不做当前系统探测 —— 目的是让用户在 Windows 上选内核时
+  能直接看见 mpv 不适用，而不是等它探测失败才发现。
+- **mpv 内核暂不覆盖 Windows（方案已定，代码落地排在下一轮）**：mpv 的 JSON IPC
+  在 Unix 上是 AF_UNIX socket 文件、在 Windows 上是命名管道 `\\.\pipe\...`，
+  两者是不同的 IPC 机制，本项目的实现只在 Unix 上成立。已确定的做法是
+  **Windows 上把 mpv 排除出内核候选池**，回退链自动落到 ffplay
+  （ffplay 在 Windows 上走 SDL 直接出声）。本轮先把方案与文档定下来。
 
 ### 安全
 
@@ -15,18 +38,14 @@
   旧版本留下的明文也会在升级后被自动清理。
   不带参数时（`login pass`、`login sms`）是交互式输入 —— 密码走掩码、
   验证码在程序内单独一行输入，都不经过命令历史，因此照常保留。
-  密码本身依然是掩码输入、不回显。
 
 ### 工程化
 
-- **修好红着的 CI**：Python 3.8 的 job 之前挂在 `setup-python` 阶段，
+- **修好报错的 CI**：Python 3.8 的 job 之前挂在 `setup-python` 阶段，
   根因是 `ubuntu-latest` 已经指向 **Ubuntu 26.04**，而 setup-python 的 3.8
   预编译构建只做到 24.04。现在把 3.8 单独钉在 `ubuntu-22.04` 上跑，
   3.11 / 3.13 仍跟随 `ubuntu-latest`
-- **提交信息检查真的会跑了**：之前这个 job 只挂在 `pull_request` 上，
-  而仓库是单人开发、直接推 `main` 从不发 PR，等于一次都没执行过。
-  现在改成 `push` 时校验本次推送带进来的每个提交信息
-- **一致性检查补齐第三种入口**：job 名叫「三种入口都能跑」却只跑了两条，
+- **一致性检查补齐第三种入口**：job 名叫「三种入口都能跑」但实际只跑了两条，
   漏了 `sharkwave --version`。现在补上，并**比对三种入口打印的版本号是否一致**
   （`tools/check_version.py` 只校验文件，不校验运行时输出）
 
@@ -46,15 +65,10 @@
   现已在 `NOTICE` 与 README 中说明：安装包以源码仓库内的 `LICENSE` 与
   `LICENSES/` 全文为准
 
-### 清理
-
-- **`screenshots/` 下的测试产物移出版本控制**：`tui-*.txt` / `tui-*.html`
-  是 `tools/make_shots.py` 等脚本的输出，没有任何人读取它们做比对，
-  却让 NOTICE 里「不作为项目资源发布」的声明显得矛盾。现在加进 `.gitignore`
-  并移出 git 跟踪；`preview-*.png` 是正式资源，保留
+### 仓库
 - **`api.py` 兼容层补上说明**：目前只有 `tools/add_test.py` 与
-  `tests/test_providers.py` 两处在 import 它，属于自己人用的垫子，
-  不是对外承诺的 API —— 在文件里写清楚这点，以及什么条件下可以删掉它
+  `tests/test_providers.py` 两处在 import 它，本次更新补全文档。
+- **`screenshots`程序内截图改为实机截图**
 
 ## v1.0.2
 

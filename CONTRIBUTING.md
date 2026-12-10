@@ -211,7 +211,7 @@ CI 里这一步是阻断式的。补齐之后记得把 `TODO(...)` 占位译文�
 **版本号的唯一来源是 `ncm_player/version.py`**：
 
 ```python
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 ```
 
 `constants.py` 从这里转发，`pyproject.toml` 走 `dynamic = ["version"]`，

@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.2 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.3 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -830,15 +830,24 @@ python3 tools/build_exe.py --onedir     # 单目录，启动更快
 python3 tools/build_exe.py --upx-dir /path/to/upx   # 再压 20-30%
 ```
 
-CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux 与
-macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
+CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux、
+macOS(arm64 + x86_64) 与 Windows(x86_64) 四个产物 → 自动发 Release。
 
 > **Linux 档在 Docker 里构建**（`python:3.12-slim-bookworm`），不是直接在
 > runner 上装 Python。原因见 §12.5「CPU 指令集兼容性」——这是 v1.0.1 的关键修复。
 
-> **当前不构建 Windows**：Windows 版尚未验证可用，CI 里暂时没有这一档。
-> 但源码的 Windows 兼容层（见 §12.4）是齐的，将来要加回 Windows 构建，
-> 只需在 workflow 的 matrix 里补一条 `windows-latest` 并加回对应的打包步骤。
+> **Windows 档用目录模式（`--onedir`）打包**，产物压成
+> `sharkwave-windows-x86_64.zip` 发布，不用单文件。三个理由：
+> ① 单文件每次运行都把整包解压到 `%TEMP%\_MEIxxxxxx`，目录名每次都不同，
+> Defender 缓存不了扫描结果只能全量重扫（启动慢、NCM 解密子进程更慢）；
+> ② 「自解压到临时目录」是杀软启发式规则的重点匹配对象，未签名的单文件产物
+> 误报成 `Trojan:Win32/Wacatac` 的概率明显更高；③ 目录模式不需要把安装包
+> 附加成 PE 自定义 section，因此这一档完全用不到 binutils。
+>
+> **Windows 版仍有两处已知限制**：mpv 的 JSON IPC 在 Windows 上走命名管道，
+> 本项目的 AF_UNIX 实现只在 Unix 上成立（方案见 CHANGELOG 的 v1.0.3，
+> 代码落地排在下一轮）；输出重定向到文件或管道时 stdout 会回落到 cp936，
+> 含特殊符号的命令可能编码失败。
 
 ### 12.2 关键参数
 
@@ -849,6 +858,7 @@ macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
 | `--exclude-module` | 排除无关标准库 | 只省几十 KB（标准库本来就小） |
 | `--hidden-import` | 显式声明动态导入的模块 | 无体积影响，防语言目录丢失 |
 | `--upx-dir` | UPX 二次压缩 | 再省 20-30%，但杀软可能误报 |
+| `--onedir` | 目录模式（运行时不解压） | 体积略大，但启动快、杀软误报率低；Windows 档用它 |
 
 ### 12.3 必须注意
 
@@ -862,22 +872,25 @@ macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
 4. **不要把 `dist/`、`build/`、`.build-venv/`、`*.spec` 提交进仓库**（已在 `.gitignore`）。
 5. **macOS 架构**：`macos-latest` 现在是 arm64，产物必须分别命名
    `sharkwave-macos-arm64` / `sharkwave-macos-x86_64`，否则会误导用户。
-6. **UPX 可选**：Windows 上 UPX 压缩过的可执行文件常被杀毒软件误报，
-   默认关闭，需要时用 `workflow_dispatch` 的 `upx` 开关打开。
+6. **UPX 只对 Unix 档开放**：Windows 上 UPX 压缩过的可执行文件常被杀毒软件误报，
+   而且这一档本来就用目录模式发布（不靠压缩包体积取胜），所以 **Windows 档
+   完全不启用 UPX**，无论 `workflow_dispatch` 的 `upx` 开关怎么设。
+   Unix 档默认关闭，需要时用 `workflow_dispatch` 的 `upx` 开关打开。
 7. **`ctypes` 不能排除**：`ncm_player/ui/winconsole.py` 用它调用
    `kernel32.SetConsoleMode` 打开 Windows 的 `ENABLE_VIRTUAL_TERMINAL_PROCESSING`，
    否则 Windows 上的 ANSI 序列（备用屏幕、颜色）会全部失效。
    排除它只省约 90 KB，代价是 Windows 界面乱码。
 8. **`--strip` 只在 Linux / macOS 用**：Windows 的 PE 文件用不了 `strip`，
    加上去只会在日志里刷一堆 "Failed to run strip" 警告，减不了体积。
+   Windows 档走 `--onedir`，本来就不需要 `strip` / `objcopy`。
 
 ---
 
 ## 12.4 跨平台兼容性约定
 
 **任何 POSIX 专有的 API 都不能无条件使用**。Windows 上模块缺失会导致打包后的
-exe 一启动就 ImportError——即便 CI 当前不构建 Windows，源码也必须保持
-「在 Windows 上不崩」，否则将来加回 Windows 构建时会立刻踩坑。
+exe 一启动就 ImportError —— CI 现在构建 Windows 档，源码一旦有这类问题
+会立刻变成用户的启动崩溃，所以这条约束现在是硬要求，不是「将来」的事。
 
 | POSIX 专有 | Windows 上的情况 | 本项目的做法 |
 | --- | --- | --- |
