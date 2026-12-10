@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, List
 
-from ..backends import FALLBACK_PATH, available_backends
+from ..backends import FALLBACK_PATH, available_backends, backend_platforms
 from ..i18n import list_sep, t
 from .helpers import reject_extra_args, reject_unknown_value
 from .registry import command
@@ -81,6 +81,7 @@ def cmd_theme(app: Application, args: List[str], raw: str) -> None:
          ],
          detail=[t('切换时会停止当前播放并对新内核做一次能力探测。'),
                  t('探测失败会自动退回自动探测结果并给出警告。'),
+                 t('切换后会提示该内核适配的平台，请确认与当前系统是否匹配。'),
                  t('播放过程中某个内核连续出错时会自动降级到下一个内核。'),
                  t('设置写入配置，下次启动继续生效；启动参数 --backend 只对本次运行生效。')],
          examples=["backend", "backend mpv", "backend sim", "backend auto"],
@@ -109,6 +110,11 @@ def cmd_backend(app: Application, args: List[str], raw: str) -> None:
     if not ok and chosen.name != "sim":
         app.warn(t('探测失败：{reason}', reason=reason))
         app.engine._init_backend()
+    # 提示该内核适配的平台：这是静态说明，不检测当前系统
+    platforms = backend_platforms(name)
+    if platforms:
+        app.warn(t('内核 {name} 适配的平台：{platforms}',
+                   name=name, platforms=platforms))
     app.ok(t('已切换播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()))
 
 

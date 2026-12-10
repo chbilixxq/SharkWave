@@ -8,6 +8,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .audio import configured_download_dir
+from .backends import backend_platforms
 from .client import ApiError
 from .commands.registry import ALIASES, COMMANDS
 from .config import Config
@@ -255,6 +256,13 @@ class Application:
         if chosen and chosen.name == "sim":
             self.warn(t('未找到可用的音频播放程序（mpv / ffmpeg / mpg123），已切换到“模拟播放”模式：进度与歌词仍可用，但不会出声'))
             self.info(t('安装任意一个即可恢复真实出声：apt install mpv / ffmpeg / mpg123'))
+        # 启动参数 --backend：用户显式指定了内核，提示该内核适配的平台
+        # （静态说明，不检测当前系统是什么）
+        if self.backend_override:
+            platforms = backend_platforms(self.backend_override)
+            if platforms:
+                self.warn(t('内核 {name} 适配的平台：{platforms}',
+                            name=self.backend_override, platforms=platforms))
         # 登录状态
         if self.api.logged_in:
             self.run_job(t('读取账号'), self._load_profile_quiet)

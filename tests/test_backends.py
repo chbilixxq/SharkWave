@@ -213,3 +213,42 @@ def test_backend_option_is_ephemeral(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     stored = json.loads((cfg / "config.json").read_text(encoding="utf-8"))
     assert stored["backend"] == "auto"
+
+
+# --------------------------------------------------------------------------
+# 内核的平台说明
+#
+# 这是**静态**说明：回答「这个内核在哪些平台上能用」，
+# 不检测当前机器是什么系统。切换内核时提示一行，
+# 让用户在 Windows 上选内核时能直接看见 mpv 不适用。
+# --------------------------------------------------------------------------
+
+def test_backend_platforms_lists_supported_platforms():
+    assert backends.backend_platforms("mpv")
+    assert backends.backend_platforms("ffmpeg")
+    assert backends.backend_platforms("mpg123")
+    assert backends.backend_platforms("sim")
+
+
+def test_backend_platforms_matches_aliases():
+    """ffmpeg 是 ffplay 的别名，两者查到的说明必须一致。"""
+    assert (backends.backend_platforms("ffmpeg")
+            == backends.backend_platforms("ffplay"))
+
+
+def test_backend_platforms_is_empty_for_auto_and_unknown():
+    """auto 与未知名字没有可提示的内容（返回空串，不报错）。"""
+    assert backends.backend_platforms("auto") == ""
+    assert backends.backend_platforms("") == ""
+    assert backends.backend_platforms("no-such-backend") == ""
+
+
+def test_backend_platforms_covers_every_registered_backend():
+    """登记表里的每个内核都要有平台说明 —— 漏一个就会静默不提示。"""
+    for cls in BACKEND_CLASSES:
+        assert backends.BACKEND_PLATFORMS.get(cls.name), cls.name
+
+
+def test_mpv_is_not_advertised_as_a_windows_backend():
+    """mpv 的 JSON IPC 在 Windows 上走命名管道，暂不覆盖 Windows。"""
+    assert "Windows" not in backends.backend_platforms("mpv")

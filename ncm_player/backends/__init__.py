@@ -16,7 +16,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..i18n import t
 from .ffplay import FfplayBackend
@@ -29,6 +29,34 @@ BACKEND_CLASSES: List[Any] = [MpvBackend, FfplayBackend, Mpg123Backend, SimBacke
 
 #: 自动探测的回退顺序（对外展示用的名字）
 FALLBACK_PATH: Tuple[str, ...] = ("mpv", "ffmpeg", "mpg123", "sim")
+
+#: 各内核适配的平台（**静态**说明，不随机器实际环境变化）
+#:
+#: 这张表回答的是「这个内核在哪些平台上能用」，不是「当前这台机器行不行」。
+#: 用户切换内核时提示一行，避免在 Windows 上选到只适配 Unix 的内核。
+BACKEND_PLATFORMS: Dict[str, str] = {
+    "mpv": "Linux / macOS",
+    "ffplay": "Linux / macOS / Windows",
+    "mpg123": "Linux / macOS",
+    "sim": t('全平台'),
+}
+
+
+def backend_platforms(name: str) -> str:
+    """某个内核适配的平台说明（按内核名或别名查）。
+
+    这是**静态**提示：只说明该内核在哪些平台上可用，
+    不检测当前机器是什么系统，也不做任何可用性判断。
+    ``auto`` 与未知名字返回空串（没有可提示的内容）。
+    """
+    key = str(name or "").strip().lower()
+    if not key or key == "auto":
+        return ""
+    for cls in BACKEND_CLASSES:
+        aliases = tuple(getattr(cls, "aliases", ()) or ())
+        if key == cls.name or key in aliases:
+            return BACKEND_PLATFORMS.get(cls.name, "")
+    return ""
 
 
 def available_backends() -> List[Any]:
