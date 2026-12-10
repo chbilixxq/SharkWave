@@ -109,24 +109,37 @@ jobs:
   commit-message:
     name: 提交信息规范
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    # 单人开发，直接推 main，从不发 PR —— 只挂在 pull_request 上等于
+    # 这个检查一次都不会跑。改成 push 时校验本次推送带进来的每个提交。
+    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: 校验 PR 的每个提交
+      - name: 校验本次推送的每个提交
         run: |
           set -e
-          base="${{ github.event.pull_request.base.sha }}"
-          head="${{ github.event.pull_request.head.sha }}"
+          before="${{ github.event.before }}"
+          head="${{ github.sha }}"
+          zero="0000000000000000000000000000000000000000"
+          if [ "$before" = "$zero" ]; then
+            # 首次推送：算不出推送区间
+            shas="$(git rev-list -1 HEAD)"
+          else
+            # 强制推送时 before 不在历史里，退回只校验 HEAD
+            shas="$(git rev-list --reverse "$before..$head" 2>/dev/null || git rev-list -1 HEAD)"
+          fi
           failed=0
-          for sha in $(git rev-list --reverse "$base..$head"); do
+          # 用 here-string 而不是 for 循环：for 依赖无引号变量的单词切分，
+          # 在 zsh 下不成立，bash 下才是隐式行为，别把它当保证
+          while IFS= read -r sha; do
+            [ -n "$sha" ] || continue
             msg="$(git log -1 --format=%B "$sha")"
             printf '%s' "$msg" > /tmp/commit-msg.txt
             echo "--- $sha $(git log -1 --format=%s "$sha")"
             if ! python tools/check_commit_msg.py /tmp/commit-msg.txt; then
               failed=1
             fi
-          done
+          done <<< "$shas"
           exit $failed
