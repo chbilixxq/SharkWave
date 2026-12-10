@@ -1,6 +1,8 @@
 > ⚠️ 本项目由 AI 辅助生成，代码与文档可能存在不准确之处，请自行核对后再使用。
 > 使用本项目获取的音乐内容，版权归原版权方所有，请勿传播或用于商业用途。
 
+>⚠️Windows用户请注意：当前构建版本不保证对Windows的支持，对Windows的支持在未来很长一段时间内都将是实验性的。不推荐Windows用户使用构建版本！⚠️
+
 # SharkWave
 
 <p align="center"><img src="icon.png" alt="SharkWave" width="110"></p>
@@ -8,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/python-3.8%2B-3C873A.svg" alt="Python 3.8+">
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg" alt="Linux | macOS | Windows">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg" alt="Linux | macOS">
 </p>
 
 **简体中文** | [English](README_EN.md)
@@ -19,7 +21,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.3 Release**
+**当前版本：v1.0.2 Release**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
@@ -56,7 +58,6 @@ python3 main.py
   - [命令参数约定](#命令参数约定)
 - **[3. 交互细节](#3-交互细节)**
 - **[4. 配置与数据](#4-配置与数据)**
-  - [各平台的数据存储路径](#各平台的数据存储路径)
   - [4.1 界面语言](#41-界面语言)
 - **[5. 常见问题](#5-常见问题)**
 - **[6. 项目结构与测试](#6-项目结构与测试)**
@@ -102,26 +103,12 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 
 ### 播放内核
 
-| 内核 | 能力 | 适配平台 | 说明 |
-| ---- | ---- | -------- | ---- |
-| `mpv` | 暂停 / 跳转 / 音量 / 精确进度 | Linux / macOS | **推荐**，通过 IPC 精确控制 |
-| `ffmpeg` | 暂停 / 跳转 / 音量（重启生效） | Linux / macOS / Windows | ffmpeg 家族：有 `ffplay` 就用 `ffplay`，没有就用 `ffmpeg` |
-| `mpg123` | 暂停 / 跳转 | Linux / macOS | 轻量后备 |
-| `sim`  | 全部 | 全平台 | 模拟播放：无音频环境、自动化测试用 |
-
-> **平台适配**：`mpv` 与 `mpg123` 只适配 Linux / macOS；`ffmpeg` 家族在三个平台上
-> 都能用。切换内核时程序会直接提示所选内核适配哪些平台 —— 这是一句**静态说明**，
-> 不做当前系统探测，目的就是让你在 Windows 上选内核时能一眼看见 mpv 不适用，
-> 而不是等它探测失败才发现。
->
-> `mpv` 的播放控制走 JSON IPC：Unix 上是 AF_UNIX socket 文件，Windows 上是
-> 命名管道 `\\.\pipe\...`，两者是不同的 IPC 机制 —— **Windows 暂不覆盖 mpv**，
-> 回退链会自动落到 `ffplay`（在 Windows 上走 SDL 直接出声）。
->
-> **`ffmpeg` 家族的平台差异**：`ffplay` 自带 SDL，三个平台上都能直接出声；
-> 但「没有 `ffplay` 时改用 `ffmpeg` 播放」这条备选路径要探测音频输出设备，
-> 当前**只适配 Linux**（按 `alsa → pulse → null` 顺序找输出设备）。
-> 在 Windows 上这条备选路径会退到 `null`（静音），不影响 `ffplay` 主路径。
+| 内核 | 能力 | 说明 |
+| ---- | ---- | ---- |
+| `mpv` | 暂停 / 跳转 / 音量 / 精确进度 | **推荐**，通过 IPC 精确控制 |
+| `ffmpeg` | 暂停 / 跳转 / 音量（重启生效） | ffmpeg 家族：有 `ffplay` 就用 `ffplay`，没有就用 `ffmpeg` |
+| `mpg123` | 暂停 / 跳转 | 轻量后备 |
+| `sim`  | 全部 | 模拟播放：无音频环境、自动化测试用 |
 
 > 自动兜底：① 直连流地址播放失败 → **自动下载到本地缓存**再播（顺带解决地址过期、
 > CDN 拒绝 UA、个别 ffmpeg 对网络流崩溃等问题）；② 播放内核连续出错 → 自动降级到下一个内核。
@@ -140,43 +127,22 @@ backend auto                               # 自动探测（默认）
 
 ### 预编译可执行程序
 
-不想装 Python 的话，可以直接下载编译好的程序（**无需 Python 环境**）：
+不想装 Python 的话，可以直接下载编译好的单文件程序（**无需 Python 环境**）：
 
-| 平台 | 文件 | 形式 |
+| 平台 | 文件 | 大小 |
 | ---- | ---- | ---- |
-| Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，~10 MB |
-| macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，~10 MB |
-| macOS (Intel) | `sharkwave-macos-x86_64` | 单文件，~10 MB |
-| Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**，解压后约 30 MB |
+| Linux x86_64 | `sharkwave-linux-x86_64` | ~8 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~8 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64` | ~8 MB |
+| Windows x86_64 | `sharkwave-windows-x86_64.zip ` | ~9 MB |
 
-在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。
-Unix 三个平台下载得到的是**单个可执行文件**，赋执行权限后直接运行：
+在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。下载得到的是**单个可执行文件**，
+赋执行权限后直接运行：
 
 ```bash
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
-
-Windows 下载得到的是 **zip**，解压后根目录直接是 `sharkwave.exe`，双击或命令行运行：
-
-```powershell
-Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
-.\sharkwave\sharkwave.exe
-```
-
-> **为什么 Windows 是 zip 而不是单个 exe**：Windows 档用**目录模式**打包。
-> 单文件模式每次运行都要把整包解压到 `%TEMP%\_MEIxxxxxx`，目录名每次都不同，
-> Windows Defender 缓存不了扫描结果只能全量重扫；而且「自解压到临时目录」正是
-> 杀软启发式规则的重点匹配对象，未签名的单文件产物被误报成 `Trojan:Win32/Wacatac`
-> 的概率明显高于目录模式。目录模式还不需要把安装包附加成 PE 自定义 section，
-> 因此 Windows 档的构建完全用不到 binutils。
->
-> **Windows 杀软误报**：产物**未做代码签名**，部分杀毒软件（Defender / 火绒 / 360）
-> 可能把 `sharkwave.exe` 误报成 `Trojan:Win32/Wacatac` —— 这是 PyInstaller 引导程序
-> 的特征匹配，与程序代码无关。遇到误报请把文件加白名单，或改用源码运行。
->
-> **输出编码**：程序启动时会把 stdout 与 stderr 统一归一化到 UTF-8，
-> 所以重定向到文件或管道也不会因编码失败而中断 —— 与 Linux / macOS 行为一致。
 
 > **Linux 最低系统要求**：glibc 2.35 或更高（Ubuntu 22.04 / Debian 12 / Fedora 39
 > 及以上）。Linux 产物按 x86-64 **baseline** 指令集编译，不含 AVX2 / BMI2 / FMA，
@@ -201,7 +167,7 @@ python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
 
 | 触发方式 | 行为 |
 | -------- | ---- |
-| 推送 `v*` tag（如 `v1.0.3`） | 构建后自动发布到 Releases，附带完整说明 |
+| 推送 `v*` tag（如 `v1.0.2`） | 构建后自动发布到 Releases，附带完整说明 |
 | 手动触发（Actions 页面） | 只构建，可选开启 UPX 压缩 |
 | 提交 Pull Request | 构建并跑冒烟测试，确认没有把 CI 弄坏 |
 
@@ -440,9 +406,8 @@ add 1               # 选中第 1 首，列出「我的歌单」
 
 1. `$NCM_CONFIG_DIR`（显式指定）
 2. `$XDG_CONFIG_HOME/ncm-player`
-3. `%APPDATA%\ncm-player`（Windows 惯例，漫游）
-4. `~/.config/ncm-player`
-5. 程序目录下 `.ncm-player`（便携模式）
+3. `~/.config/ncm-player`
+4. 程序目录下 `.ncm-player`（便携模式）
 
 > 候选链里**没有临时目录**：系统清理临时目录后配置、Cookie、设备标识会
 > 一起消失，用户只看到「突然退出登录、设置全没了」。全部候选都不可写时
@@ -459,8 +424,7 @@ add 1               # 选中第 1 首，列出「我的歌单」
 > 现在统一作为**开发代号**保留，与对外显示名 SharkWave 无关，也不会再改名。
 
 下载目录默认是**用户数据目录下的 `download/`**
-（Linux / macOS 是 `~/.local/share/sharkwave/download`，可用 `XDG_DATA_HOME` 改；
-Windows 是 `%LOCALAPPDATA%\sharkwave\download`），
+（`~/.local/share/sharkwave/download`，可用 `XDG_DATA_HOME` 改），
 可用 `download dir <路径>` 修改（保存为 `config.json` 的 `download_dir`；
 该目录已加入 `.gitignore`）。程序目录可能是只读的，打包成单文件运行时
 还是解压出来的临时目录 —— 落在那里迟早出问题。
@@ -476,24 +440,6 @@ Windows 是 `%LOCALAPPDATA%\sharkwave\download`），
 `NCM_I18N_STRICT`（设为 `1` 时，运行时查不到的消息键会告警）。
 
 ---
-
-### 各平台的数据存储路径
-
-| 用途 | Linux / macOS | Windows |
-| ---- | ------------- | ------- |
-| 配置目录 | `~/.config/ncm-player`（可用 `XDG_CONFIG_HOME` 改） | `%APPDATA%\ncm-player`（漫游） |
-| 用户数据目录 | `~/.local/share/sharkwave`（可用 `XDG_DATA_HOME` 改） | `%LOCALAPPDATA%\sharkwave`（本地） |
-| 下载目录 | `<用户数据目录>/download` | `<用户数据目录>\download` |
-| 播放缓存 | `<配置目录>/cache` | `<配置目录>\cache` |
-| 配置文件 | `config.json` / `cookies.txt` / `device.json` / `history.txt` | 同左 |
-
-> Windows 上 `%APPDATA%` 通常是 `C:\Users\<用户名>\AppData\Roaming`，
-> `%LOCALAPPDATA%` 是 `C:\Users\<用户名>\AppData\Local`。
-> 配置放漫游盘（换机器会跟着同步），数据放本地盘（大文件不会跟着同步）。
->
-> 三个环境变量都能显式覆盖：`NCM_CONFIG_DIR` 指定配置目录，
-> `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 指定 XDG 风格的根目录。
-> `NCM_CONFIG_DIR` 优先级最高，在任何平台上都一样。
 
 ## 4.1 界面语言
 
@@ -657,7 +603,7 @@ sudo apt install mpg123
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（276 项）
+tests/                   # pytest 测试套件（200 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -736,7 +682,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（276 项，CI 每次都跑）
+python3 -m pytest -v                    # pytest 测试套件（200 项，CI 每次都跑）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）
