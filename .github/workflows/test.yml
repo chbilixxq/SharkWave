@@ -35,12 +35,22 @@ jobs:
 
   test:
     name: 测试（Python ${{ matrix.python-version }}）
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # 最低支持版本 + 当前主流版本 + 最新版本
-        python-version: ["3.8", "3.11", "3.13"]
+        # 最低支持版本单独钉在旧镜像上：
+        # Python 3.8 已 EOL，setup-python 只为旧镜像提供预编译版本 ——
+        # ubuntu-latest 现在指向 Ubuntu 26.04，而 3.8 的构建只做到 24.04，
+        # 在 26.04 上会报 "The version '3.8' ... was not found for Ubuntu 26.04"。
+        # 3.11 / 3.13 在 ubuntu-latest 上有对应构建，跟着 latest 走即可。
+        include:
+          - python-version: "3.8"
+            os: ubuntu-22.04
+          - python-version: "3.11"
+            os: ubuntu-latest
+          - python-version: "3.13"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
