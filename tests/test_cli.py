@@ -21,7 +21,13 @@ from ncm_player.version import APP_VERSION, __version__  # noqa: E402
 # --------------------------------------------------------------------------
 
 def test_version_is_the_expected_one():
-    assert __version__ == "1.0.2"
+    """版本号**不硬编码** —— 每次发版都要改一遍测试，漏改就会红。
+
+    这里只保证两件事：格式是合法的版本串；各处报的是同一个值。
+    「这个版本到底该是多少」是人的决定，由 ``tools/check_version.py``
+    与 CI 把关，不该由一条单元测试来钉死。
+    """
+    assert re.match(r"^\d+\.\d+\.\d+", __version__)
     assert __version__ == APP_VERSION
 
 
@@ -38,13 +44,27 @@ def test_package_exports_version():
     assert ncm_player.__version__ == __version__
 
 
+def _project_table(text):
+    """取出 pyproject.toml 的 ``[project]`` 表（到下一个表头为止）。"""
+    lines = []
+    in_project = False
+    for line in text.splitlines():
+        if line.startswith("["):
+            in_project = (line.strip() == "[project]")
+            continue
+        if in_project:
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def test_pyproject_reads_version_dynamically():
     """pyproject.toml 不能硬编码版本号。"""
     text = open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8").read()
     assert 'dynamic = ["version"]' in text
     assert 'version = { attr = "ncm_player.version.__version__" }' in text
-    # 确认没有任何一处硬编码 1.0.2
-    assert "1.0.2" not in text
+    # [project] 表里根本不该出现 version 键 —— 版本走 dynamic。
+    # 不写死具体版本号：那样每发一版都会失效一次，白白制造红灯
+    assert not re.search(r"^version\s*=", _project_table(text), re.M)
 
 
 def test_check_version_tool_passes():
