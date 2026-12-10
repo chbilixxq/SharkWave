@@ -519,12 +519,12 @@ class PlaybackBackend:
 
 ### 5.2 内置后端
 
-| 类 | name | 能力 | 依赖 |
-| --- | --- | --- | --- |
-| `MpvBackend` | `mpv` | exact / pause / seek / volume | `mpv`（IPC 控制，推荐） |
-| `FfplayBackend` | `ffplay` | pause / seek | ffmpeg 家族：有 `ffplay` 就用 `ffplay`，无则退回 `ffmpeg` |
-| `Mpg123Backend` | `mpg123` | pause / seek | `mpg123` |
-| `SimBackend` | `sim` | —— | 无（不出声，模拟进度/歌词/队列） |
+| 类 | name | 能力 | 适配平台 | 依赖 |
+| --- | --- | --- | --- | --- |
+| `MpvBackend` | `mpv` | exact / pause / seek / volume | Linux / macOS | `mpv`（IPC 控制，推荐） |
+| `FfplayBackend` | `ffplay` | pause / seek | Linux / macOS / Windows | ffmpeg 家族：有 `ffplay` 就用 `ffplay`，无则退回 `ffmpeg` |
+| `Mpg123Backend` | `mpg123` | pause / seek | Linux / macOS | `mpg123` |
+| `SimBackend` | `sim` | —— | 全平台 | 无（不出声，模拟进度/歌词/队列） |
 
 选择逻辑（`backends/__init__.py` `detect_backend`）：
 回退路径固定为 **`mpv → ffmpeg → mpg123 → sim`** —— `auto` 时按这个顺序逐个 `probe()`，
@@ -534,6 +534,16 @@ class PlaybackBackend:
 
 启动参数 `--backend` **只对本次运行生效**（不写进配置）：写进配置就再也回不到「自动探测」了；
 要持久化请用界面里的 `backend` 命令。
+
+**平台适配**（`backends/__init__.py` 的 `BACKEND_PLATFORMS`）：这张表是**静态**说明，
+回答「这个内核在哪些平台上能用」，**不检测当前机器是什么系统**。切换内核时
+（界面里的 `backend` 命令与启动参数 `--backend`）程序会提示所选内核适配哪些平台。
+
+`mpv` 的 JSON IPC 在 Unix 上是 AF_UNIX socket 文件、在 Windows 上是命名管道，
+两者是不同的 IPC 机制 —— 本项目的实现只在 Unix 上成立，**Windows 暂不覆盖 mpv**
+（已定方案：Windows 上把 mpv 排除出候选池，回退链落到 ffplay）。
+`ffmpeg` 家族的 `ffplay` 走 SDL，三个平台都能出声；但「无 `ffplay` 时改用 `ffmpeg`
+播放」这条备选路径要探测音频输出设备，当前**只适配 Linux**（`alsa → pulse → null`）。
 
 ---
 
