@@ -8,25 +8,26 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from .audio import (
     AUDIO_EXTENSIONS,
-    DownloadError,
     MAX_DOWNLOAD_BYTES,
     NCM_MAGIC,
+    DownloadError,
     audio_format_from_head,
     download_format_hint,
     ensure_writable_dir,
-    ncm_extract,
     normalize_audio_format,
     sanitize_dirname,
     sanitize_filename,
 )
 from .client import ApiError
 from .cover import COVER_EMBEDDABLE, embed_cover, image_format_from_head
-from .textwidth import human_size
+from .decryptor import decrypt_ncm
 from .i18n import list_sep, t
+from .textwidth import human_size
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from .app import Application
     from .models import Song
@@ -276,6 +277,9 @@ class DownloadManager:
         """检测 NCM 并解密，按真实音频格式落盘。
 
         返回 (目标路径, NCM 元数据, NCM 内嵌封面字节)。
+
+        解密走 :func:`ncm_player.decryptor.decrypt_ncm` —— 大文件会自动
+        放到独立进程里做，不占主进程的 GIL，界面不会卡住。
         """
         with open(temp_path, "rb") as fh:
             head = fh.read(16)
@@ -283,7 +287,7 @@ class DownloadManager:
             dec_path = temp_path + ".dec"
             covers: List[bytes] = []
             try:
-                meta = ncm_extract(temp_path, dec_path, cover_out=covers)
+                meta = decrypt_ncm(temp_path, dec_path, cover_out=covers)
                 with open(dec_path, "rb") as fh:
                     dec_head = fh.read(16)
                 fmt = (audio_format_from_head(dec_head)

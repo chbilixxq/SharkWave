@@ -10,11 +10,12 @@ import subprocess
 import tempfile
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .base import BackendError, PlaybackBackend, _find_binary, _silent_wav
-from ..util import clamp, ensure_dir, safe_json
 from ..i18n import t
+from ..util import clamp, ensure_dir, safe_json
+from .base import BackendError, PlaybackBackend, _find_binary, _silent_wav
+
 
 class MpvBackend(PlaybackBackend):
     name = "mpv"
@@ -140,13 +141,17 @@ class MpvBackend(PlaybackBackend):
                         self._responses[int(msg["request_id"])] = msg
                     continue
                 if msg.get("event") == "property-change":
-                    name = msg.get("name")
+                    name = str(msg.get("name") or "")
+                    if not name:
+                        continue
                     self._props[name] = msg.get("data")
                     if name == "eof-reached" and msg.get("data"):
                         self._mark_end("eof")
 
     # -- 控制 ----------------------------------------------------------
-    def start(self, url, offset=0.0, duration=0.0, on_end=None, on_error=None):
+    def start(self, url: str, offset: float = 0.0, duration: float = 0.0,
+              on_end: Optional[Callable[[str], None]] = None,
+              on_error: Optional[Callable[[str], None]] = None) -> None:
         self._bump_gen()                 # 先失效旧监听线程，避免误判为“播放结束”
         self.stop()
         self._on_end, self._on_error = on_end, on_error
@@ -163,8 +168,11 @@ class MpvBackend(PlaybackBackend):
         if self._ao is None:                 # 用户显式指定内核时也要探测一次
             ok, _ = type(self).probe()
             self._ao = type(self)._probe_ao if ok else "auto"
+        binary = self.binary
+        if not binary:
+            raise BackendError(t('未找到 mpv'))
         cmd = [
-            self.binary, "--no-video", "--really-quiet",
+            binary, "--no-video", "--really-quiet",
             f"--input-ipc-server={self.sock_path}",
             f"--volume={self.volume}",
             "--no-input-default-bindings", "--input-terminal=no",
@@ -183,7 +191,7 @@ class MpvBackend(PlaybackBackend):
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
         except OSError as exc:
-            raise BackendError(t('启动 mpv 失败：{exc}', exc=exc))
+            raise BackendError(t('启动 mpv 失败：{exc}', exc=exc)) from exc
         self._connect()
         gen = self._gen
         with self._lock:

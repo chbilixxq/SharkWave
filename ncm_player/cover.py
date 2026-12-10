@@ -186,11 +186,11 @@ def _flac_write(path: str, blocks: List[Tuple[int, bytes]], rest: bytes) -> None
 
 def _flac_picture_block(image: bytes, mime: str = "") -> bytes:
     """构造 FLAC METADATA_BLOCK_PICTURE（type=6）的内容。"""
-    mime = (mime or image_mime_from_head(image[:16])).encode("ascii", "ignore")
+    mime_bytes = (mime or image_mime_from_head(image[:16])).encode("ascii", "ignore")
     desc = b"Cover"
     body = bytearray()
     body += struct.pack(">I", 3)                       # 图片类型：封面（正面）
-    body += struct.pack(">I", len(mime)) + mime
+    body += struct.pack(">I", len(mime_bytes)) + mime_bytes
     body += struct.pack(">I", len(desc)) + desc
     body += struct.pack(">III", 0, 0, 0)                # 宽 / 高 / 色深（未知填 0）
     body += struct.pack(">I", 0)                       # 调色板颜色数

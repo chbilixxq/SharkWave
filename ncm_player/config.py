@@ -6,7 +6,6 @@ import json
 import os
 from typing import Any, Dict
 
-
 # --------------------------------------------------------------------------
 # 配置
 # --------------------------------------------------------------------------
@@ -15,7 +14,8 @@ class Config:
     """持久化配置（JSON）。"""
 
     DEFAULTS: Dict[str, Any] = {
-        "backend": "auto",        # auto / mpv / ffplay / mpg123 / sim
+        "backend": "auto",        # auto / mpv / ffplay(ffmpeg) / mpg123 / sim
+        "provider": "netease",    # 音源提供方（见 ncm_player/providers/）
         "quality": "exhigh",      # 音质偏好（服务端按权限实际下发）
         "volume": 80,
         "mode": "list",           # list / one / seq / shuffle
@@ -24,7 +24,7 @@ class Config:
         "roman": False,           # 显示罗马音
         "page_size": 30,
         "show_queue": True,
-        "download_dir": "",       # 空 = 程序目录下的 download/
+        "download_dir": "",       # 空 = 用户数据目录下的 download/
     }
 
     def __init__(self, cfg_dir: str):

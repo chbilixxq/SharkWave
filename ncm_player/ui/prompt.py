@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import getpass
-from typing import Callable, TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application

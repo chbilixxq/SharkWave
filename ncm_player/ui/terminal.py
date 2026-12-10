@@ -9,7 +9,7 @@ import signal
 import sys
 import threading
 import time
-from typing import Any, List, Optional, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 # termios / tty 只在 POSIX 存在；Windows 上没有这两个模块，
 # 直接顶层 import 会让整个包在 Windows 上 ImportError（打包后的 exe 起不来）。
@@ -29,6 +29,7 @@ from ..ansi import ansi_cut, ansi_width, center_ansi, fit_line
 from ..commands.comment import comment_page_lines, load_comments, send_comment
 from ..commands.registry import ALIASES, COMMANDS
 from ..constants import APP_NAME
+from ..i18n import list_sep, t
 from ..keys import KeyEvent, parse_input
 from ..render import (
     adaptive_layout,
@@ -36,10 +37,12 @@ from ..render import (
     render_lyric_panel,
     render_player_panel,
 )
+from ..security import is_sensitive_command, sanitize_history
 from ..textwidth import disp_width, fmt_time, slice_disp
 from ..util import clamp
-from ..i18n import list_sep, t
-from .winconsole import IS_WINDOWS as _IS_WINDOWS, WinConsole
+from .winconsole import IS_WINDOWS as _IS_WINDOWS
+from .winconsole import WinConsole
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
@@ -61,7 +64,7 @@ class TerminalUI:
         self.prev_frame: List[str] = []
         self._pending = b""
         self._raw = False
-        self._saved_termios = None
+        self._saved_termios: Optional[Any] = None
         self._resized = True
         self._quit_hint = False
         self.key_queue: "queue.Queue[List[KeyEvent]]" = queue.Queue()
@@ -167,15 +170,34 @@ class TerminalUI:
         return os.path.join(self.app.cfg_dir, "history.txt")
 
     def _load_history(self) -> List[str]:
+        """读历史记录，并把**已经落盘**的凭证行清掉。
+
+        老版本会把 ``login cookie <MUSIC_U>`` 原样写进 ``history.txt``，
+        升级程序并不会让那些明文凭证自己消失 —— 这里读的时候顺手清理一次，
+        并把清理后的内容写回磁盘。
+        """
+        path = self._history_path()
         try:
-            with open(self._history_path(), encoding="utf-8") as fh:
+            with open(path, encoding="utf-8") as fh:
                 lines = [ln.rstrip("\n") for ln in fh if ln.strip()]
-            return lines[-200:]
         except OSError:
             return []
+        clean = sanitize_history(lines)
+        if len(clean) != len(lines):
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    for ln in clean[-200:]:
+                        fh.write(ln + "\n")
+            except OSError:
+                pass
+        return clean[-200:]
 
     def _save_history(self, line: str) -> None:
         if not line.strip():
+            return
+        if is_sensitive_command(line):
+            # 凭证类命令**整行不落盘**，也不进内存历史（上箭头翻不到它）。
+            # 脱敏后写盘（login cookie ***）没有意义：回车执行必然失败。
             return
         if self.history and self.history[-1] == line:
             return
@@ -704,9 +726,9 @@ class TerminalUI:
             left = render_player_panel(engine, left_w, live_h, self.theme, cfg)
             right = render_lyric_panel(engine, right_w, live_h, self.theme, cfg)
             for i in range(live_h):
-                l = fit_line(left[i] if i < len(left) else "", left_w)
-                r = fit_line(right[i] if i < len(right) else "", right_w)
-                frame[start + i] = l + r
+                left_line = fit_line(left[i] if i < len(left) else "", left_w)
+                right_line = fit_line(right[i] if i < len(right) else "", right_w)
+                frame[start + i] = left_line + right_line
         elif mode == "stack" and live_h >= 8:
             player_h = max(5, live_h * 2 // 5)
             lyric_h = live_h - player_h
@@ -751,7 +773,7 @@ class TerminalUI:
         return frame
 
     def _mini_line(self, idx: int, cols: int, live_h: int) -> str:
-        engine, cfg = self.app.engine, self.app.cfg
+        engine = self.app.engine
         if idx == 0:
             song = engine.current
             if not song:

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from typing import Callable, Dict, Sequence, Tuple
-from ..i18n import t
 
+from ..i18n import t
 
 # --------------------------------------------------------------------------
 # 命令系统

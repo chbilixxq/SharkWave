@@ -2,13 +2,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict, List, Tuple
 
 from .ansi import ansi_width, fit_line
 from .constants import PLAY_MODE_NAMES
+from .i18n import t
 from .textwidth import disp_width, fmt_time, slice_disp
 from .util import clamp
-from .i18n import t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from .config import Config
     from .engine import PlayerEngine
@@ -90,8 +91,6 @@ def render_player_panel(engine: PlayerEngine, width: int, height: int,
             meta_bits.append(theme.paint(f"[{flag}]", "byellow"))
         if song.album:
             meta_bits.append(theme.paint(t('专辑 {_slice_disp_song_album__14_}', _slice_disp_song_album__14_=slice_disp(song.album, 14)), "gray"))
-        if engine.current and getattr(engine, "_cur_br", 0):
-            pass
         if meta_bits:
             content.append(" ".join(meta_bits))
 

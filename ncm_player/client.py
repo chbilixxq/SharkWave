@@ -16,8 +16,8 @@ from typing import Any, Dict, Optional
 
 from .constants import API_HOST, BASE_HEADERS
 from .crypto import encode_anon_username, weapi_encrypt
-from .util import now_ms, safe_json
 from .i18n import t
+from .util import now_ms, safe_json
 
 # --------------------------------------------------------------------------
 # HTTP 客户端：Cookie 管理 + api / weapi 双通道
@@ -125,7 +125,7 @@ class NetEaseClient:
     def cookies_dict(self) -> Dict[str, str]:
         out: Dict[str, str] = {}
         for c in self.jar:
-            out[c.name] = c.value
+            out[c.name] = c.value or ""
         return out
 
     @property
@@ -160,7 +160,7 @@ class NetEaseClient:
         for c in self.jar:
             domain = (c.domain or "").lstrip(".")
             if not domain or host == domain or host.endswith("." + domain):
-                merged[c.name] = c.value
+                merged[c.name] = c.value or ""
         return "; ".join(f"{k}={v}" for k, v in merged.items() if v != "")
 
     # -- 底层请求 ------------------------------------------------------
@@ -201,8 +201,8 @@ class NetEaseClient:
                 if result is None:
                     raise ApiError(t('服务器返回了无法解析的内容'), None)
                 return result
-            except ApiError as exc:
-                raise exc
+            except ApiError:
+                raise
             except urllib.error.HTTPError as exc:
                 last_err = exc
                 try:
@@ -212,7 +212,7 @@ class NetEaseClient:
                 info = safe_json(payload, {}) or {}
                 code = info.get("code")
                 if exc.code in (405, 406) or code in (405, 406):
-                    raise ApiError(friendly_code_message(code or exc.code), code)
+                    raise ApiError(friendly_code_message(code or exc.code), code) from exc
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
                 last_err = exc
             if attempt < retries:

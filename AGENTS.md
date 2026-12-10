@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.1 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.2 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -13,21 +13,25 @@
 
 | 项目 | 值 |
 | --- | --- |
-| 入口 | `main.py`（唯一入口，其余全在 `ncm_player/` 包内） |
-| 依赖 | 无。标准库之外不许新增依赖 |
+| 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
+| 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 10900 行 / 48 个模块 + `main.py` + `tools/` 9 个脚本 |
-| 命令数 | 36 条命令 / 60 个别名 |
+| 代码规模 | `ncm_player/` 约 14800 行 / 62 个模块 + `main.py` + `tests/` 10 个文件 + `tools/` 13 个脚本 |
+| 命令数 | 37 条命令 / 60 个别名 |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | `--selftest` 14 项 + `tools/` 下 5 个离线测试脚本（add / download / backend / tui_sim / tui） |
+| 测试 | pytest 230 项（`tests/`）+ `--selftest` 16 项 + `tools/` 下 5 个离线测试脚本 |
+| 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
+| CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
-| 许可 | 分资源授权：代码 GPL-3.0（`LICENSE`）· 图片 CC BY-NC-SA 4.0（`LICENSES/CC-BY-NC-SA-4.0.txt`）· 应用图标保留所有权利（`LICENSES/ICON-RIGHTS-RESERVED.txt`） |
+| 许可 | 分资源授权（汇总见 `NOTICE`）：代码 GPL-3.0（`LICENSE`）· 文档与预览图 CC BY-NC-SA 4.0（`LICENSES/CC-BY-NC-SA-4.0.txt`）· 应用图标见 `LICENSES/ICON-NOTICE.txt` |
 
 ```bash
 python3 main.py                  # 启动交互界面
 python3 main.py --plain          # 纯文本模式（管道 / 脚本）
 python3 main.py --lang en        # 显式指定语言
 python3 main.py --selftest       # 离线自检（不需要网络）
+
+python3 -m ncm_player            # 等价入口（打包后依然可用）
 ```
 
 ---
@@ -35,34 +39,51 @@ python3 main.py --selftest       # 离线自检（不需要网络）
 ## 1. 项目结构
 
 ```
-ncm-terminal-player/
-├── main.py                  # 唯一入口：解析 argv → 选界面 → 交控制权
-├── ncm_player/              # 实现全部在这里（48 个模块）
-│   ├── constants.py         # 全局常量：APP_NAME/APP_VERSION/APP_ROOT/API_HOST/weapi 密钥/音质阶梯
+SharkWave/
+├── main.py                  # 入口：转发到 ncm_player.cli:main
+├── pyproject.toml           # 打包 + ruff / mypy / pytest 配置
+├── ncm_player/              # 实现全部在这里（62 个模块）
+│   ├── __main__.py          # 支持 `python -m ncm_player`
+│   ├── cli.py               # 参数解析 + main()（真正的入口逻辑在这里）
+│   ├── version.py           # 版本号的**唯一来源**（__version__）
+│   ├── constants.py         # 全局常量：APP_NAME/APP_ROOT/API_HOST/weapi 密钥/音质阶梯
 │   ├── textwidth.py         # 全角文本排版：disp_width / pad_disp / slice_disp / fmt_time
 │   ├── theme.py             # ANSI 主题（color / mono）
-│   ├── util.py              # clamp / ensure_dir / safe_json / config_home
-│   ├── crypto.py            # AES-CBC/ECB、RSA、weapi_encrypt、md5_hex
+│   ├── util.py              # clamp / ensure_dir / safe_json / config_home / data_home
+│   ├── crypto.py            # AES-CBC/ECB（T 查表）、RSA、weapi_encrypt、md5_hex + 可选加速后端
+│   ├── decryptor.py         # NCM 解密的**进程隔离**（子进程解密，不占主进程 GIL）
+│   ├── security.py          # 凭证保护：敏感命令判定 / 历史清理 / 掩码输入 / 凭证解析
 │   ├── client.py            # NetEaseClient：Cookie 管理 + api/weapi 双通道 + 错误码文案
 │   ├── models.py            # 数据类：Song / Playlist / Album / Artist / LyricSheet / ResultSet
-│   ├── api.py               # NcmApi：36 个业务接口方法（继承 NetEaseClient）
 │   ├── cover.py             # 封面：mp3(APIC) / flac(PICTURE) 内嵌 + 格式识别
-│   ├── audio.py             # NCM 解密、文件名/目录名清洗、音质阶梯、下载目录
+│   ├── audio.py             # 文件名/目录名清洗、音质阶梯、下载目录
 │   ├── downloader.py        # DownloadManager：单首/批量下载、封面落盘
 │   ├── config.py            # Config：JSON 持久化配置
-│   ├── engine.py            # PlayerEngine：队列 / 模式 / 进度 / 歌词 / 后端调度
+│   ├── engine/              # 播放引擎（拆自原来 594 行的 engine.py）
+│   │   ├── queue.py         # PlaybackQueue：歌曲列表 / 下标 / 已播历史 / 播放模式
+│   │   ├── lyrics.py        # LyricState：异步加载（带 token 作废旧请求）+ 当前行定位
+│   │   ├── cache.py         # SongCache：本地缓存目录、扩展名推断、清理
+│   │   ├── backends.py      # BackendManager：内核选择 / 轮换 / 探测
+│   │   ├── player.py        # PlayerEngine：编排层（用 property 代理保持公开 API 不变）
+│   │   └── __init__.py      # 再导出 PlayerEngine 等
+│   ├── providers/           # 音源抽象层（接第二个音源不用改上层）
+│   │   ├── base.py          # MusicProvider：ABC，声明所有能力
+│   │   ├── netease.py      # NeteaseProvider：网易云实现
+│   │   └── __init__.py      # PROVIDERS 注册表 / register_provider / get_provider
+│   ├── api.py               # 兼容垫片：api.NcmApi 现在指向 NeteaseProvider
 │   ├── backends/            # 播放后端
 │   │   ├── base.py          # PlaybackBackend 抽象基类 + BackendError
 │   │   ├── mpv.py  ffplay.py  mpg123.py  sim.py
-│   │   └── __init__.py      # BACKEND_CLASSES / available_backends / select_backend
+│   │   └── __init__.py      # BACKEND_CLASSES / FALLBACK_PATH / detect_backend
 │   ├── ansi.py  render.py   # ANSI 度量排版 + 渲染部件（歌曲行、进度条等）
 │   ├── app.py               # Application：命令分发、输出缓冲、后台任务队列
 │   ├── keys.py              # 原始字节 → KeyEvent（CSI / Ctrl / UTF-8）
 │   ├── ui/
 │   │   ├── terminal.py      # TUI：宽屏双栏 / 中屏堆叠 / 窄屏极简 + 三个全屏视图
 │   │   ├── plain.py         # PlainUI：管道友好
-│   │   └── prompt.py        # prompt_secret：就地输入（密码掩码 / 明文回显）
-│   ├── commands/            # 36 条命令，按域分 9 个文件
+│   │   ├── prompt.py        # prompt_secret：就地输入（密码掩码 / 明文回显）
+│   │   └── winconsole.py    # Windows 控制台适配（只在 Windows 上跑）
+│   ├── commands/            # 37 条命令，按域分 9 个文件
 │   │   ├── registry.py      # @command 装饰器 + COMMANDS/ALIASES + SONG_KINDS
 │   │   ├── helpers.py       # 跨命令共用：print_songs / print_playlists / resolve_*_id
 │   │   ├── discover.py      # add / album / artist / daily / fm / likes / mine / pl / rec / top
@@ -72,28 +93,48 @@ ncm-terminal-player/
 │   │   ├── comment.py       # comment
 │   │   ├── search.py        # search / more
 │   │   ├── info.py          # info / lyric
-│   │   ├── misc.py          # backend / quality / theme / clear / view
+│   │   ├── misc.py          # backend / provider / quality / theme / clear / view
 │   │   └── help.py          # help / about 渲染
-│   ├── i18n.py              # locale 解析、语言登记、t()、目录装载
+│   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，874 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，896 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
-│   └── selftest.py          # 14 项离线自检
+│   └── selftest.py          # 16 项离线自检
+├── tests/                   # pytest 套件（200 项，CI 每次都跑）
+│   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
+│   ├── test_crypto.py       # AES NIST 向量 + 后端一致性 + weapi
+│   ├── test_security.py     # 凭证不进历史、脱敏、三条输入通道
+│   ├── test_paths.py        # 配置目录 / 数据目录 / 下载目录
+│   ├── test_i18n.py         # locale 解析 + 消息目录零缺口
+│   ├── test_engine.py       # 队列 / 歌词 / 缓存 / 编排层的公开 API
+│   ├── test_providers.py    # 音源注册表 / 工厂 / 抽象接口
+│   ├── test_cli.py          # 参数解析 + 三种入口 + 版本号单一来源
+│   ├── test_selftest.py     # 内置自检的 pytest 包装
+│   └── test_legacy_tools.py # 把 tools/*_test.py 接进 pytest
 ├── tools/                   # 开发工具（不进运行时）
 │   ├── download_test.py     # 28 项：download 命令离线测试
-│   ├── add_test.py         # 28 项：add 命令离线测试
+│   ├── add_test.py          # 28 项：add 命令离线测试
 │   ├── tui_sim_test.py      # 59 项：TUI 仿真（PTY 模拟）
 │   ├── tui_test.py          # PTY 端到端（需真实 pty 设备）
 │   ├── backend_test.py  make_shots.py  resize_debug.py  pty_size_test.py
-│   ├── build_exe.py      # 打包成单文件可执行程序（见 §12）
-│   ├── check_isa.py      # 产物的 CPU 指令集兼容性检查（见 §12.5）
+│   ├── build_exe.py         # 打包成单文件可执行程序（见 §12）
+│   ├── check_isa.py         # 产物的 CPU 指令集兼容性检查（见 §12.5）
+│   ├── i18n_check.py        # 消息目录与源码一致性检查（CI 阻断）
+│   ├── check_version.py     # 版本号单一来源校验（CI 阻断）
+│   ├── check_commit_msg.py  # Conventional Commits 校验（CI 阻断）
 │   └── ffbin/               # 静态 ffmpeg（gitignore，用户自行下载）
-├── .github/workflows/     # GitHub Actions（release.yml：构建三平台可执行程序）
+├── .github/workflows/       # GitHub Actions
+│   ├── test.yml             # lint / test / consistency / commit-message
+│   └── release.yml          # 构建三平台可执行程序
+├── .github/ISSUE_TEMPLATE/  # 缺陷 / 功能 / 配置 三套模板
 ├── screenshots/             # 终端截图（.txt 快照 + .html 着色版 + .png 预览）
 ├── README.md  README_EN.md  # 用户文档（首行必须是 AI 作品警告）
-├── LICENSE  LICENSES/       # 代码 GPL-3.0 · 图片 CC BY-NC-SA 4.0 · 图标保留所有权利
-├── icon.png  about_icon.txt # 应用图标与生成提示词（保留所有权利）
+├── CONTRIBUTING.md          # 贡献指南（面向人）
+├── AGENTS.md                # 本文件：工程参考（面向 AI 代理与新贡献者）
+├── SECURITY.md              # 安全问题私下报告方式
+├── LICENSE  NOTICE  LICENSES/  # 代码 GPL-3.0 · 文档与预览图 CC BY-NC-SA 4.0 · 图标见 ICON-NOTICE.txt
+├── icon.png  about_icon.txt # 应用图标与生成提示词（AI 生成，见 LICENSES/ICON-NOTICE.txt）
 └── PUSH_GUIDE.md            # 发布流程（在仓库外，不入库）
 ```
 
@@ -192,7 +233,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 
 解析工具在 `commands/helpers.py`：`resolve_playlist_id` / `resolve_album_id` / `resolve_artist_id` / `song_context`。
 
-### 2.5 现有命令一览（36 条 / 60 别名）
+### 2.5 现有命令一览（37 条 / 60 别名）
 
 | 命令 | 别名 | 用法 |
 | --- | --- | --- |
@@ -200,7 +241,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | `add` | `添加` `加入` | `add <序号\|歌曲ID>` |
 | `album` | `专辑` | `album <序号\|专辑ID>` |
 | `artist` | `歌手` | `artist <序号\|歌手ID>` |
-| `backend` | `内核` | `backend [auto\|mpv\|ffplay\|mpg123\|sim]` |
+| `backend` | `内核` | `backend [auto\|mpv\|ffmpeg\|mpg123\|sim]` |
 | `clear` | `cls` `清屏` | `clear` |
 | `comment` | `cm` `评论` | `comment [序号]` |
 | `daily` | `每日推荐` | `daily [pl]` |
@@ -222,6 +263,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | `pl` | `playlist` `歌单` | `pl <序号\|歌单ID> [play]` |
 | `play` | `p` `播放` | `play [序号\|all\|歌曲ID\|关键词]` |
 | `prev` | `previous` `b` | `prev` |
+| `provider` | `音源` | `provider [名字]` |
 | `quality` | `音质` | `quality [lower\|standard\|higher\|exhigh\|hires\|lossless]` |
 | `rec` | `recommend` `推荐` | `rec` |
 | `retry` | `reload` | `retry` |
@@ -285,7 +327,7 @@ def request(self, path, data=None, weapi=False, method=None,
 `playlist_add_tracks` 有**专属**语义（覆盖通用映射）：
 502 = 歌单里已有该歌曲 · 404 = 歌单不存在或无权限 · 400 = 歌曲已下架。
 
-### 3.5 端点清单（`api.py` + `client.py`）
+### 3.5 端点清单（`providers/netease.py` + `client.py`）
 
 | 方法 | 端点 | 通道 |
 | --- | --- | --- |
@@ -352,7 +394,7 @@ def request(self, path, data=None, weapi=False, method=None,
 
 | 键 | 默认 | 取值 | 含义 |
 | --- | --- | --- | --- |
-| `backend` | `"auto"` | `auto`/`mpv`/`ffplay`/`mpg123`/`sim` | 播放内核 |
+| `backend` | `"auto"` | `auto`/`mpv`/`ffmpeg`/`mpg123`/`sim` | 播放内核（`ffmpeg` 是 `ffplay` 的别名） |
 | `quality` | `"exhigh"` | `lower`/`standard`/`higher`/`exhigh`/`hires`/`lossless` | 音质偏好 |
 | `volume` | `80` | 0–100 | 音量 |
 | `mode` | `"list"` | `list`/`one`/`seq`/`shuffle` | 播放模式 |
@@ -371,7 +413,13 @@ def request(self, path, data=None, weapi=False, method=None,
 | --- | --- |
 | `NCM_CONFIG_DIR` | 强制指定配置目录（测试时用它隔离） |
 | `NCM_LANG` | 强制指定语言（`--lang` 就是通过它生效的） |
+| `NCM_MUSIC_U` | **登录凭证**：从这里读不会进 shell 历史 |
 | `XDG_CONFIG_HOME` | 配置目录候选之一 |
+| `XDG_DATA_HOME` | 数据目录基准（下载目录落在它下面） |
+| `NCM_CRYPTO_BACKEND` | 加密后端：`auto` / `python` / `cryptography` / `pycryptodome` |
+| `NCM_DECRYPT_MODE` | NCM 解密方式：`auto` / `process` / `inline` |
+| `NCM_DECRYPT_MIN_BYTES` | 超过多少字节才走进程隔离（默认 8 MB） |
+| `NCM_I18N_STRICT` | 设为 1 时，消息键查不到会往 stderr 告警 |
 | `COLUMNS` / `LINES` | 终端尺寸（无 TTY 时的兜底） |
 | `LC_ALL` / `LC_MESSAGES` / `LANG` / `LANGUAGE` | locale 探测 |
 
@@ -381,8 +429,13 @@ def request(self, path, data=None, weapi=False, method=None,
 
 ```
 $NCM_CONFIG_DIR  →  $XDG_CONFIG_HOME/ncm-player  →  ~/.config/ncm-player
-                 →  $APP_ROOT/.ncm-player        →  $TMPDIR/ncm-player
+                 →  $APP_ROOT/.ncm-player        # 便携模式
 ```
+
+> ⚠️ **候选链里没有临时目录**。以前最后一档是 `$TMPDIR/ncm-player`，
+> 系统清理临时目录后配置、Cookie、设备标识会全部消失，用户只看到
+> 「突然退出登录、设置全没了」，而且无处可查。宁可启动失败并给出
+> 明确指引（提示设置 `NCM_CONFIG_DIR`），也不要静默丢数据。
 
 目录内容：
 
@@ -390,10 +443,22 @@ $NCM_CONFIG_DIR  →  $XDG_CONFIG_HOME/ncm-player  →  ~/.config/ncm-player
 <配置目录>/
 ├── config.json     # Config
 ├── cookies.txt     # 登录凭证（勿外传）
-└── device.json     # 设备指纹
+├── device.json     # 设备指纹
+└── cache/          # 本地歌曲缓存（直连播放失败时兜底）
 ```
 
-下载目录（`audio.configured_download_dir`）：
+下载目录（`audio.default_download_dir()`）：
+
+```
+$XDG_DATA_HOME/sharkwave/download/     # 默认 ~/.local/share/sharkwave/download
+```
+
+> ⚠️ **不再落在程序目录**。程序目录可能是只读的（`/Applications`、
+> `/usr/local/bin`），打包成单文件运行时还可能是 PyInstaller / Nuitka
+> 的临时解压目录，下载的歌会被系统清理。只有数据目录不可写时才退回
+> `APP_ROOT/download`。
+
+目录内容：
 
 ```
 <下载目录>/
@@ -457,13 +522,18 @@ class PlaybackBackend:
 | 类 | name | 能力 | 依赖 |
 | --- | --- | --- | --- |
 | `MpvBackend` | `mpv` | exact / pause / seek / volume | `mpv`（IPC 控制，推荐） |
-| `FfplayBackend` | `ffplay` | pause / seek | `ffplay`，无则退回 `ffmpeg` |
+| `FfplayBackend` | `ffplay` | pause / seek | ffmpeg 家族：有 `ffplay` 就用 `ffplay`，无则退回 `ffmpeg` |
 | `Mpg123Backend` | `mpg123` | pause / seek | `mpg123` |
 | `SimBackend` | `sim` | —— | 无（不出声，模拟进度/歌词/队列） |
 
-选择逻辑（`backends/__init__.py` `select_backend`）：
-`auto` → 按 `mpv → ffplay → mpg123` 顺序 `probe()`，全不可用则落 `sim`。
-显式指定的后端不可用时返回 `None`（由上层提示）。
+选择逻辑（`backends/__init__.py` `detect_backend`）：
+回退路径固定为 **`mpv → ffmpeg → mpg123 → sim`** —— `auto` 时按这个顺序逐个 `probe()`，
+第一个能出声的胜出，全不可用则落 `sim`。
+显式指定的后端不可用时返回 `(None, 原因)`，由上层（`BackendManager`）说清楚原因并退回自动探测，
+不闷声换成 `sim`。`ffmpeg` 是 `ffplay` 的别名，两者在命令行里等价。
+
+启动参数 `--backend` **只对本次运行生效**（不写进配置）：写进配置就再也回不到「自动探测」了；
+要持久化请用界面里的 `backend` 命令。
 
 ---
 
@@ -498,6 +568,14 @@ LIST_SEP       = {"en": ", ", "zh_CN": "、", "zh_TW": "、", "zh_HK": "、"}
 
 locale 优先级：`--lang` → `NCM_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `LANGUAGE`。
 `resolve_language()` 静默回退；`resolve_language_strict()` 识别不了返回 `None`（用于 `--lang` 校验）。
+
+> **语言必须在导入任何调用 `t()` 的模块之前定下来。**
+> 消息键在**导入期**就定型了（命令注册表的 `@command` 装饰器是典型例子），
+> 那一刻 `t()` 会把语言锁死，之后再怎么改都推不动。
+> 所以 `ncm_player/__init__.py` 在导入 `.constants` 之前先调
+> `i18n.apply_language_option(sys.argv[1:])` 把 `--lang` 吃掉 ——
+> `main.py` / `python -m ncm_player` / `sharkwave` 三种入口共用这一条路径。
+> 新增「导入期就会调用 `t()`」的模块时，务必确认它在这条引导路径之后才被导入。
 
 ### 6.3 新增一条消息的步骤
 
@@ -572,7 +650,7 @@ ResultSet  kind, items, total, page, page_size, query, offset
 ### 8.1 `Application`（`app.py`）
 
 ```python
-app.api       # NcmApi
+app.api       # MusicProvider 实例（默认 NeteaseProvider）
 app.engine    # PlayerEngine
 app.cfg       # Config
 app.cfg_dir   # 配置目录
@@ -633,18 +711,43 @@ app.pump_events()          # 取回后台结果
 
 ## 10. 测试
 
+测试分三层，**全部在 CI 里跑**（见 §10.4）。
+
 ### 10.1 离线自检
 
 ```bash
-python3 main.py --selftest          # 14 项，不需要网络
+python3 main.py --selftest          # 16 项，不需要网络
 NCM_LANG=en python3 main.py --selftest
 NCM_LANG=zh_TW python3 main.py --selftest
 ```
 
 覆盖：二维码生成与渲染 · 封面内嵌（ID3 APIC / FLAC PICTURE）· 命令选项解析与目录名清洗 ·
-locale 解析与语言回退 · 加密 · NCM 解密等。
+locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口** 等。
 
-### 10.2 离线测试脚本
+### 10.2 pytest 套件
+
+```bash
+python3 -m pytest -v                # 200 项
+python3 -m pytest tests/test_crypto.py -v
+```
+
+| 文件 | 覆盖 |
+| --- | --- |
+| `tests/test_crypto.py` | AES NIST 向量、纯 Python 与加速后端逐字节一致、weapi 往返 |
+| `tests/test_security.py` | 敏感命令判定、历史清理、掩码输入、`NCM_MUSIC_U` / 标准输入两条通道 |
+| `tests/test_paths.py` | 配置目录候选链、数据目录、下载目录；**断言绝不兜底到临时目录** |
+| `tests/test_i18n.py` | locale 解析、语言登记、消息目录零缺口、`tools/i18n_check.py` 跑通 |
+| `tests/test_engine.py` | 队列 / 歌词 / 缓存 / 编排层的公开 API 语义 |
+| `tests/test_providers.py` | 音源注册表、工厂、抽象接口、兼容垫片 |
+| `tests/test_cli.py` | 参数解析、三种入口、版本号单一来源 |
+| `tests/test_selftest.py` | 内置自检的 pytest 包装 |
+| `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest |
+
+`tests/conftest.py` 里的 `isolated_config` fixture 负责把
+`NCM_CONFIG_DIR` / `XDG_*` 指到临时目录、固定语言为 `zh_CN`、
+把工作目录切到临时目录 —— **测试不会碰用户的真实配置**。
+
+### 10.3 离线测试脚本
 
 | 脚本 | 项数 | 说明 |
 | --- | --- | --- |
@@ -652,7 +755,11 @@ locale 解析与语言回退 · 加密 · NCM 解密等。
 | `tools/add_test.py` | 28 | add 命令：参数解析、当前列表、登录校验、歌单选择、API 参数、错误码 |
 | `tools/tui_sim_test.py` | 59 | TUI 仿真：按键流、列表渲染、全屏视图 |
 | `tools/tui_test.py` | —— | PTY 端到端（需真实 pty 设备，容器里常跑不了） |
+| `tools/backend_test.py` | —— | 真实播放后端端到端（需 ffplay / mpv） |
 | `tools/check_isa.py` | —— | 产物的 CPU 指令集兼容性检查（需先打包，见 §12.5） |
+| `tools/i18n_check.py` | —— | 消息目录与源码一致性（AST 扫描，CI 阻断） |
+| `tools/check_version.py` | —— | 版本号单一来源校验（CI 阻断） |
+| `tools/check_commit_msg.py` | —— | Conventional Commits 校验（CI 阻断） |
 
 **跑测试前用 `NCM_CONFIG_DIR=/tmp/xxx` 隔离配置目录**，别污染用户真实配置。
 
@@ -661,11 +768,34 @@ locale 解析与语言回退 · 加密 · NCM 解密等。
 >    → 用例开头先 `if app.browse: key("q")` 退出浏览
 > 2. 断言前要等 `app.has_pending_jobs()` 变 False，否则后台任务结果还没落到输出区
 
-### 10.3 加测试的约定
+### 10.4 CI 与静态检查
 
-- 全部**离线**：用 `FakeApi` 打桩，不联网
-- 断言用户可见输出，不断言内部实现
-- 新增命令 → 在对应的 `tools/*_test.py` 里加用例
+`.github/workflows/test.yml` 四个 job，全绿才允许合并：
+
+| job | 内容 |
+| --- | --- |
+| `lint` | `ruff check .` + `mypy` |
+| `test` | Python 3.8 / 3.11 / 3.13 上跑 `pytest` + `--selftest` |
+| `consistency` | `i18n_check` + `check_version` + 三种入口 |
+| `commit-message` | PR 的每个提交按 Conventional Commits 校验 |
+
+静态检查的配置在 `pyproject.toml`：
+
+- **ruff**：`E/F/W/I/B/C4/SIM`。不选 `UP`（pyupgrade）是因为本项目支持
+  Python 3.8，`typing.List` → `list` 这类改写在 3.8 的运行时求值场景会炸；
+- **mypy**：`check_untyped_defs = true`（函数体内部也要查）。
+  不钉 `python_version`（mypy 1.5 之后放弃了 3.8 目标版本）；
+  `ncm_player.ui.winconsole` 只在 Windows 上跑，单独关掉。
+
+### 10.5 加测试的约定
+
+- **单元测试**放 `tests/`，命名 `tests/test_<模块>.py`；
+- **命令级**测试放在对应的 `tools/*_test.py` 里（历史脚本），
+  它们会被 `tests/test_legacy_tools.py` 自动接进 pytest；
+- 全部**离线**：用 `FakeApi` 打桩，不联网；
+- 断言用户可见输出，不断言内部实现；
+- 需要联网 / 真实播放内核的测试登记到 `tests/test_legacy_tools.py` 的
+  `FULL_TOOLS`，CI 默认跳过，设 `SHARKWAVE_FULL_TESTS=1` 才跑。
 
 ---
 

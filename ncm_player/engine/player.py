@@ -1,53 +1,66 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""播放引擎：把「歌曲队列 + 播放内核 + 歌词」粘在一起。
+
+本模块只做**编排**：状态机、事件广播、切歌策略。
+具体职责拆到了同包的其它模块里：
+
+======================  ====================================================
+``queue.py``            播放队列 / 四种播放模式 / 下一首的计算
+``lyrics.py``           歌词的异步加载与当前行定位
+``cache.py``            本地缓存（直连失败时下载再播）
+``backends.py``         播放内核的选择、探测与自动降级
+``player.py``（本文件）  状态机与编排
+======================  ====================================================
+
+对外的接口（属性与方法名）与拆分前保持完全一致，
+上层（``app`` / ``commands`` / ``ui`` / ``render``）不需要改动。
+"""
 from __future__ import annotations
 
 import os
 import queue
-import random
 import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from .backends import available_backends, select_backend
-from .backends.base import BackendError, PlaybackBackend
-from .backends.sim import SimBackend
-from .client import ApiError
-from .constants import PLAY_MODES, PLAY_MODE_NAMES
-from .models import LyricSheet, Song
-from .textwidth import fmt_time
-from .util import clamp, ensure_dir
-from .i18n import t
+from ..backends.base import BackendError
+from ..client import ApiError
+from ..constants import PLAY_MODE_NAMES, PLAY_MODES
+from ..i18n import t
+from ..models import Song
+from ..textwidth import fmt_time
+from ..util import clamp
+from .backends import BackendManager
+from .cache import CACHE_LIMIT_BYTES, SongCache
+from .lyrics import LyricState
+from .queue import PlaybackQueue
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
-    from .api import NcmApi
-    from .config import Config
+    from ..config import Config
+    from ..providers.base import MusicProvider
 
 # --------------------------------------------------------------------------
-# 播放引擎：队列 / 模式 / 歌词 / 进度
+# 播放引擎：队列 / 模式 / 进度 / 歌词
 # --------------------------------------------------------------------------
 
 class PlayerEngine:
-    """把“歌曲队列 + 播放内核 + 歌词”粘在一起。"""
+    """播放引擎。"""
 
-    def __init__(self, api: NcmApi, cfg: Config, cfg_dir: str):
+    def __init__(self, api: "MusicProvider", cfg: "Config", cfg_dir: str,
+                 backend: str = ""):
         self.api = api
         self.cfg = cfg
         self.cfg_dir = cfg_dir
         self.events: "queue.Queue[Tuple[Any, ...]]" = queue.Queue()
 
-        self.queue: List[Song] = []
-        self.index: int = -1
-        self.mode: str = str(cfg.get("mode", "list"))
-        self.queue_source: str = ""
-        self.history: List[int] = []          # 已播放的下标（随机模式用）
+        self._queue = PlaybackQueue(str(cfg.get("mode", "list")))
+        self._lyrics = LyricState()
+        self._cache = SongCache(cfg_dir)
+        self._lyric_song_id: int = -1
 
         self.state: str = "idle"              # idle / loading / playing / paused
         self.current: Optional[Song] = None
-        self.lyric = LyricSheet()
-        self.lyric_loading = False
 
         self.volume: int = int(clamp(int(cfg.get("volume", 80)), 0, 100))
         self.duration: float = 0.0
@@ -59,65 +72,70 @@ class PlayerEngine:
         self._op_lock = threading.RLock()
         self._stopping = False
 
-        self._backend_pool: List[Any] = available_backends()
-        self._backend_idx: int = 0
-        self.backend: Optional[PlaybackBackend] = None
-        self.backend_name: str = "-"
-        self._init_backend()
+        self._backends = BackendManager(cfg, cfg_dir, self.volume, self.emit,
+                                       override=backend)
+        self._backends.init()
 
-    # -- 后端管理 ------------------------------------------------------
-    def _init_backend(self) -> None:
-        pref = str(self.cfg.get("backend", "auto"))
-        chosen = select_backend(pref)
-        if chosen is None:
-            chosen = SimBackend
-        if pref != "auto" and chosen.name != pref:
-            # 显式指定但不可用
-            chosen = SimBackend
-        if pref != "auto" and chosen.name != "sim":
-            ok, reason = chosen.probe()      # 探测：确认可用并锁定能力降级
-            if not ok:
-                self.emit("warn",
-                          t('{_chosen_label} 不可用（{_reason_or__探测失败_}），自动改用其它内核', _chosen_label=chosen.label, _reason_or__探测失败_=reason or '探测失败'))
-                chosen = select_backend("auto") or SimBackend
-        self._backend_pool = [c for c in available_backends() if c.name != "sim"]
-        self._backend_idx = 0
-        if chosen.name != "sim":
-            for i, c in enumerate(self._backend_pool):
-                if c.name == chosen.name:
-                    self._backend_idx = i
-                    break
-            if not any(c.name == chosen.name for c in self._backend_pool):
-                self._backend_pool.insert(0, chosen)
-        self._create_backend(chosen)
+    # -- 与拆分前一致的公开属性（代理到子模块） --------------------------
+    @property
+    def queue(self) -> List[Song]:
+        return self._queue.songs
 
-    def _create_backend(self, cls: Any) -> None:
-        self.backend = cls(volume=self.volume, cfg_dir=self.cfg_dir)
-        self.backend_name = getattr(self.backend, "tool_name", cls.name)
-        note = f" → {self.backend_name}" if self.backend_name != cls.name else ""
-        self.emit("info", t('播放内核：{_cls_label}{note}', _cls_label=cls.label, note=note))
+    @queue.setter
+    def queue(self, value: List[Song]) -> None:
+        self._queue.songs = list(value)
 
-    def backend_info(self) -> str:
-        cls = type(self.backend) if self.backend else None
-        caps = sorted(cls.caps) if cls else []
-        return t('{_self_backend_name}（能力：{_____join_caps__or____}）', _self_backend_name=self.backend_name, _____join_caps__or____='/'.join(caps) or '-')
+    @property
+    def index(self) -> int:
+        return self._queue.index
 
-    def rotate_backend(self) -> bool:
-        """换一个可用后端（当前后端出问题时自动降级）。返回是否还有新后端。"""
-        pool = [c for c in available_backends() if c.name != "sim"]
-        if not pool:
-            return False
-        current_name = self.backend_name
-        for _ in range(len(pool) + 1):
-            self._backend_idx = (self._backend_idx + 1) % len(self._backend_pool or pool)
-            nxt = (self._backend_pool or pool)[self._backend_idx]
-            if nxt.name == current_name and len(pool) > 1:
-                continue
-            ok, reason = nxt.probe()
-            if ok:
-                self._create_backend(nxt)
-                return True
-        return False
+    @index.setter
+    def index(self, value: int) -> None:
+        self._queue.index = value
+
+    @property
+    def mode(self) -> str:
+        return self._queue.mode
+
+    @mode.setter
+    def mode(self, value: str) -> None:
+        self._queue.mode = value
+
+    @property
+    def history(self) -> List[int]:
+        return self._queue.history
+
+    @history.setter
+    def history(self, value: List[int]) -> None:
+        self._queue.history = list(value)
+
+    @property
+    def queue_source(self) -> str:
+        return self._queue.source
+
+    @queue_source.setter
+    def queue_source(self, value: str) -> None:
+        self._queue.source = value
+
+    @property
+    def lyric(self) -> Any:
+        return self._lyrics.sheet
+
+    @lyric.setter
+    def lyric(self, value: Any) -> None:
+        self._lyrics.sheet = value
+
+    @property
+    def lyric_loading(self) -> bool:
+        return self._lyrics.loading
+
+    @property
+    def backend(self) -> Any:
+        return self._backends.backend
+
+    @property
+    def backend_name(self) -> str:
+        return self._backends.backend_name
 
     # -- 事件 ----------------------------------------------------------
     def emit(self, level: str, text: str) -> None:
@@ -140,10 +158,7 @@ class PlayerEngine:
                   autoplay: bool = True) -> None:
         songs = [s for s in songs if s]
         with self._op_lock:
-            self.queue = list(songs)
-            self.index = -1
-            self.history = []
-            self.queue_source = source
+            self._queue.set(songs, start, source)
         if not songs:
             self.emit("warn", t('队列为空'))
             return
@@ -151,23 +166,18 @@ class PlayerEngine:
             self.play_index(max(0, min(start, len(songs) - 1)))
         else:
             self.index = max(0, min(start, len(songs) - 1))
-            self.current = self.queue[self.index]
+            self.current = self._queue.at(self.index)
 
     def append_queue(self, songs: List[Song], source: str = "") -> None:
         with self._op_lock:
-            self.queue.extend(songs)
-            if source:
-                self.queue_source = source
+            self._queue.append(songs, source)
 
     @property
     def queue_len(self) -> int:
         return len(self.queue)
 
     def upcoming(self, count: int = 5) -> List[Tuple[int, Song]]:
-        out = []
-        for i in range(self.index + 1, min(len(self.queue), self.index + 1 + count)):
-            out.append((i, self.queue[i]))
-        return out
+        return self._queue.upcoming(count)
 
     # -- 播放 ----------------------------------------------------------
     def resolve_url(self, song: Song) -> Optional[Dict[str, Any]]:
@@ -188,9 +198,11 @@ class PlayerEngine:
         trial = 0.0
         trial_info = info.get("freeTrialInfo") or {}
         if isinstance(trial_info, dict) and trial_info.get("end"):
-            trial = float(trial_info.get("end") or 0)
+            end_value = trial_info.get("end")
+            trial = float(end_value) if end_value else 0.0
         elif info.get("time"):
-            trial = float(info.get("time")) / 1000.0
+            time_value = info.get("time")
+            trial = float(time_value) / 1000.0 if time_value else 0.0
         entry = {
             "url": info["url"],
             "expire": expire,
@@ -204,63 +216,37 @@ class PlayerEngine:
     # -- 本地缓存播放（直连失败 / 需要时自动下载） ---------------------
     @property
     def cache_dir(self) -> str:
-        return ensure_dir(os.path.join(self.cfg_dir, "cache"))
+        return self._cache.directory
 
     @staticmethod
     def _ext_for(url: str, kind: str = "") -> str:
-        if kind in ("mp3", "flac", "aac", "m4a", "ogg", "wav"):
-            return "." + kind
-        path = urllib.parse.urlparse(url).path
-        ext = os.path.splitext(path)[1].lower()
-        return ext if ext in (".mp3", ".flac", ".aac", ".m4a", ".ogg", ".wav") else ".mp3"
+        return SongCache.ext_for(url, kind)
+
+    def _download_to_file(self, url: str, tmp: str) -> None:
+        """把直链下载到临时文件（缓存模块只管文件，不碰 HTTP）。"""
+        limit = CACHE_LIMIT_BYTES
+        with self.api.open_url(url, timeout=30) as resp, open(tmp, "wb") as fh:
+            total = 0
+            while True:
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise IOError(t('文件超过缓存上限'))
+                fh.write(chunk)
 
     def download_song(self, song: Song) -> Optional[str]:
         """把当前曲目下载到本地缓存，返回本地路径（失败返回 None）。"""
         info = self.resolve_url(song)
         if not info:
             return None
-        target = os.path.join(self.cache_dir,
-                              f"{song.id}{self._ext_for(info['url'], info.get('type', ''))}")
-        if os.path.exists(target) and os.path.getsize(target) > 4096:
-            return target
-        tmp = target + ".part"
-        limit = 80 * 1024 * 1024          # 单曲上限 80MB
-        try:
-            with self.api.open_url(info["url"], timeout=30) as resp, open(tmp, "wb") as fh:
-                total = 0
-                while True:
-                    chunk = resp.read(64 * 1024)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if total > limit:
-                        raise IOError(t('文件超过缓存上限'))
-                    fh.write(chunk)
-            if total < 1024:
-                raise IOError(t('下载内容过短'))
-            os.replace(tmp, target)
-        except Exception:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            return None
-        self._prune_cache()
-        return target
+        return self._cache.fetch(
+            song, info,
+            lambda tmp: self._download_to_file(str(info["url"]), tmp))
 
     def _prune_cache(self, keep: int = 30) -> None:
-        try:
-            files = [os.path.join(self.cache_dir, f)
-                     for f in os.listdir(self.cache_dir)
-                     if f.endswith((".mp3", ".flac", ".aac", ".m4a", ".ogg", ".wav"))]
-            files.sort(key=lambda f: os.path.getmtime(f), reverse=True)
-            for stale in files[keep:]:
-                try:
-                    os.remove(stale)
-                except OSError:
-                    pass
-        except OSError:
-            pass
+        self._cache.prune(keep)
 
     def play_index(self, index: int) -> bool:
         with self._op_lock:
@@ -269,10 +255,7 @@ class PlayerEngine:
             index = index % len(self.queue)
             song = self.queue[index]
             self.index = index
-            if index in self.history[-50:]:
-                pass
-            else:
-                self.history.append(index)
+            self._queue.mark_played(index)
             return self._start_locked(song, 0.0)
 
     def _start_locked(self, song: Song, offset: float,
@@ -297,7 +280,8 @@ class PlayerEngine:
                 self._stop_backend()
                 self.state = "idle"
                 return False
-            return self._auto_next(from_failure=True)
+            self._auto_next(from_failure=True)
+            return False
         if self.backend is None:
             self._init_backend()
         source = info["url"]
@@ -308,10 +292,10 @@ class PlayerEngine:
                 self.emit("info", t('使用本地缓存播放：{_os_path_basename_local_}', _os_path_basename_local_=os.path.basename(local)))
             else:
                 self._file_fallback = False
-        callbacks = dict(
-            on_end=lambda reason: self._post("backend_end", reason),
-            on_error=lambda msg: self._post("backend_error", msg),
-        )
+        callbacks = {
+            "on_end": lambda reason: self._post("backend_end", reason),
+            "on_error": lambda msg: self._post("backend_error", msg),
+        }
         try:
             self.backend.start(source, offset=offset, duration=self.duration,
                                **callbacks)
@@ -391,24 +375,7 @@ class PlayerEngine:
         self._auto_next(from_failure=True)
 
     def _next_index(self) -> Optional[int]:
-        n = len(self.queue)
-        if n == 0:
-            return None
-        if self.mode == "one":
-            return self.index
-        if self.mode == "shuffle":
-            if n == 1:
-                return 0
-            pool = [i for i in range(n) if i != self.index]
-            recent = set(self.history[-max(1, n // 2):])
-            preferred = [i for i in pool if i not in recent]
-            choices = preferred or pool
-            return random.choice(choices)
-        if self.mode == "seq":
-            if self.index + 1 >= n:
-                return None
-            return self.index + 1
-        return (self.index + 1) % n
+        return self._queue.next_index()
 
     def _auto_next(self, from_failure: bool = False, reason: str = "eof") -> None:
         with self._op_lock:
@@ -541,28 +508,19 @@ class PlayerEngine:
         return clamp(pos / self.duration, 0.0, 1.0)
 
     def lyric_index(self) -> int:
-        if self.lyric is None:
-            return -1
-        return self.lyric.index_at(self.position())
+        return self._lyrics.index_at(self.position())
 
     def _load_lyric_async(self, song: Song) -> None:
-        if self.lyric_loading:
+        """后台加载歌词（切歌后旧请求的结果自动作废）。"""
+        if self.lyric_loading and self._lyric_song_id == song.id:
             return
-        self.lyric_loading = True
-        self.lyric = LyricSheet()
+        self._lyric_song_id = song.id
+        self._lyrics.reset()
+        self._lyrics.load_async(song, self.api.lyric, self._on_lyric_loaded)
 
-        def worker() -> None:
-            sheet: Optional[LyricSheet] = None
-            try:
-                sheet = self.api.lyric(song.id)
-            except Exception:
-                sheet = None
-            self.lyric_loading = False
-            if sheet is not None and self.current is not None and self.current.id == song.id:
-                self.lyric = sheet
-                self._post("lyric", sheet)
-
-        threading.Thread(target=worker, daemon=True).start()
+    def _on_lyric_loaded(self, song: Song, sheet: Any) -> None:
+        if self.current is not None and self.current.id == song.id:
+            self._post("lyric", sheet)
 
     def _prefetch_next(self) -> None:
         """后台预取下一首的播放地址，切换时更顺滑。"""
@@ -580,6 +538,27 @@ class PlayerEngine:
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # -- 播放内核（代理到 BackendManager） ------------------------------
+    def _init_backend(self) -> None:
+        self._backends.init()
+
+    def set_backend_override(self, name: str = "") -> None:
+        """设置/清除本次运行的内核覆盖（启动参数 ``--backend``）。
+
+        界面里的 ``backend`` 命令要改内核时先清掉覆盖，
+        否则命令行的优先级更高，命令会「改了但不生效」。
+        """
+        self._backends.override = str(name or "")
+
+    def _create_backend(self, cls: Any) -> None:
+        self._backends.create(cls)
+
+    def rotate_backend(self) -> bool:
+        return self._backends.rotate()
+
+    def backend_info(self) -> str:
+        return self._backends.info()
 
     # -- 便捷状态 ------------------------------------------------------
     def status_icon(self) -> str:

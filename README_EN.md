@@ -1,10 +1,15 @@
-> ⚠️ **This project was generated with AI assistance.** The code and documentation may contain inaccuracies — please verify before use.
-
-> ⚠️**This project is for learning and research purposes only and must not be used for commercial purposes. The copyrights of music downloaded using this project belong to the original copyright holders. Do not distribute or use it for commercial purposes.**
+> ⚠️ This project was generated with AI assistance. The code and documentation may contain inaccuracies — please verify before use.
+> Music obtained through this project remains the property of its original copyright holders; please do not redistribute it or use it commercially.
 
 # SharkWave
 
 <p align="center"><img src="icon.png" alt="SharkWave" width="110"></p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/python-3.8%2B-3C873A.svg" alt="Python 3.8+">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg" alt="Linux | macOS">
+</p>
 
 [English](README_EN.md) | **简体中文** ([README.md](README.md))
 
@@ -12,23 +17,58 @@ A **pure Python standard library** command-line player for NetEase Cloud Music.
 It covers the full set of features in your terminal: **search, playlists, charts, daily recommendations, private FM, QR-code / password login, line-by-line lyrics, the play queue, and song downloads**,
 and it switches automatically between a *wide two-column*, *stacked* and *minimal* layout depending on the terminal size.
 
-**Current version: v1.0.1 Release**
+![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Licensing: code under GPL-3.0, images under CC BY-NC-SA 4.0, application icon all rights reserved**
+**Current version: v1.0.2 Release**
+
+**Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
 as long as derivative works are also released under GPL-3.0.
-The terminal screenshots are covered by CC BY-NC-SA 4.0 (**non-commercial purposes only**).
-**The copyright of the `icon.png` application icon is reserved by the author** — it may only
-be used unmodified to refer to this project. See
+The documentation and terminal preview images are covered by CC BY-NC-SA 4.0
+(**non-commercial purposes only**). See
 [License and Disclaimer](#7-license-and-disclaimer) and [LICENSE](LICENSE).
-Note: The CC BY-NC-SA license for the image and the GPL-3.0 license for the code are independent, and the two cannot be combined and distributed as a unified derivative work.
 
 ```bash
 python3 main.py
 ```
 
-> Python 3.8+ is all you need. To actually hear sound you need one of `mpv` / `ffplay` / `mpg123` installed
+> Python 3.8+ is all you need. To actually hear sound you need one of `mpv` / `ffmpeg` / `mpg123` installed
 > (without any of them the player falls back to *simulated playback*: progress, lyrics and the queue still work, just silently).
+
+---
+
+## Table of Contents
+
+- **[1. Quick Start](#1-quick-start)**
+  - [Playback backends](#playback-backends)
+  - [Pre-built executables](#pre-built-executables)
+- **[2. Command Overview](#2-command-overview)**
+  - [Playback control](#playback-control)
+    - [Search types](#search-types)
+  - [Download](#download)
+    - [Cover art](#cover-art)
+    - [Lyrics](#lyrics)
+    - [Quality](#quality)
+    - [Directory layout for playlists and albums](#directory-layout-for-playlists-and-albums)
+  - [Discovering music](#discovering-music)
+    - [add: adding a song to a playlist](#add-adding-a-song-to-a-playlist)
+  - [Lyrics and information](#lyrics-and-information)
+  - [Account](#account)
+  - [Interface and miscellaneous](#interface-and-miscellaneous)
+  - [Command syntax conventions](#command-syntax-conventions)
+- **[3. Interface Details](#3-interface-details)**
+- **[4. Configuration and Data](#4-configuration-and-data)**
+  - [4.1 Interface Language](#41-interface-language)
+- **[5. FAQ](#5-faq)**
+- **[6. Project Layout and Tests](#6-project-layout-and-tests)**
+  - [Module breakdown](#module-breakdown)
+- **[7. License and Disclaimer](#7-license-and-disclaimer)**
+  - [Licensing at a glance](#licensing-at-a-glance)
+  - [Source code: GPL-3.0](#source-code-gpl-30)
+  - [Documentation and preview images: CC BY-NC-SA 4.0](#documentation-and-preview-images-cc-by-nc-sa-40)
+  - [Application icon](#application-icon)
+  - [Third-party components](#third-party-components)
+  - [Disclaimer](#disclaimer)
 
 ---
 
@@ -37,6 +77,8 @@ python3 main.py
 ```bash
 # 1) Start the interactive interface
 python3 main.py
+#    equivalent: python3 -m ncm_player
+#    after install: sharkwave
 
 # 2) Show all options
 python3 main.py --help
@@ -64,7 +106,7 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 | Backend | Capabilities | Notes |
 | ---- | ---- | ---- |
 | `mpv` | pause / seek / volume / exact progress | **Recommended** — driven precisely through its IPC socket |
-| `ffplay` | pause / seek / volume (volume applies on restart) | Falls back to plain `ffmpeg` when `ffplay` is missing (same argument set) |
+| `ffmpeg` | pause / seek / volume (volume applies on restart) | The ffmpeg family: uses `ffplay` when it is installed, plain `ffmpeg` otherwise |
 | `mpg123` | pause / seek | Lightweight fallback |
 | `sim`  | everything | Simulated playback: no audio hardware, used by the test suite |
 
@@ -72,12 +114,15 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 > The cache directory `cache/` (inside the config directory) keeps the 30 most recent tracks.
 
 ```bash
-python3 main.py --backend mpv      # choose a backend at startup
-backend ffplay                               # switch inside the interface
-backend auto                                 # auto detection (default)
+python3 main.py --backend mpv      # choose a backend at startup (this run only)
+backend ffmpeg                             # switch inside the interface (saved to the config)
+backend auto                               # auto detection (default)
 ```
 
-At startup the player runs a **capability probe** (it plays a short silent WAV); if that fails it moves on to the next backend.
+Auto-detection follows a fixed fallback path — **mpv → ffmpeg → mpg123 → sim**: every candidate gets a
+**capability probe** (it plays a short silent WAV) and the first one that can actually make sound wins.
+The backend in use is shown at startup. If the backend you asked for is not installed, the player says so
+and falls back to auto-detection instead of silently switching to simulated playback.
 `mpv` is also tried against the system audio output first and falls back to `--ao=null` when there is no audio device (so it still runs in containers).
 
 ### Pre-built executables
@@ -86,13 +131,15 @@ If you would rather not install Python, grab a pre-built single-file binary (**n
 
 | Platform | File | Size |
 | ---- | ---- | ---- |
-| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
-| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
-| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
+| Linux x86_64 | `sharkwave-linux-x86_64.zip` | ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64.zip` | ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64.zip` | ~10 MB |
 
-Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Linux / macOS need `chmod +x` first:
+Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Each asset is a zip archive —
+unzip it, then `chmod +x`:
 
 ```bash
+unzip sharkwave-linux-x86_64.zip
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
@@ -120,14 +167,12 @@ GitHub Actions does the building for you (see `.github/workflows/release.yml`):
 
 | Trigger | What happens |
 | ------- | ------------ |
-| Push to the `main` branch | Builds all three platforms and uploads the binaries as artifacts (no Release) |
-| Push a `v*` tag (e.g. `v1.0.1`) | Builds, then publishes to Releases with full release notes |
+| Push a `v*` tag (e.g. `v1.0.2`) | Builds, then publishes to Releases with full release notes |
 | Manual trigger (Actions page) | Builds only, with an optional UPX compression switch |
 | Pull request | Builds and runs the smoke tests to confirm CI is not broken |
 
-Every push to `main` runs the full cross-platform build, so you can download the
-binaries produced by that exact commit straight from the Actions page. During
-day-to-day development, just check that CI stays green.
+Builds run on the Actions page, and the binaries produced by a run can be downloaded
+straight from that run's page.
 
 **About the size**: roughly nine-tenths of that ~10 MB is the **CPython interpreter
 itself** (libpython is about 240 MB before stripping); the actual application code is
@@ -241,7 +286,8 @@ download/
 Subdirectory names are sanitised for **both NTFS and ext4**: `/ \ : * ? " < > |` and control characters are removed,
 reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are avoided, and the length is truncated by bytes (≤200 bytes).
 
-> Downloads go to **`download/` next to the program** by default, with file names like `Artist - Title.mp3`.
+> Downloads go to **`download/` under the user data directory** by default
+> (`~/.local/share/sharkwave/download`), with file names like `Artist - Title.mp3`.
 > If the server hands out NetEase's proprietary **NCM encrypted container**, the player decrypts it first and writes the
 > real `.mp3` / `.flac` file; lossless tracks stay lossless and are never re-encoded.
 
@@ -301,7 +347,7 @@ add 1               # pick the 1st song and list "my playlists"
 | `me` / `logout` | Account information / sign out |
 
 ### Interface and miscellaneous
-`clear`, `view`, `theme color|mono`, `backend auto|mpv|ffplay|mpg123|sim`,
+`clear`, `view`, `theme color|mono`, `backend auto|mpv|ffmpeg|mpg123|sim`,
 `quality lower|standard|higher|exhigh|hires|lossless`, `about`, `quit`
 
 ### Command syntax conventions
@@ -352,10 +398,16 @@ Validation is uniform as well:
 
 The configuration directory is created automatically, in this order of preference:
 
-1. `$XDG_CONFIG_HOME/ncm-player`
-2. `~/.config/ncm-player`
-3. `.ncm-player` next to the script
-4. `$TMPDIR/ncm-player`
+1. `$NCM_CONFIG_DIR` (explicit override)
+2. `$XDG_CONFIG_HOME/ncm-player`
+3. `~/.config/ncm-player`
+4. `.ncm-player` next to the program (portable mode)
+
+> There is **no temporary directory** in that chain. It used to be the last
+> candidate, and once the system cleaned it up the configuration, cookies and
+> device id vanished — all the user saw was "suddenly logged out, everything
+> is gone", with nowhere to look. If no candidate is writable the program now
+> fails with a clear message asking you to set `NCM_CONFIG_DIR`.
 
 | File | Contents |
 | ---- | ---- |
@@ -364,13 +416,22 @@ The configuration directory is created automatically, in this order of preferenc
 | `device.json` | Device identifier (needed by the emulated client) |
 | `history.txt` | Command history |
 
-The download directory defaults to **`download/` next to the program** and can be changed with `download dir <path>`
-(stored as `download_dir` in `config.json`; the directory is listed in `.gitignore`).
+> The package name `ncm_player`, the config directory `ncm-player` and the `NCM_*`
+> environment variables date from the project's early days and are kept as an internal
+> codename; they are unrelated to the display name SharkWave and will not be renamed.
+
+The download directory defaults to **`download/` under the user data directory**
+(`~/.local/share/sharkwave/download`, override the base with `XDG_DATA_HOME`) and can be
+changed with `download dir <path>` (stored as `download_dir` in `config.json`; the directory
+is listed in `.gitignore`). The program directory may be read-only — and in a single-file
+build it is a temporary extraction directory — so downloads would not survive there.
 
 Environment variables: `NCM_CONFIG_DIR` (override the configuration directory — handy for portable deployments and test isolation),
 `NO_COLOR` (disable colour), `COLUMNS`/`LINES` (layout in pipe mode),
 `NCM_DEBUG` (print stack traces on command errors and resize debug output),
-`NCM_LANG` (force the interface language, equivalent to `--lang`).
+`NCM_LANG` (force the interface language, equivalent to `--lang`),
+`NCM_MUSIC_U` (login credential — read from here it **never** enters your shell history),
+`NCM_CRYPTO_BACKEND` (crypto backend: `auto` / `python` / `cryptography` / `pycryptodome`).
 
 ---
 
@@ -533,17 +594,22 @@ the result is printed as usual, and a successful scan closes the view and saves 
 ## 6. Project Layout and Tests
 
 ```
-main.py                  # entry point (parses arguments, then hands over to the UI layer)
+main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-LICENSE                  # the full GPL-3.0 legal text (**source code only**) + scope note
+tests/                   # pytest suite (200 checks)
+LICENSE                  # the full GPL-3.0 legal text (source code only)
+NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
-  CC-BY-NC-SA-4.0.txt              # licence text for the image assets (screenshots/)
-  ICON-RIGHTS-RESERVED.txt         # all-rights-reserved notice for the application icon
+  CC-BY-NC-SA-4.0.txt              # licence text for the documentation and preview images
+  ICON-NOTICE.txt                  # provenance and usage note for the application icon
   python-qrcode-BSD-3-Clause.txt   # licence copy of the bundled third-party component
-icon.png                 # the application icon (all rights reserved, see LICENSES/)
-about_icon.txt           # the prompt record used to generate the icon (same terms)
+icon.png                 # the application icon (AI-generated, see LICENSES/ICON-NOTICE.txt)
+about_icon.txt           # the prompt record used to generate the icon
 README.md                # the Chinese documentation
 README_EN.md             # this document
+CHANGELOG.md             # changelog
+SECURITY.md              # how to report security issues and credential leaks
+pyproject.toml           # project metadata
 download/                # default download directory (created at runtime, gitignored)
 tools/
   backend_test.py        # real playback backend tests (mpv / ffplay, 11 checks each)
@@ -552,11 +618,16 @@ tools/
   tui_sim_test.py        # in-process TUI simulation tests (layout / commands / paging / login, 59 assertions)
   tui_test.py            # end-to-end tests driven through a pseudo-terminal (26 checks, needs /dev/ptmx)
   build_exe.py           # package into a single-file executable (PyInstaller, ~10 MB output)
+  i18n_check.py          # check the message catalogues against the source (CI blocker)
+  check_version.py       # check that the version number has a single source (CI blocker)
+  check_commit_msg.py    # check Conventional Commits messages (CI blocker)
   ffbin/                 # optional: static ffmpeg (used to verify the ffplay backend locally)
   asoundrc               # optional: ALSA null device configuration for silent environments
 .github/
   workflows/
+    test.yml             # GitHub Actions: lint + test + consistency + commit message
     release.yml          # GitHub Actions: build executables for three platforms and publish a Release
+  ISSUE_TEMPLATE/        # issue templates: bug / feature / config
 screenshots/             # screen snapshots produced by the tests
 ```
 
@@ -575,7 +646,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 | `cover` | Image format detection; mp3 ID3v2 `APIC` writing, flac `METADATA_BLOCK_PICTURE` writing |
 | `client` | HTTP client: cookie handling + api / weapi channels, risk-control backoff retries |
 | `models` | `Song` / `Playlist` / `Artist` / `Album` / `ResultSet` / `LyricSheet` |
-| `api` | NetEase API wrappers (`NcmApi`) |
+| `api` | compatibility shim: `api.NcmApi` now points at `NeteaseProvider` |
 | `backends/` | Playback backends: the `base` abstraction and the `mpv` / `ffplay` / `mpg123` / `sim` implementations |
 | `config` | Persistent configuration (`config.json`) |
 | `engine` | Playback engine: queue / play modes / lyrics / progress / prefetching / degradation |
@@ -589,13 +660,16 @@ The dependency direction is strictly bottom-up and there are no circular imports
 | `qrcode/` | The bundled python-qrcode (`_vendor`) and the terminal QR renderer (`render`) |
 | `i18n` | Internationalisation: locale parsing, the language registry, the `t()` entry point |
 | `locale/` | Message catalogues: `en.py` (English) and `zh_TW.py` (Traditional Chinese, shared by zh_TW / zh_HK) |
-| `selftest` | Offline self-test (14 checks) |
+| `selftest` | Offline self-test (16 checks) |
 
 > Commands register themselves in `commands.registry.COMMANDS` / `ALIASES` through the `@command` decorator at import time,
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 main.py --selftest              # offline self-test (14 checks)
+python3 -m pytest -v                    # pytest suite (200 checks, runs on every CI build)
+python3 main.py --selftest              # offline self-test (16 checks)
+python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
+python3 tools/check_version.py          # single-source version number (CI blocker)
 python3 tools/download_test.py          # offline download tests (28 checks)
 python3 tools/add_test.py               # offline tests for `add` (28 checks)
 python3 tools/tui_sim_test.py           # TUI simulation: layout / commands / paging / login / adding to a playlist (59 checks)
@@ -606,10 +680,13 @@ python3 tools/resize_debug.py           # diagnostics: child-process output duri
 python3 tools/pty_size_test.py          # diagnostics: PTY size propagation and signal delivery
 ```
 
-Screenshot previews: `screenshots/preview-wide.png` (140×40 wide two-column),
-`screenshots/preview-narrow.png` (64×22 stacked),
-`screenshots/preview-browse.png` (full-screen scrollback over long output),
-`screenshots/preview-qr.png` (the full-screen QR view of `login qr`).
+Interface previews:
+
+| 64×22 stacked | Full-screen scrollback | `login qr` QR view |
+| --- | --- | --- |
+| ![](screenshots/preview-narrow.png) | ![](screenshots/preview-browse.png) | ![](screenshots/preview-qr.png) |
+
+(The wide two-column layout is the screenshot at the top of this page.)
 
 Implementation notes:
 
@@ -654,13 +731,17 @@ This project is **licensed per resource**: different kinds of files fall under d
 | Resource | Scope | Licence | Full text |
 | ---- | ---- | ---- | ---- |
 | **Source code** | `main.py` / `ncm_player/` / `tools/` | **GPL-3.0** | [LICENSE](LICENSE) |
-| **Image assets** | the terminal screenshots and preview images under `screenshots/`, plus their HTML / text renderings | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
-| **Application icon** | `icon.png` and `about_icon.txt` | **All rights reserved** | [LICENSES/ICON-RIGHTS-RESERVED.txt](LICENSES/ICON-RIGHTS-RESERVED.txt) |
+| **Documentation and previews** | `README*.md` and friends, plus `screenshots/preview-*.png` | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
+| **Application icon** | `icon.png` | see [LICENSES/ICON-NOTICE.txt](LICENSES/ICON-NOTICE.txt) | same |
 | **Third-party components** | the bundled `python-qrcode` | BSD-3-Clause | [LICENSES/python-qrcode-BSD-3-Clause.txt](LICENSES/python-qrcode-BSD-3-Clause.txt) |
 
 The `LICENSE` file at the repository root covers **the source code only**.
-Images and the icon are governed by their own separate terms — do not read `LICENSE`
-as a blanket licence for the whole repository.
+The documentation, the preview images and the icon are governed by their own terms —
+do not read `LICENSE` as a blanket licence for the whole repository. See [NOTICE](NOTICE)
+for the summary.
+
+> The `tui-*.txt` / `tui-*.html` files under `screenshots/` are test output. They are not
+> released as project assets and are not covered by CC BY-NC-SA 4.0.
 
 ### Source code: GPL-3.0
 
@@ -685,9 +766,10 @@ A suggested attribution (adjust as you like):
 
 The full legal text is in [LICENSE](LICENSE).
 
-### Image assets: CC BY-NC-SA 4.0
+### Documentation and preview images: CC BY-NC-SA 4.0
 
-The terminal screenshots (`preview-*.png`) and their HTML / text renderings under `screenshots/`
+The documentation in this repository (`README.md` / `README_EN.md` / `CHANGELOG.md` and so on)
+and the interface preview images (`preview-*.png`) under `screenshots/`
 are released under **CC BY-NC-SA 4.0** (Creative Commons Attribution-NonCommercial-ShareAlike
 4.0 International) — the full legal text is in
 [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt).
@@ -702,31 +784,17 @@ are released under **CC BY-NC-SA 4.0** (Creative Commons Attribution-NonCommerci
 
 > The CC licences are not OSI-approved open-source licences, because they restrict commercial use.
 
-### Application icon: all rights reserved
+### Application icon
 
-`icon.png` (and `about_icon.txt`, which records the prompt used to generate it) was produced by
-an AI image generation model. **The copyright is reserved by the author**; it is covered by
-neither GPL-3.0 nor CC BY-NC-SA 4.0.
+`icon.png` was produced by an AI image generation model (the prompt is recorded in
+`about_icon.txt`). It is covered by neither GPL-3.0 nor CC BY-NC-SA 4.0.
 
-No separate permission is needed for:
+* Allowed: use the icon freely to refer to or identify this project, including shipping it
+  with a derivative work of this project;
+* Please do not: modify the icon (crop it, add text, composite it, …) and then use it for
+  another product, service or commercial purpose.
 
-* using the icon **unmodified** in non-commercial contexts — reviews, articles, tutorials,
-  talks — to refer to or identify this project SharkWave;
-* keeping the icon **unmodified** in a derivative work of this project, together with
-  [LICENSES/ICON-RIGHTS-RESERVED.txt](LICENSES/ICON-RIGHTS-RESERVED.txt);
-* shipping the icon along with the rest of the project, including that notice file.
-
-**Explicitly not permitted**:
-
-* copying, distributing or downloading the icon on its own;
-* any modification of the icon (cropping, compositing, outlining, adding text or a background, remixing, …);
-* using the icon for products, services, organisations or people unrelated to this project;
-* using the icon as a trademark, or in any way that implies endorsement, authorisation,
-  sponsorship or approval by the author;
-* commercial use of the icon, or including it in any paid or revenue-generating product.
-
-For any other use (commercial bundling, brand identity, …) please contact the author through
-the GitHub repository page.
+For any other use, please contact the author through the GitHub repository page.
 
 ### Third-party components
 
@@ -747,11 +815,11 @@ the GitHub repository page.
 * Login credentials (`cookies.txt` and friends) are confidential account data — never share them or ship them with the code.
 * The application icon was AI-generated and may resemble existing artwork or trademarks; users
   should assess its usability themselves.
+* Logging in requires pasting your account credential (the `MUSIC_U` cookie); a leaked credential
+  is equivalent to a stolen account. See [SECURITY.md](SECURITY.md) for how to report one.
 
 ---
 
 >Developed by SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
-
->Content was generated with AI assistance and may not be entirely correct.
 
 >My GitHub profile: https://github.com/chbilixxq

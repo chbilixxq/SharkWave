@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
-from .base import PlaybackBackend
-from ..util import clamp
 from ..i18n import t
+from ..util import clamp
+from .base import PlaybackBackend
+
 
 class SimBackend(PlaybackBackend):
     name = "sim"
@@ -24,7 +25,13 @@ class SimBackend(PlaybackBackend):
     def probe(cls) -> Tuple[bool, str]:
         return True, ""
 
-    def start(self, url, offset=0.0, duration=0.0, on_end=None, on_error=None):
+    def display_name(self) -> str:
+        """界面上显示成「模拟播放」，别让人以为真在出声。"""
+        return t('模拟播放')
+
+    def start(self, url: str, offset: float = 0.0, duration: float = 0.0,
+              on_end: Optional[Callable[[str], None]] = None,
+              on_error: Optional[Callable[[str], None]] = None) -> None:
         self._bump_gen()                 # 先失效旧的 tick 线程
         self.stop()
         self._on_end, self._on_error = on_end, on_error

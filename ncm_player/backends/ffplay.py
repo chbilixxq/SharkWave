@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import threading
 import time
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
-from .base import BackendError, PlaybackBackend, _find_binary, _silent_wav
-from ..util import clamp, ensure_dir
 from ..i18n import t
+from ..util import clamp, ensure_dir
+from .base import BackendError, PlaybackBackend, _find_binary, _silent_wav
 
 # SIGSTOP / SIGCONT 是 POSIX 专有信号，Windows 上不存在。
 # 用信号挂起/恢复 ffplay 的做法在 Windows 上不可用，需要先探测。
@@ -20,10 +20,15 @@ _HAS_SIGSTOP = hasattr(signal, "SIGSTOP")
 _HAS_SIGCONT = hasattr(signal, "SIGCONT")
 
 class FfplayBackend(PlaybackBackend):
-    """ffplay 后端；系统里没有 ffplay 时自动改用 ffmpeg（同参数体系）。"""
+    """ffplay 后端；系统里没有 ffplay 时自动改用 ffmpeg（同参数体系）。
+
+    自动探测时这一档叫「ffmpeg」：有 ffplay 就用 ffplay（能暂停），
+    没有就用 ffmpeg（同一套参数体系），界面上显示真正被调起来的那个。
+    """
 
     name = "ffplay"
-    label = "ffplay"
+    label = "ffmpeg"
+    aliases: Tuple[str, ...] = ("ffmpeg",)
     caps = {"pause", "seek", "volume"}
     _ffmpeg_out: Optional[Tuple[str, str]] = None    # (格式, 目标) 探测缓存
 
@@ -96,16 +101,15 @@ class FfplayBackend(PlaybackBackend):
                     cls._ffmpeg_out = (fmt, target)
                     return True, ("" if fmt != "null"
                                   else t('已找到 ffmpeg（无音频设备，仅静音驱动）'))
-            err = subprocess.run(  # noqa: S603
-                [binary, "-version"], stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE, timeout=10)
             return False, t('ffmpeg 无法输出音频')
         except subprocess.TimeoutExpired:
             return True, ""     # 卡住说明在放，只是没退出
         except Exception as exc:
             return False, str(exc)
 
-    def start(self, url, offset=0.0, duration=0.0, on_end=None, on_error=None):
+    def start(self, url: str, offset: float = 0.0, duration: float = 0.0,
+              on_end: Optional[Callable[[str], None]] = None,
+              on_error: Optional[Callable[[str], None]] = None) -> None:
         self._bump_gen()                 # 先失效旧监听线程，避免误判为“播放结束”
         self.stop()
         self._on_end, self._on_error = on_end, on_error
@@ -139,7 +143,9 @@ class FfplayBackend(PlaybackBackend):
                 stderr=subprocess.PIPE,
             )
         except OSError as exc:
-            raise BackendError(t('启动 {_self_tool} 失败：{exc}', _self_tool=self.tool, exc=exc))
+            raise BackendError(
+                t('启动 {_self_tool} 失败：{exc}', _self_tool=self.tool, exc=exc)
+            ) from exc
         gen = self._gen
         with self._lock:
             self._running = True
@@ -158,7 +164,10 @@ class FfplayBackend(PlaybackBackend):
 
         def pump() -> None:
             try:
-                for raw in iter(proc.stderr.readline, b""):
+                stderr = proc.stderr
+                if stderr is None:
+                    return
+                for raw in iter(stderr.readline, b""):
                     line = raw.decode("utf-8", "replace").rstrip()
                     if line:
                         self._stderr_tail.append(line)
@@ -167,10 +176,11 @@ class FfplayBackend(PlaybackBackend):
             except (ValueError, OSError):
                 pass
 
-        t = threading.Thread(target=pump, daemon=True)
-        t.start()
+        # 注意：这里别叫 t —— t 是 i18n 的翻译函数，遮蔽了会在出错分支里炸
+        thread = threading.Thread(target=pump, daemon=True)
+        thread.start()
         code = proc.wait()
-        t.join(timeout=1.0)
+        thread.join(timeout=1.0)
         if not self._gen_alive(gen):
             return                     # 旧进程：已被新一代播放取代
         alive = time.monotonic() - born
@@ -261,6 +271,8 @@ class FfplayBackend(PlaybackBackend):
 
     def _restart(self, offset: float) -> None:
         url = self._current_url
+        if not url:
+            return
         on_end, on_error = self._on_end, self._on_error
         duration = self.duration
         self.start(url, offset=offset, duration=duration,

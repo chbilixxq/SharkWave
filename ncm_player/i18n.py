@@ -34,7 +34,7 @@ from __future__ import annotations
 import importlib
 import os
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 # --------------------------------------------------------------------------
 # 语言登记表
@@ -155,6 +155,48 @@ def detect_locale() -> str:
 
 
 # --------------------------------------------------------------------------
+# 命令行参数里的语言
+# --------------------------------------------------------------------------
+
+def extract_language_option(argv: Sequence[str]) -> Optional[str]:
+    """从命令行参数里取出 ``--lang`` 的值。
+
+    支持 ``--lang zh_CN`` 与 ``--lang=zh_CN`` 两种写法。下一个参数是选项
+    （以 ``-`` 开头）或压根没有下一个参数时视为缺值，返回 ``None`` ——
+    让 argparse 去报标准错误信息。
+    """
+    args = list(argv or [])
+    for i, arg in enumerate(args):
+        if arg == "--lang":
+            if i + 1 >= len(args):
+                return None
+            value = args[i + 1]
+            if value.startswith("-"):
+                return None
+            return value
+        if arg.startswith("--lang="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def apply_language_option(argv: Sequence[str]) -> Optional[str]:
+    """把命令行里的 ``--lang`` 写进环境变量并立刻生效。
+
+    必须在任何会调用 :func:`t` 的模块被导入**之前**调用：消息键在导入期
+    就定型了（命令注册表的 ``@command`` 装饰器就是例子），语言晚一步就只会
+    剩下「设了但没生效」的假象。
+
+    命令行优先于环境变量 —— ``NCM_LANG=zh_CN ... --lang en`` 以 ``en`` 为准。
+    """
+    value = extract_language_option(argv)
+    if not value:
+        return None
+    os.environ[OVERRIDE_ENV] = value
+    set_language(value)
+    return value
+
+
+# --------------------------------------------------------------------------
 # 消息目录
 # --------------------------------------------------------------------------
 
@@ -163,7 +205,26 @@ _state: Dict[str, Any] = {
     "lang": None,                       # None = 尚未初始化
     "locale": "",
     "catalogs": {},                     # 模块名 -> dict
+    "missing": set(),                   # 目录里查不到的消息键
 }
+
+#: 严格模式：查不到消息键时往标准错误打一条警告
+STRICT_ENV = "NCM_I18N_STRICT"
+
+
+def missing_keys() -> set:
+    """到目前为止**在所有语言目录里都查不到**的消息键。
+
+    消息键就是源码里的简体中文原文，所以源码改了一个字、目录没跟着改，
+    英文 / 繁中就会静默退回中文。这里把这类失配记下来，
+    ``tools/i18n_check.py`` 与 ``--selftest`` 都会检查它。
+    """
+    return set(_state["missing"])
+
+
+def clear_missing_keys() -> None:
+    """清空失配记录（测试用）。"""
+    _state["missing"] = set()
 
 
 def _load_catalog(module: str) -> Dict[str, str]:
@@ -256,6 +317,10 @@ def t(key: str, *args: Any, **kwargs: Any) -> str:
     查找顺序：当前语言目录 → 默认语言（英语）目录 → 消息键本身。
     消息键里可以带 ``{name}`` / ``{name:格式}`` / ``{name!r}`` 占位符，
     参数原样交给 :meth:`str.format`。
+
+    两个目录里都查不到时（说明源码改了文案、目录没跟上），
+    会把这条键记进 :func:`missing_keys`；设置 ``NCM_I18N_STRICT=1``
+    还会往标准错误打一条警告 —— **不再静默退回中文**。
     """
     lang = _ensure_language()
     module = CATALOG_MODULE.get(lang)
@@ -263,11 +328,14 @@ def t(key: str, *args: Any, **kwargs: Any) -> str:
         # 源码即该语言（简体中文）：键本身就是译文
         text = key
     else:
-        text = _load_catalog(module).get(key)
-        if text is None:
+        found: Optional[str] = _load_catalog(module).get(key)
+        if found is None:
             fallback = CATALOG_MODULE.get(DEFAULT_LANG)
-            text = (_load_catalog(fallback).get(key, key)
+            found = (_load_catalog(fallback).get(key, key)
                     if fallback else key)
+            if found is key:
+                _note_missing(key)
+        text = found
     if args or kwargs:
         try:
             text = text.format(*args, **kwargs)
@@ -275,6 +343,20 @@ def t(key: str, *args: Any, **kwargs: Any) -> str:
             # 译文缺占位符时不要让界面崩掉，退回未格式化的文本
             pass
     return text
+
+
+def _note_missing(key: str) -> None:
+    """记录一条「目录里查不到」的消息键，并在严格模式下告警。"""
+    missing = _state["missing"]
+    if key in missing:
+        return
+    missing.add(key)
+    if os.environ.get(STRICT_ENV, "").strip() not in ("", "0", "false"):
+        try:
+            import sys
+            print("[i18n] 消息键不在任何语言目录中：%r" % (key,), file=sys.stderr)
+        except Exception:
+            pass
 
 
 # 常用别名

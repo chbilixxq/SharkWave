@@ -10,8 +10,8 @@ import time
 from typing import Callable, Optional, Sequence, Tuple
 
 from ..constants import APP_ROOT
-from ..util import clamp, config_home
 from ..i18n import t
+from ..util import clamp, config_home
 
 # --------------------------------------------------------------------------
 # 播放后端（mpv / ffplay / mpg123 / 模拟），统一抽象
@@ -63,6 +63,8 @@ class PlaybackBackend:
 
     name = "base"
     label = t('基础')
+    #: 同一内核的其它叫法（命令行里等价可用）
+    aliases: Tuple[str, ...] = ()
     caps: set = set()          # pause / seek / volume / exact
 
     def __init__(self, volume: int = 80, cfg_dir: Optional[str] = None):
@@ -100,6 +102,15 @@ class PlaybackBackend:
     def probe(cls) -> Tuple[bool, str]:
         """轻量探测后端能否正常工作，返回 (可用, 原因)。"""
         return True, ""
+
+    # -- 展示 ----------------------------------------------------------
+    def display_name(self) -> str:
+        """界面上显示的内核名。
+
+        默认用真正被调起来的那个可执行程序名（``ffplay`` / ``ffmpeg`` /
+        ``mpv`` / ``mpg123``），这样界面上写什么就去跑什么。
+        """
+        return self.tool_name
 
     # -- 播放控制 ------------------------------------------------------
     def start(self, url: str, offset: float = 0.0, duration: float = 0.0,

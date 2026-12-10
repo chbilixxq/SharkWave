@@ -2,11 +2,12 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import List, Sequence, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, List, Sequence, Tuple
 
-from .helpers import print_playlists, print_songs, reject_extra_args
-from .registry import SONG_KINDS, _KIND_CN, command
 from ..i18n import list_sep, t
+from .helpers import print_playlists, print_songs, reject_extra_args
+from .registry import _KIND_CN, SONG_KINDS, command
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 

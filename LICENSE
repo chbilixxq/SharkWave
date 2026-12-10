@@ -1,18 +1,3 @@
-SharkWave
-Copyright (c) 2026 SharkWave contributors
-
-本文件是 GNU General Public License（GNU 通用公共许可证）版本 3 的完整法律文本。
-
-适用范围：**仅限本项目的源代码**（`main.py` / `ncm_player/` / `tools/` 目录下的
-全部源文件）。本仓库内的其它资源适用各自的许可协议，不受本文件约束：
-
-  * 图片资源（`screenshots/`）→ CC BY-NC-SA 4.0，见 `LICENSES/CC-BY-NC-SA-4.0.txt`
-  * 应用图标（`icon.png`）→ 保留所有权利，见 `LICENSES/ICON-RIGHTS-RESERVED.txt`
-  * 内嵌第三方组件（python-qrcode）→ BSD-3-Clause，见 `LICENSES/python-qrcode-BSD-3-Clause.txt`
-
-程序以「现状」提供，不附带任何明示或暗示的担保。使用本程序即表示你接受
-GNU GPL v3 的全部条款与条件。
-
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007
 

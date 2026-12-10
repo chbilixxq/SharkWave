@@ -1,17 +1,3 @@
-本文件是 Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
-（署名-非商业性使用-相同方式共享 4.0 国际）许可协议的完整法律文本。
-
-适用范围：**仅限本项目的图片资源**（`screenshots/` 目录下的终端截图、预览图与
-对应的 HTML / 文本渲染文件）。这些图片与本项目的**源代码**适用不同的许可协议：
-
-  * 源代码（`main.py` / `ncm_player/` / `tools/`）→ GPL-3.0，见仓库根目录的 `LICENSE`
-  * 图片资源（`screenshots/`）→ CC BY-NC-SA 4.0，见本文件
-  * 应用图标（`icon.png`）→ 保留所有权利，见 `LICENSES/ICON-RIGHTS-RESERVED.txt`
-
-本协议允许自由地**为非商业目的**使用、复制、修改与再分发上述图片，
-条件是：署名、非商业性使用、以及衍生作品采用相同协议发布。
-英文原文为准（法律文本以英文版本为权威解释）。
-
 Attribution-NonCommercial-ShareAlike 4.0 International
 
 =======================================================================

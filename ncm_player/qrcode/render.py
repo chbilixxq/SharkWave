@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sys
-from typing import Any, List, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from ..ansi import _CSI_RE
 from ..commands.helpers import out_width
-from ._vendor import _QRCODE_SRC
 from ..i18n import t
+from ._vendor import _QRCODE_SRC
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 

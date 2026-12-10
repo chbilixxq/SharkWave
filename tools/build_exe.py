@@ -216,7 +216,7 @@ def main() -> int:
     print("\n=== 产物 ===")
     total = 0
     binaries: List[str] = []
-    for base, dirs, files in os.walk(dist):
+    for base, _dirs, files in os.walk(dist):
         for f in files:
             p = os.path.join(base, f)
             sz = os.path.getsize(p)

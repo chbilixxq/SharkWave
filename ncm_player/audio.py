@@ -20,8 +20,8 @@ from .crypto import (
     aes_ecb_decrypt,
     aes_ecb_encrypt,
 )
-from .util import safe_json
 from .i18n import t
+from .util import data_home, is_writable_dir, safe_json
 
 # --------------------------------------------------------------------------
 # 下载：NCM 解密 / 音频格式识别 / 文件名与目录处理
@@ -51,7 +51,23 @@ class DownloadError(Exception):
 
 
 def default_download_dir() -> str:
-    """默认下载目录：项目根目录（main.py 所在目录）下的 download/。"""
+    """默认下载目录：用户数据目录下的 download/。
+
+    以前落在程序目录（``APP_ROOT/download``），有两个真实问题：
+
+    * 程序目录可能是只读的（``/Applications``、``/usr/local/bin``），
+      下载会直接失败；
+    * 打包成单文件运行时 ``APP_ROOT`` 可能是 PyInstaller / Nuitka 的
+      临时解压目录，下载的歌会被系统清理。
+
+    现在优先用 XDG 数据目录（``~/.local/share/sharkwave/download``），
+    只有它不可写时才退回程序目录。
+    """
+    base = data_home("sharkwave")
+    if base:
+        candidate = os.path.join(base, "download")
+        if is_writable_dir(candidate):
+            return candidate
     return os.path.join(APP_ROOT, "download")
 
 

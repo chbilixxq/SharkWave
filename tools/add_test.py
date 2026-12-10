@@ -23,7 +23,6 @@ from ncm_player.client import ApiError
 from ncm_player.commands.discover import cmd_add
 from ncm_player.models import Playlist, ResultSet, Song
 
-
 FAILURES: list = []
 
 

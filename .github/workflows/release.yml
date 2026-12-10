@@ -1,15 +1,16 @@
 name: 构建可执行程序
 
 # 触发条件：
-#   1. 推送到 main → 每个平台构建一次，把产物作为 artifact 上传（不发 Release）
-#   2. 推送 tag（如 v1.0.0）→ 构建并发布 Release 资产
-#   3. 手动触发（workflow_dispatch）→ 只构建，不发 Release
+#   1. 推送 tag（如 v1.0.1）→ 构建并发布 Release 资产
+#   2. 手动触发（workflow_dispatch）→ 只构建，不发 Release
+#   3. 提交 Pull Request → 构建并跑冒烟测试，确认没把 CI 弄坏
+#
+# 注意：推送到 main 不会触发构建（私有仓库的 Actions 分钟数有限，
+# 每平台全量构建成本较高）。需要在 main 上验证构建时，用 Actions 页面手动运行。
 on:
   push:
     tags:
       - "v*"
-    branches:
-      - main
   pull_request:
     branches:
       - main

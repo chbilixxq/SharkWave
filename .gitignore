@@ -13,6 +13,10 @@ venv/
 *.cookies
 .ncm_*
 config_local.*
+# 便携模式配置目录（配置目录兜底时才会出现）
+.ncm-player/
+# 设备标识（正常应在配置目录里，这里兜底防止误提交）
+device.json
 
 # ---- 默认下载目录（音乐文件不入库）----
 download/

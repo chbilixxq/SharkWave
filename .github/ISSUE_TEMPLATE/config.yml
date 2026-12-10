@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞报告
+    url: https://github.com/chbilixxq/SharkWave/blob/main/SECURITY.md
+    about: 发现安全问题请**不要**开公开 Issue，按 SECURITY.md 里的方式私下报告。
+  - name: 贡献指南
+    url: https://github.com/chbilixxq/SharkWave/blob/main/CONTRIBUTING.md
+    about: 提 PR 前请先读一遍：环境准备、检查清单、提交信息规范。

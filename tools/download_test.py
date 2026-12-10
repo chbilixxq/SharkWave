@@ -40,7 +40,6 @@ from ncm_player.crypto import aes_ecb_encrypt
 from ncm_player.downloader import DownloadManager
 from ncm_player.models import Song
 
-
 FAILURES: list = []
 
 
@@ -216,9 +215,13 @@ def main() -> int:
                 def get(self, _key, default=None):
                     return self.value
 
-            check(default_download_dir()
-                  == os.path.join(ROOT, "download"),
-                  "默认下载目录：程序目录 / download")
+            # 默认下载目录：优先用户数据目录（XDG），程序目录只是兜底
+            xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+            if not xdg:
+                xdg = os.path.join(os.path.expanduser("~"), ".local", "share")
+            expect = os.path.join(xdg, "sharkwave", "download")
+            check(default_download_dir() == expect,
+                  "默认下载目录：用户数据目录下的 download/")
             check(configured_download_dir(FakeCfg(""))
                   == default_download_dir(),
                   "下载目录：配置为空时使用默认目录")

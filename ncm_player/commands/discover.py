@@ -2,8 +2,12 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import List, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, List, Optional
 
+from ..i18n import t
+from ..models import ResultSet
+from ..textwidth import slice_disp
+from ..ui.prompt import prompt_secret
 from .helpers import (
     _big_id,
     _parse_pos,
@@ -19,11 +23,7 @@ from .helpers import (
 )
 from .info import _require_login
 from .registry import command
-from ..client import ApiError
-from ..models import ResultSet
-from ..textwidth import slice_disp
-from ..ui.prompt import prompt_secret
-from ..i18n import t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
     from ..models import Playlist, Song

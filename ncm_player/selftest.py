@@ -22,19 +22,20 @@ from .cover import (
     image_mime_from_head,
 )
 from .crypto import selftest_crypto
+from .i18n import (
+    CATALOG_MODULE,
+    LANGUAGES,
+    missing_keys,
+    resolve_language,
+    resolve_language_strict,
+    t,
+)
 from .keys import parse_input
 from .models import LyricSheet
 from .qrcode.render import qr_matrix, qr_terminal_lines
 from .render import adaptive_layout
 from .textwidth import disp_width, fmt_time, pad_disp, slice_disp
 from .theme import Theme
-from .i18n import (
-    CATALOG_MODULE,
-    LANGUAGES,
-    resolve_language,
-    resolve_language_strict,
-    t,
-)
 
 # --------------------------------------------------------------------------
 # 自检与命令行入口
@@ -193,6 +194,38 @@ def _self_option_checks() -> None:
     assert len(sanitize_dirname('歌' * 400).encode("utf-8")) <= 200
 
 
+def _source_message_keys() -> set:
+    """用 AST 扫描包内的 ``t('...')`` 调用，拿到全部消息键。
+
+    （不要用正则：字符串里可能有转义、换行、引号。）
+    """
+    import ast
+
+    pkg_dir = os.path.dirname(os.path.abspath(__file__))
+    keys = set()
+    for base, dirs, files in os.walk(pkg_dir):
+        dirs[:] = [d for d in dirs if d not in {"__pycache__", "locale"}]
+        for name in files:
+            if not name.endswith(".py") or name == "_vendor.py":
+                continue
+            path = os.path.join(base, name)
+            try:
+                tree = ast.parse(open(path, encoding="utf-8").read())
+            except (OSError, SyntaxError):
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call) or not node.args:
+                    continue
+                func = node.func
+                fname = getattr(func, "id", None) or getattr(func, "attr", None)
+                if fname != "t":
+                    continue
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    keys.add(first.value)
+    return keys
+
+
 def _self_i18n_checks() -> None:
     """离线验证 locale 解析、语言回退与消息目录一致性。"""
     # 常规解析：登记过的 locale -> 对应语言
@@ -222,16 +255,48 @@ def _self_i18n_checks() -> None:
     assert_eq(len(en.MESSAGES) > 0, True)
     assert_eq(len(zh_TW.MESSAGES) > 0, True)
     assert_eq(set(zh_TW.MESSAGES) - set(en.MESSAGES), set())
+    # 源码里用到的每一个消息键，两个目录里都必须有 —— 否则会静默退回中文
+    source_keys = _source_message_keys()
+    assert_eq(sorted(source_keys - set(en.MESSAGES)), [])
+    assert_eq(sorted(source_keys - set(zh_TW.MESSAGES)), [])
+    # 语言显示名是动态送进 t() 的，同样不能缺译文
+    for name in LANGUAGES.values():
+        assert_eq(name in en.MESSAGES, True)
+        assert_eq(name in zh_TW.MESSAGES, True)
+
+
+def _self_backend_checks() -> None:
+    """离线验证播放内核的回退路径、别名与显示名。"""
+    from .backends import BACKEND_CLASSES, FALLBACK_PATH, backend_names
+    from .backends.ffplay import FfplayBackend
+    from .backends.mpg123 import Mpg123Backend
+    from .backends.sim import SimBackend
+    # 回退路径固定：mpv → ffmpeg → mpg123 → sim
+    assert_eq(FALLBACK_PATH, ("mpv", "ffmpeg", "mpg123", "sim"))
+    # 登记表顺序与回退路径一致（ffmpeg 那一档由 ffplay 家族承担）
+    assert_eq([cls.name for cls in BACKEND_CLASSES],
+              ["mpv", "ffplay", "mpg123", "sim"])
+    assert_eq("ffmpeg" in FfplayBackend.aliases, True)
+    # 命令行里能用的名字（含别名）不能重样
+    names = backend_names()
+    assert_eq(len(names) == len(set(names)), True)
+    # 界面显示的必须是真正被调起来的那个可执行程序
+    assert_eq(Mpg123Backend().tool_name, "mpg123")
+    assert_eq(Mpg123Backend().display_name(), "mpg123")
+    assert_eq(FfplayBackend().display_name() in ("ffplay", "ffmpeg"), True)
+    assert_eq(SimBackend().display_name(), t('模拟播放'))
 
 
 def run_selftest() -> int:
     """离线自检：不需要联网即可验证核心算法。"""
-    checks: List[Tuple[str, Callable[[], None]]] = [
+    # 断言项写成 (assert_eq(...), assert_eq(...), ...) 的元组，返回值类型用 Any
+    checks: List[Tuple[str, Callable[[], Any]]] = [
         (t('AES / weapi 加密（NIST 向量）'), selftest_crypto),
         (t('NCM 解密 / 下载格式识别'), selftest_ncm),
         (t('封面内嵌（ID3 APIC / FLAC PICTURE）'), _self_cover_checks),
         (t('命令选项解析与目录名清洗'), _self_option_checks),
         (t('locale 解析与语言回退'), _self_i18n_checks),
+        (t('播放内核回退路径与显示名'), _self_backend_checks),
         (t('全角宽度与排版'), lambda: (
             assert_eq(disp_width('海阔天空 Beyond'), 15),
             assert_eq(disp_width("abc"), 3),
@@ -281,6 +346,11 @@ def run_selftest() -> int:
             assert_eq([e.name for e in parse_input(b"\r\x7f")[0]],
                       ["enter", "backspace"]),
         )),
+        # 放在最后：此时上面所有检查都已经调用过 t()，
+        # 任何一条消息在目录里查不到都会在这里被抓住（不再静默退回中文）
+        (t('消息目录无缺口（无静默回退）'), lambda: (
+            assert_eq(sorted(missing_keys()), []),
+        )),
     ]
     passed = failed = 0
     for name, fn in checks:
@@ -298,6 +368,13 @@ def run_selftest() -> int:
     return 0 if failed == 0 else 1
 
 
-def assert_eq(actual: Any, expected: Any) -> None:
+def assert_eq(actual: Any, expected: Any) -> bool:
+    """断言相等；不等就抛 AssertionError。
+
+    返回 True（而不是 None）是有意为之：断言项常被写成
+    ``(assert_eq(...), assert_eq(...))`` 这样的元组，
+    返回 None 会让类型检查器以为这些值参与了运算。
+    """
     if actual != expected:
         raise AssertionError(f"{actual!r} != {expected!r}")
+    return True

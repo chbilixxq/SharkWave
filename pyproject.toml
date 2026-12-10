@@ -1,0 +1,140 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sharkwave"
+dynamic = ["version"]
+description = "A lightweight NetEase Cloud Music TUI player in pure Python"
+readme = "README.md"
+requires-python = ">=3.8"
+# 许可证只用 classifier 声明：PEP 639 的 license 字符串要求
+# setuptools>=77，而它已经不支持 Python 3.8，写上去反而挡安装
+authors = [{ name = "SharkeyWafu" }]
+keywords = ["netease", "music", "tui", "cli", "python"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Players",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+]
+
+[project.urls]
+Homepage = "https://github.com/chbilixxq/SharkWave"
+Changelog = "https://github.com/chbilixxq/SharkWave/blob/main/CHANGELOG.md"
+
+[project.scripts]
+sharkwave = "ncm_player.cli:main"
+
+# 运行时零依赖；下面这些只是开发与测试用的可选依赖
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "ruff>=0.4",
+    "mypy>=1.5",
+]
+# 可选的 AES 加速后端（装了会自动启用，密文与纯 Python 实现完全一致）
+accel = [
+    "cryptography>=41",
+]
+
+# --------------------------------------------------------------------------
+# 版本号：唯一来源是 ncm_player/version.py
+# --------------------------------------------------------------------------
+[tool.setuptools.dynamic]
+version = { attr = "ncm_player.version.__version__" }
+
+[tool.setuptools]
+# 显式列出包，避免 flat-layout 自动发现把 tools/ / main.py 也收进来
+packages = [
+    "ncm_player",
+    "ncm_player.backends",
+    "ncm_player.commands",
+    "ncm_player.engine",
+    "ncm_player.locale",
+    "ncm_player.providers",
+    "ncm_player.qrcode",
+    "ncm_player.ui",
+]
+
+# --------------------------------------------------------------------------
+# 静态检查
+# --------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py38"
+extend-exclude = [
+    "ncm_player/qrcode/_vendor.py",   # 第三方 BSD-3 代码，逐字节保留
+    "tools/ffbin",
+    ".build-venv",
+    "build",
+    "dist",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle 错误
+    "F",     # pyflakes（未定义名字、未使用变量……）
+    "W",     # pycodestyle 警告
+    "I",     # import 排序
+    "B",     # bugbear
+    "C4",    # flake8-comprehensions
+    "SIM",   # flake8-simplify
+]
+ignore = [
+    "E501",    # 行宽不硬性卡中文长句
+    "E402",    # 需要先改 sys.path 再 import（main.py / tools/）
+    "E701",    # 一行里的分号（测试脚本里为了紧凑）
+    "E702",
+    "B008",
+    "SIM105",  # contextlib.suppress 在 py3.8 之前不可用
+    "SIM108",  # 三元表达式更清晰的地方不用 if-else 赋值
+    "SIM115",  # 刻意用 open() 而不用 with（部分流式写入场景）
+]
+
+[tool.ruff.lint.per-file-ignores]
+"ncm_player/selftest.py" = ["E731", "F401"]
+"ncm_player/ui/plain.py" = ["F821"]   # Optional 只在字符串注解里用
+# 命令注册靠 import 的**副作用**，逐行写并带注释，顺序本身就是文档
+"ncm_player/commands/__init__.py" = ["I001"]
+"tools/*_test.py" = ["E731", "F401"]
+"tools/*.py" = ["E402"]
+"tests/*" = ["E731", "F401", "F811"]
+"main.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ncm_player"]
+
+[tool.mypy]
+files = ["ncm_player", "main.py"]
+ignore_missing_imports = true
+warn_unused_configs = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+disallow_untyped_defs = false
+exclude = "(^|/)(qrcode/_vendor\\.py|\\.build-venv|build|dist)/"
+
+# 不钉 python_version：mypy 1.5 之后逐步放弃了 3.8 目标版本的支持，
+# 写死反而会让新版 mypy 直接报错。最低版本由 ruff 的 target-version
+# 与 tests/ 里的兼容性用例保证。
+
+[[tool.mypy.overrides]]
+module = "ncm_player.qrcode._vendor"
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = "ncm_player.ui.winconsole"
+# 只在 Windows 上运行：msvcrt 的 getmode/setmode/kbhit/getwch 在
+# 非 Windows 的 typeshed 里根本不存在，Linux 上无法校验
+ignore_errors = true
+
+# --------------------------------------------------------------------------
+# 测试
+# --------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 from ..audio import default_download_dir, ensure_writable_dir
+from ..downloader import DownloadManager
+from ..i18n import list_sep, t
 from .helpers import (
     _big_id,
     _parse_pos,
@@ -15,8 +17,7 @@ from .helpers import (
     song_context,
 )
 from .registry import SONG_KINDS, command
-from ..downloader import DownloadManager
-from ..i18n import list_sep, t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
@@ -250,10 +251,11 @@ def cmd_download(app: Application, args: List[str], raw: str) -> None:
                               cover=want_cover, lyric=want_lyric)
 
     if not rest:
-        song = app.engine.current
-        if not song:
+        current = app.engine.current
+        if not current:
             app.error(t('当前没有正在播放的歌曲（先 play ...）'))
             return
+        song = current
         app.busy = t('下载 {_song_name}…', _song_name=song.name)
         app.run_job(t('下载'),
                     lambda: manager.download_many([song], song.display()))
@@ -261,10 +263,11 @@ def cmd_download(app: Application, args: List[str], raw: str) -> None:
 
     token = rest[0].lower()
     if token in ("current", "song", "now", t('当前'), t('本曲')):
-        song = app.engine.current
-        if not song:
+        current = app.engine.current
+        if not current:
             app.error(t('当前没有正在播放的歌曲（先 play ...）'))
             return
+        song = current
         app.busy = t('下载 {_song_name}…', _song_name=song.name)
         app.run_job(t('下载'),
                     lambda: manager.download_many([song], song.display()))

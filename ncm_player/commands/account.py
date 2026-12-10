@@ -2,24 +2,22 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-import http.cookiejar
 import os
 import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, List, Optional
 
 from ..ansi import center_ansi
-from ..api import NcmApi
 from ..client import ApiError, friendly_code_message
-from .helpers import out_width, reject_extra_args
-from .registry import command
+from ..i18n import t
+from ..providers.netease import NeteaseProvider
 from ..qrcode.render import qr_terminal_lines
+from ..security import credential_from_env, read_credential_line
 from ..textwidth import slice_disp
 from ..ui.prompt import prompt_secret
-from ..i18n import t
+from .helpers import out_width, reject_extra_args
+from .registry import command
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
@@ -45,7 +43,7 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
     if app.qr_poll_id != poll_id:
         app.busy = ""
         return                     # 已被更新的 login qr 取代
-    url = NcmApi.qr_url(key)
+    url = NeteaseProvider.qr_url(key)
     lines = qr_terminal_lines(url, app)
     need = (len(lines) + 3) if lines else 0
 
@@ -85,7 +83,7 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
         else:
             reason = t('终端行数不足（需约 {need} 行，当前 {_app_screen_rows} 行）', need=need, _app_screen_rows=app.screen_rows)
         app.info(t('二维码未显示：{reason}。请放大终端后重试 login qr，或用手机打开上面的链接完成确认', reason=reason))
-        app.println(t('    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie <MUSIC_U>'), "gray")
+        app.println(t('    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie（按提示掩码粘贴 MUSIC_U）'), "gray")
     app.busy = ""
 
     def poll() -> None:
@@ -139,76 +137,32 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
     threading.Thread(target=poll, daemon=True).start()
 
 
-def parse_cookie_token(token: str) -> Tuple[str, str]:
-    """从“MUSIC_U 值”或“整段 Cookie 串”里提取 (MUSIC_U, __csrf)。"""
-    token = token.strip().strip('"').strip("'")
-    music_u, csrf = token, ""
-    if "=" in token and "MUSIC_U" in token:      # 允许直接粘贴整段 Cookie
-        pairs: Dict[str, str] = {}
-        for part in token.split(";"):            # 注意分号后常带空格
-            if "=" not in part:
-                continue
-            k, v = part.split("=", 1)
-            pairs[k.strip()] = v.strip()
-        music_u = (pairs.get("MUSIC_U", "") or "").strip().strip('"').strip("'")
-        csrf = (pairs.get("__csrf", "") or "").strip().strip('"').strip("'")
-    return music_u, csrf
+#: 兼容旧名：解析逻辑已经搬到 ncm_player/security.py（凭证解析归安全模块）
+from ..security import parse_cookie_token  # noqa: F401
 
 
 def import_browser_cookie(app: Application, token: str) -> None:
-    """把浏览器里已登录的凭证（MUSIC_U，可选 __csrf）导入程序。"""
-    music_u, csrf = parse_cookie_token(token)
-    if not music_u:
-        app.error(t('未在其中找到 MUSIC_U，请复制它的值后重试'))
+    """把浏览器里已登录的凭证导入程序。
+
+    「凭证长什么样、放在哪个域」各家服务不一样，所以**由音源提供方负责**
+    （见 :meth:`ncm_player.providers.base.MusicProvider.import_cookie`），
+    命令层只负责拿到字符串再转过去。
+    """
+    try:
+        profile = app.api.import_cookie(token)
+    except NotImplementedError:
+        app.error(t('当前音源不支持导入 Cookie 凭证'))
         return
-
-    api = app.api
-    backup = list(api.jar)
-
-    def _set(name: str, value: str) -> None:
-        api.jar.set_cookie(http.cookiejar.Cookie(
-            version=0, name=name, value=value, port=None,
-            port_specified=False, domain=".music.163.com",
-            domain_specified=True, domain_initial_dot=True, path="/",
-            path_specified=True, secure=False, expires=None, discard=True,
-            comment=None, comment_url=None, rest={}, rfc2109=False))
-
-    def _restore() -> None:
-        for c in list(api.jar):
-            try:
-                api.jar.clear(c.domain, c.path, c.name)
-            except Exception:
-                pass
-        for c in backup:
-            api.jar.set_cookie(c)
-
-    def _apply(value: str) -> Optional[Dict[str, Any]]:
-        for c in list(api.jar):
-            if c.name in ("MUSIC_U", "__csrf"):
-                try:
-                    api.jar.clear(c.domain, c.path, c.name)
-                except Exception:
-                    pass
-        _set("MUSIC_U", value)
-        if csrf:
-            _set("__csrf", csrf)
-        try:
-            data = api.account()
-        except Exception:
-            return None
-        return (data.get("profile") or {}) or None
-
-    profile = _apply(music_u)
-    if profile is None and "%" not in music_u:
-        # 浏览器开发者工具里看到的是解码值，直接发可能不被接受 → 再试 URL 编码
-        profile = _apply(urllib.parse.quote(music_u, safe=""))
-    if profile is None:
-        _restore()
-        app.error(t('Cookie 未生效：请确认复制的是 music.163.com 域下、未过期的 MUSIC_U（网页版登录后 F12 → 应用/存储 → Cookie）'))
+    except ApiError as exc:
+        app.error(exc.message)
+        return
+    except Exception as exc:      # noqa: BLE001
+        app.error(t('Cookie 未生效：{exc}', exc=exc))
         return
     app.user = profile
-    api.save_cookies()
-    app.ok(t('登录成功：{_profile_get__nickname__}（UID {_profile_get__userId__}）', _profile_get__nickname__=profile.get('nickname'), _profile_get__userId__=profile.get('userId')))
+    app.ok(t('登录成功：{_profile_get__nickname__}（UID {_profile_get__userId__}）',
+             _profile_get__nickname__=profile.get('nickname'),
+             _profile_get__userId__=profile.get('userId')))
 
 
 def do_sms_login(app: Application, phone: str, code: str,
@@ -238,7 +192,7 @@ def do_sms_login(app: Application, phone: str, code: str,
 
 
 @command("login", t('登录（扫码 / 短信验证码 / 密码 / 邮箱 / Cookie）'),
-         t('login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie <MUSIC_U>]'),
+         t('login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]'),
          aliases=(t('登录'),),
          subcmds=["qr", "sms", "pass", "email", "cookie"],         params=[
              (t('（省略）'), t('等同 login qr')),
@@ -247,20 +201,26 @@ def do_sms_login(app: Application, phone: str, code: str,
               t('短信验证码登录：不带验证码先发短信，再在程序内输入验证码')),
              (t('pass <手机号>'), t('手机号 + 密码登录，密码掩码输入且不进历史记录')),
              (t('email <邮箱>'), t('邮箱 + 密码登录')),
-             ("cookie <MUSIC_U>",
-              t('导入浏览器已登录的凭证：F12 复制 MUSIC_U，可整段粘贴')),
+             ("cookie [MUSIC_U]",
+              t('导入浏览器已登录的凭证：不带参数则掩码输入；'
+                '也可用环境变量 NCM_MUSIC_U 或标准输入')),
          ],
          detail=[
              t('登录后才能用 mine / likes / daily / fm 以及发表评论。'),
              t('qr：视图底部实时显示等待 / 已扫码 / 成功状态；按 q 或 Esc 返回，后台仍继续等待扫码；再次 login qr 会生成新二维码并取代旧轮询。'),
              t('sms：国家码默认 86；国际号码写成 +区号 手机号（例：+852xxxxxxxx）。'),
              t('cookie：适合已经在电脑浏览器登录过、想让程序内也登录的情况。'),
+             t('cookie 的三种输入方式都**不会**把凭证写进历史记录：'
+               '直接执行 login cookie 会在程序内掩码输入；'
+               '也可以用环境变量 NCM_MUSIC_U；或用 login cookie - 从标准输入读。'),
          ],
          examples=["login qr", "login sms 13800138000", "login sms +85212345678 123456",
                    "login pass 13800138000", "login email a@b.com",
-                   "login cookie <MUSIC_U>"],
+                   "login cookie"],
          notes=[
              t('凭证保存在配置目录的 cookies.txt，请勿外传或随代码分发。'),
+             t('MUSIC_U 是长期有效的登录凭证，不要直接敲在命令行里（会进 shell 历史）；'
+               '用 login cookie 的掩码输入或 NCM_MUSIC_U 环境变量。'),
              t('二维码靠黑白底色区分深浅：NO_COLOR / --mono / theme mono 下无法渲染，会自动改用登录链接。'),
              t('二维码需要约 45 列 × 22 行，终端放不下时会给出链接。'),
              t('服务端要求图形验证码时终端内不便完成，请改用 qr 或 cookie。'),
@@ -360,11 +320,31 @@ def cmd_login(app: Application, args: List[str], raw: str) -> None:
         return
     if mode in ("cookie", "cookies", "token", t('凭证')):
         token = " ".join(args[1:]).strip()
+        if token == "-":
+            # 从标准输入读（密码管理器 / 管道喂进来，不进 shell 历史）
+            token = read_credential_line()
+            if not token:
+                app.error(t('没有从标准输入读到凭证'))
+                return
         if not token:
-            app.error(t('用法：login cookie <MUSIC_U 或整段 Cookie 串>'))
-            app.println(t('    浏览器登录 music.163.com 后按 F12 →应用/存储 → Cookie → 复制 MUSIC_U 的值（可连 __csrf 一起整段粘贴）'), "gray")
-            app.println(t('    这样导入的是浏览器的登录态，程序内即可使用每日推荐/我的歌单等功能'), "gray")
-            return
+            # 优先用环境变量：NCM_MUSIC_U='...' sharkwave
+            token = credential_from_env()
+            if token:
+                app.info(t('已从环境变量 NCM_MUSIC_U 读取凭证'))
+            else:
+                # 都没有 → 先说明怎么拿，再掩码输入（不回显、不进历史）
+                app.println(t('    浏览器登录 music.163.com 后按 F12 →应用/存储 → Cookie → 复制 MUSIC_U 的值（可连 __csrf 一起整段粘贴）'), "gray")
+                app.println(t('    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录'), "gray")
+
+                def on_token(value: str) -> None:
+                    value = value.strip()
+                    if not value:
+                        app.warn(t('已取消输入凭证'))
+                        return
+                    app.run_job(t('导入 Cookie'),
+                                lambda: import_browser_cookie(app, value))
+                prompt_secret(app, t('请粘贴 MUSIC_U：'), on_token, secure=True)
+                return
         app.run_job(t('导入 Cookie'), lambda: import_browser_cookie(app, token))
         return
     if mode in ("pass", "phone", "password", t('手机'), t('密码')):
@@ -409,7 +389,7 @@ def cmd_login(app: Application, args: List[str], raw: str) -> None:
             app.run_job(t('登录'), work)
         prompt_secret(app, t('邮箱登录 · 请输入密码：'), done_email)
         return
-    app.error(t('用法：login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie <MUSIC_U>]'))
+    app.error(t('用法：login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]'))
     app.println(t('    详情见 help login'), "gray")
 
 
@@ -454,7 +434,8 @@ def cmd_me(app: Application, args: List[str], raw: str) -> None:
     ]
     if data.get("profile"):
         app.table(rows)
-    app.println(t('cookie 已保存至 {_app_api_cookie_path}', _app_api_cookie_path=app.api.cookie_path), "gray")
+    app.println(t('cookie 已保存至 {_app_api_credential_path}',
+                  _app_api_credential_path=app.api.credential_path), "gray")
 
 
 # -- 界面 / 设置 ---------------------------------------------------------

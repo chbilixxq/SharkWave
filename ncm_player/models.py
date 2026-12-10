@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from .textwidth import clean_text, disp_width, fmt_time, slice_disp
 from .i18n import t
+from .textwidth import clean_text, disp_width, fmt_time, slice_disp
 
 # --------------------------------------------------------------------------
 # 数据模型
@@ -286,7 +286,7 @@ class LyricSheet:
                 continue
             content = cls._TAG_TIME.sub("", raw).strip()
             for mm, ss, frac in times:
-                secs = int(mm) * 60 + int(ss)
+                secs: float = int(mm) * 60 + int(ss)
                 if frac:
                     secs += float("0." + frac)
                 lines.append(LyricLine(time=secs, main=content))

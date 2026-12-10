@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Tuple
 
-
 # --------------------------------------------------------------------------
 # 按键解析（原始终端）
 # --------------------------------------------------------------------------

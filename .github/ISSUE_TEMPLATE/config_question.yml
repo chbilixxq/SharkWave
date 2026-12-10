@@ -1,0 +1,58 @@
+name: 配置问题
+description: 装不上、跑不起来、没有声音、登录不上
+title: "[config] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这份模板用来处理「环境 / 配置」类问题。
+
+        > ⚠️ 不要在下面贴任何登录凭证（`MUSIC_U`、`__csrf`、完整 Cookie）。
+        > 凭证泄露等于账号被接管。项目提供了三条不进历史的通道：
+        > `NCM_MUSIC_U` 环境变量、`login cookie` 的掩码输入、`login cookie -`。
+  - type: dropdown
+    id: category
+    attributes:
+      label: 属于哪一类
+      options:
+        - 装不上 / 依赖报错
+        - 启动失败
+        - 没有声音（模拟播放）
+        - 登录不上
+        - 界面显示异常
+        - 其它
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 具体表现
+      description: 完整的报错信息最好
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      value: |
+        - SharkWave 版本：
+        - Python 版本：（`python3 --version`）
+        - 操作系统：
+        - 安装方式：源码运行 / pip 安装 / 单文件可执行程序
+        - 播放内核：mpv / ffplay / mpg123 / 无
+    validations:
+      required: true
+  - type: textarea
+    id: checked
+    attributes:
+      label: 已经试过
+      description: 排查过哪些
+      value: |
+        - [ ] 重启终端
+        - [ ] 确认 `mpv` / `ffplay` / `mpg123` 至少装了一个
+        - [ ] 设置了 `NCM_CONFIG_DIR` 指向可写目录
+        - [ ] 删掉配置目录重新登录
+    validations:
+      required: false

@@ -1,0 +1,25 @@
+SharkWave
+
+Copyright (c) 2026 SharkWave contributors
+
+本项目按资源类型分别授权，不同类型的文件适用不同的许可条款：
+
+  * 源代码 —— main.py / ncm_player/ / tools/
+    GNU General Public License v3.0，全文见 LICENSE。
+    可自由使用、修改、再分发（含商业用途），衍生作品须同样以 GPL-3.0 发布。
+
+  * 文档与预览图 —— README.md / README_EN.md / CHANGELOG.md / SECURITY.md 等，
+    以及 screenshots/ 下的 preview-*.png
+    CC BY-NC-SA 4.0（署名-非商业性使用-相同方式共享 4.0 国际），
+    全文见 LICENSES/CC-BY-NC-SA-4.0.txt。
+
+  * 应用图标 —— icon.png
+    来源与使用范围见 LICENSES/ICON-NOTICE.txt。
+
+  * 内嵌第三方组件 —— ncm_player/qrcode/_vendor.py（python-qrcode）
+    BSD-3-Clause，全文见 LICENSES/python-qrcode-BSD-3-Clause.txt。
+
+screenshots/ 下的 tui-*.txt 与 tui-*.html 是测试输出，不作为项目资源发布，
+也不在 CC BY-NC-SA 4.0 的授权范围内。
+
+本文件不涉及网易云音乐的内容、商标或接口授权；音乐内容的版权归原版权方所有。

@@ -7,18 +7,18 @@ import queue
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .api import NcmApi
 from .audio import configured_download_dir
 from .client import ApiError
 from .commands.registry import ALIASES, COMMANDS
 from .config import Config
 from .constants import APP_NAME, APP_VERSION
 from .engine import PlayerEngine
+from .i18n import list_sep, t
 from .models import LyricSheet, ResultSet, Song
+from .providers import get_provider
 from .textwidth import fmt_time
 from .theme import Theme
-from .util import config_home
-from .i18n import list_sep, t
+from .util import config_home, config_home_notice
 
 # --------------------------------------------------------------------------
 # 应用核心：消息缓冲 / 事件 / 任务队列
@@ -32,16 +32,18 @@ class Application:
     def __init__(self, args: Any):
         self.args = args
         self.cfg_dir = config_home()
+        self.cfg_notice = config_home_notice()
         self.cfg = Config(self.cfg_dir)
-        if getattr(args, "backend", None):
-            self.cfg.set("backend", args.backend, save=True)
+        # 启动参数 --backend 只对本次运行生效：写进配置就再也回不到「自动探测」
+        self.backend_override = str(getattr(args, "backend", "") or "")
         if getattr(args, "mono", False):
             self.cfg.set("theme", "mono", save=True)
         color_ok = (self.cfg.get("theme", "color") == "color"
                     and not os.environ.get("NO_COLOR"))
         self.theme = Theme(enabled=color_ok)
-        self.api = NcmApi(self.cfg_dir)
-        self.engine = PlayerEngine(self.api, self.cfg, self.cfg_dir)
+        self.api = get_provider(str(self.cfg.get("provider", "") or ""), self.cfg_dir)
+        self.engine = PlayerEngine(self.api, self.cfg, self.cfg_dir,
+                                   backend=self.backend_override)
 
         self.messages: List[str] = []
         self.scroll: int = 0            # 0=贴底；>0 向上翻的行数
@@ -99,7 +101,7 @@ class Application:
 
     @property
     def download_dir(self) -> str:
-        """当前下载目录（默认程序目录 / download）。"""
+        """当前下载目录（默认用户数据目录下的 download/）。"""
         return configured_download_dir(self.cfg)
 
     # -- 输出缓冲 ------------------------------------------------------
@@ -245,11 +247,13 @@ class Application:
             + "   "
             + self.theme.paint(t('help 查看命令 · PgUp/Ctrl-B 回看输出 · quit 退出'),
                                "gray"))
+        if self.cfg_notice:
+            # 配置目录退回到程序目录（便携模式）时必须让用户看见
+            self.warn(self.cfg_notice)
         # 播放内核探测
-        pref = str(self.cfg.get("backend", "auto"))
         chosen = type(self.engine.backend) if self.engine.backend else None
         if chosen and chosen.name == "sim":
-            self.warn(t('未找到可用的音频播放程序（mpv / ffplay / mpg123），已切换到“模拟播放”模式：进度与歌词仍可用，但不会出声'))
+            self.warn(t('未找到可用的音频播放程序（mpv / ffmpeg / mpg123），已切换到“模拟播放”模式：进度与歌词仍可用，但不会出声'))
             self.info(t('安装任意一个即可恢复真实出声：apt install mpv / ffmpeg / mpg123'))
         # 登录状态
         if self.api.logged_in:

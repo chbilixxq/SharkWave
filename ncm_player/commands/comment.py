@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import time
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 from ..ansi import wrap_display
 from ..client import ApiError, friendly_code_message
+from ..i18n import t
+from ..textwidth import slice_disp
 from .helpers import _parse_pos, out_width, song_context
 from .registry import command
-from ..textwidth import slice_disp
-from ..i18n import t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
     from ..models import Song
@@ -128,7 +129,7 @@ def print_comments_plain(app: Application, song: Song) -> None:
     app.busy = t('加载评论…')
     data = app.api.comments(song.id, limit=15)
     app.busy = ""
-    items = list((data.get("hotComments") or [])) + list(data.get("comments") or [])
+    items = list(data.get("hotComments") or []) + list(data.get("comments") or [])
     total = data.get("total", 0)
     app.heading(t('《{_song_name} - {_song_artist}》评论（共 {total} 条）', _song_name=song.name, _song_artist=song.artist, total=total))
     width = out_width(app)

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
-from ..backends import available_backends
+from ..backends import FALLBACK_PATH, available_backends
+from ..i18n import list_sep, t
 from .helpers import reject_extra_args, reject_unknown_value
 from .registry import command
-from ..i18n import list_sep, t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
@@ -67,20 +68,21 @@ def cmd_theme(app: Application, args: List[str], raw: str) -> None:
     app.println(t('主题已切换为 {val}', val=val))
 
 
-@command("backend", t('查看/切换播放内核'), "backend [auto|mpv|ffplay|mpg123|sim]",
-         subcmds=["auto", "mpv", "ffplay", "mpg123", "sim"], aliases=(t('内核'),),
+@command("backend", t('查看/切换播放内核'), "backend [auto|mpv|ffmpeg|mpg123|sim]",
+         subcmds=["auto", "mpv", "ffplay", "ffmpeg", "mpg123", "sim"],
+         aliases=(t('内核'),),
          params=[
              (t('（省略）'), t('显示当前内核（含能力集）与本机可用的内核列表')),
-             ("auto", t('自动探测（默认）：按 mpv → ffplay → mpg123 顺序选第一个可用的')),
+             ("auto", t('自动探测（默认）：按 mpv → ffmpeg → mpg123 → sim 顺序选第一个能出声的')),
              ("mpv", t('推荐：支持暂停 / 跳转 / 音量 / 精确进度，通过 IPC 控制')),
-             ("ffplay", t('ffmpeg 自带播放器；没有 ffplay 时自动改用 ffmpeg')),
+             ("ffmpeg", t('ffmpeg 家族：有 ffplay 就用 ffplay（能暂停），没有就用 ffmpeg')),
              ("mpg123", t('轻量后备：支持暂停与跳转')),
              ("sim", t('模拟播放：进度、歌词、队列照常工作，但不出声')),
          ],
          detail=[t('切换时会停止当前播放并对新内核做一次能力探测。'),
                  t('探测失败会自动退回自动探测结果并给出警告。'),
                  t('播放过程中某个内核连续出错时会自动降级到下一个内核。'),
-                 t('设置写入配置，下次启动继续生效；也可以用启动参数 --backend 指定。')],
+                 t('设置写入配置，下次启动继续生效；启动参数 --backend 只对本次运行生效。')],
          examples=["backend", "backend mpv", "backend sim", "backend auto"],
          notes=[t('本机没有任何可用内核时会自动落到 sim，并提示安装命令。')],
          see_also=["quality", "theme", "about", "play"])
@@ -89,14 +91,18 @@ def cmd_backend(app: Application, args: List[str], raw: str) -> None:
         app.println(t('当前：') + app.engine.backend_info())
         pool = [c.label for c in available_backends()]
         app.println(t('可用：') + list_sep().join(pool) if pool else t('（无）'), "gray")
-        app.println(t('切换：backend mpv / ffplay / mpg123 / sim / auto'), "gray")
+        app.println(t('回退顺序：{_path}', _path=" → ".join(FALLBACK_PATH)), "gray")
+        app.println(t('切换：backend mpv / ffmpeg / mpg123 / sim / auto'), "gray")
         return
     name = args[0].lower()
     if not reject_unknown_value(
-            app, name, ("auto", "mpv", "ffplay", "mpg123", "sim"), t('播放内核')):
+            app, name, ("auto", "mpv", "ffplay", "ffmpeg", "mpg123", "sim"),
+            t('播放内核')):
         return
     app.engine.stop()
     app.cfg.set("backend", name)
+    # 命令行的 --backend 优先级更高：界面里改内核要先把它让开
+    app.engine.set_backend_override("")
     app.engine._init_backend()
     chosen = type(app.engine.backend)
     ok, reason = chosen.probe()
@@ -104,6 +110,28 @@ def cmd_backend(app: Application, args: List[str], raw: str) -> None:
         app.warn(t('探测失败：{reason}', reason=reason))
         app.engine._init_backend()
     app.ok(t('已切换播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()))
+
+
+@command("provider", t('查看/切换音源'), "provider [名字]",
+         aliases=(t('音源'),),
+         detail=[t('程序通过统一的音源接口取数据，网易云只是其中一个实现。'),
+                 t('设置写入配置，下次启动生效（切换音源需要重建登录态与播放地址缓存）。')],
+         examples=["provider", "provider netease"],
+         notes=[t('当前内置的音源：netease（网易云音乐）。')],
+         see_also=["about", "backend", "quality"])
+def cmd_provider(app: Application, args: List[str], raw: str) -> None:
+    from ..providers import DEFAULT_PROVIDER, available_providers
+    pool = available_providers()
+    if not args:
+        current = str(app.cfg.get("provider", DEFAULT_PROVIDER) or DEFAULT_PROVIDER)
+        app.println(t('当前音源：{name}', name=current))
+        app.println(t('可用：') + list_sep().join(pool) if pool else t('（无）'), "gray")
+        return
+    name = args[0].lower()
+    if not reject_unknown_value(app, name, tuple(pool), t('音源')):
+        return
+    app.cfg.set("provider", name)
+    app.ok(t('音源已设为 {name}，下次启动生效', name=name))
 
 
 @command("quality", t('音质偏好'), "quality [lower|standard|higher|exhigh|hires|lossless]",

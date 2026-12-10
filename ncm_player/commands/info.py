@@ -2,14 +2,15 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 from ..client import ApiError
+from ..constants import PLAY_MODE_NAMES
+from ..i18n import list_sep, t
+from ..textwidth import fmt_time
 from .helpers import reject_extra_args, reject_unknown_value
 from .registry import command
-from ..constants import PLAY_MODE_NAMES
-from ..textwidth import fmt_time
-from ..i18n import list_sep, t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 

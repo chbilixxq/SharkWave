@@ -277,13 +277,13 @@ def main() -> int:
             key("", char="q")
             time.sleep(0.8)
 
-            # login cookie：缺参数给出用法；非法 Cookie 给出明确错误
+            # login cookie：不给参数时给出取凭证的指引，并进入掩码输入
             type_line("login cookie")
             time.sleep(1.2)
             txt = emu.text()
             check("MUSIC_U" in txt and "F12" in txt, "cookie：给出复制 MUSIC_U 的用法")
-            key("ctrl-u")               # 无效凭证的网络校验较慢，解析逻辑由 --selftest 覆盖
-            time.sleep(0.3)
+            key("enter")                # 空输入 = 取消，退出掩码输入状态
+            time.sleep(0.8)
 
             # list clear：一键清空播放队列
             type_line("list clear")

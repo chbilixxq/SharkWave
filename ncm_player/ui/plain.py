@@ -6,11 +6,12 @@ import queue
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from ..ansi import _CSI_RE
-from ..textwidth import fmt_time
 from ..i18n import t
+from ..textwidth import fmt_time
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 

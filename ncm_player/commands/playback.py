@@ -2,8 +2,10 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import List, TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
+from ..constants import PLAY_MODE_NAMES, PLAY_MODES
+from ..i18n import t
 from .helpers import (
     _big_id,
     _parse_pos,
@@ -14,8 +16,7 @@ from .helpers import (
     song_context,
 )
 from .registry import command
-from ..constants import PLAY_MODES, PLAY_MODE_NAMES
-from ..i18n import t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
@@ -103,7 +104,7 @@ def cmd_play(app: Application, args: List[str], raw: str) -> None:
 @command("pause", t('暂停 / 继续'), "pause", aliases=("resume", "toggle", t('空格')),
          detail=[t('在“播放中”和“已暂停”之间切换，不接受参数。'),
                  t('暂停会保留当前播放位置，继续时从原位置接上。'),
-                 t('mpv / ffplay / mpg123 / 模拟内核都支持暂停。')],
+                 t('mpv / ffmpeg / mpg123 / 模拟内核都支持暂停。')],
          examples=["pause", "pause"],
          notes=[t('没有正在播放的歌曲时只会给出提示。')],
          see_also=["play", "stop", "next", "prev"])
@@ -183,7 +184,7 @@ def cmd_retry(app: Application, args: List[str], raw: str) -> None:
              (t('<百分比>'), t('跳到总时长的百分之几，例：seek 50%')),
          ],
          detail=[t('按当前可听长度计算跳转目标。'),
-                 t('mpv / ffplay / mpg123 / 模拟内核都支持跳转；ffplay 通过重启进程实现。')],
+                 t('mpv / ffmpeg / mpg123 / 模拟内核都支持跳转；ffmpeg 家族通过重启进程实现。')],
          examples=["seek 90", "seek -15", "seek +30", "seek 1:30", "seek 50%"],
          notes=[t('VIP 试听片段按真实可听长度计算，超出部分会被截到末尾。'),
                 t('不带参数时给出用法提示。')],

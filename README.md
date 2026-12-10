@@ -1,10 +1,15 @@
-> ⚠️ **本项目由 AI 辅助生成**，代码与文档可能存在不准确之处，请自行核对后再使用。
-
-> ⚠️**本项目仅供学习研究使用，请勿用于商业用途。使用本项目下载的音乐版权归原版权方所有，请勿传播或用于商业用途。**
+> ⚠️ 本项目由 AI 辅助生成，代码与文档可能存在不准确之处，请自行核对后再使用。
+> 使用本项目获取的音乐内容，版权归原版权方所有，请勿传播或用于商业用途。
 
 # SharkWave
 
 <p align="center"><img src="icon.png" alt="SharkWave" width="110"></p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/python-3.8%2B-3C873A.svg" alt="Python 3.8+">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg" alt="Linux | macOS">
+</p>
 
 **简体中文** | [English](README_EN.md)
 
@@ -12,21 +17,56 @@
 在终端里完成 **搜索、歌单、排行榜、每日推荐、私人 FM、扫码/密码登录、逐行歌词、播放队列、歌曲下载** 等完整功能，
 根据终端尺寸自动在「宽屏双栏 / 中屏堆叠 / 窄屏极简」之间切换布局。
 
-**当前版本：v1.0.1 Release**
+![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**许可协议：代码 GPL-3.0，图片 CC BY-NC-SA 4.0，应用图标保留所有权利**
+**当前版本：v1.0.2 Release**
+
+**许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
-终端截图适用于 CC BY-NC-SA 4.0（仅限非商业用途）；
-**`icon.png` 应用图标的著作权由作者保留**，仅允许按原样用于指代本项目。
+本文档与终端预览图适用于 CC BY-NC-SA 4.0（仅限非商业用途）。
 详见 [许可证与免责声明](#7-许可证与免责声明) 与 [LICENSE](LICENSE)。
-注意：图片的 CC BY-NC-SA 协议与代码的 GPL-3.0 独立，两者不可混合作为统一的衍生作品发布。
 
 ```bash
 python3 main.py
 ```
 
-> 只需要 Python 3.8+。播放出声需要系统里有 mpv / ffplay / mpg123 中的任意一个
+> 只需要 Python 3.8+。播放出声需要系统里有 mpv / ffmpeg / mpg123 中的任意一个
 > （都没有时会自动降级为“模拟播放”：进度、歌词、队列照常工作，只是不出声）。
+
+---
+
+## 目录
+
+- **[1. 快速开始](#1-快速开始)**
+  - [播放内核](#播放内核)
+  - [预编译可执行程序](#预编译可执行程序)
+- **[2. 命令一览](#2-命令一览)**
+  - [播放控制](#播放控制)
+    - [搜索类型](#搜索类型)
+  - [下载](#下载)
+    - [封面](#封面)
+    - [歌词](#歌词)
+    - [音质](#音质)
+    - [歌单 / 专辑的目录结构](#歌单--专辑的目录结构)
+  - [发现音乐](#发现音乐)
+    - [add：加入歌单](#add加入歌单)
+  - [歌词与信息](#歌词与信息)
+  - [账号](#账号)
+  - [界面与其它](#界面与其它)
+  - [命令参数约定](#命令参数约定)
+- **[3. 交互细节](#3-交互细节)**
+- **[4. 配置与数据](#4-配置与数据)**
+  - [4.1 界面语言](#41-界面语言)
+- **[5. 常见问题](#5-常见问题)**
+- **[6. 项目结构与测试](#6-项目结构与测试)**
+  - [模块划分](#模块划分)
+- **[7. 许可证与免责声明](#7-许可证与免责声明)**
+  - [许可证概览](#许可证概览)
+  - [源代码：GPL-3.0](#源代码gpl-30)
+  - [文档与预览图：CC BY-NC-SA 4.0](#文档与预览图cc-by-nc-sa-40)
+  - [应用图标](#应用图标)
+  - [第三方组件](#第三方组件)
+  - [免责声明](#免责声明)
 
 ---
 
@@ -35,6 +75,8 @@ python3 main.py
 ```bash
 # 1) 直接启动（交互界面）
 python3 main.py
+#    等价写法：python3 -m ncm_player
+#    安装后：sharkwave
 
 # 2) 查看参数
 python3 main.py --help
@@ -51,7 +93,7 @@ python3 main.py --lang en
 python3 main.py --lang zh_TW
 python3 main.py --list-languages     # 列出全部可用语言
 
-# 6) 下载当前歌曲 / 歌单 / 专辑（默认保存到程序目录下的 download/）
+# 6) 下载当前歌曲 / 歌单 / 专辑（默认保存到用户数据目录下的 download/）
 python3 main.py -c "search 海阔天空" -c "play 1" -c "download" --plain
 python3 main.py -c "download pl 123456789" --plain
 python3 main.py -c "download al 260499608 -l -q lossless" --plain
@@ -62,7 +104,7 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 | 内核 | 能力 | 说明 |
 | ---- | ---- | ---- |
 | `mpv` | 暂停 / 跳转 / 音量 / 精确进度 | **推荐**，通过 IPC 精确控制 |
-| `ffplay` | 暂停 / 跳转 / 音量（重启生效） | 没有 ffplay 时自动改用 `ffmpeg`（同一套参数） |
+| `ffmpeg` | 暂停 / 跳转 / 音量（重启生效） | ffmpeg 家族：有 `ffplay` 就用 `ffplay`，没有就用 `ffmpeg` |
 | `mpg123` | 暂停 / 跳转 | 轻量后备 |
 | `sim`  | 全部 | 模拟播放：无音频环境、自动化测试用 |
 
@@ -71,12 +113,14 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 > 缓存目录 `cache/`（配置目录内）自动保留最近 30 首。
 
 ```bash
-python3 main.py --backend mpv      # 启动时指定内核
-backend ffplay                               # 界面内切换
-backend auto                                 # 自动探测（默认）
+python3 main.py --backend mpv      # 启动时指定内核（只对本次运行生效）
+backend ffmpeg                             # 界面内切换（写入配置，下次启动继续生效）
+backend auto                               # 自动探测（默认）
 ```
 
-启动时会做一次**能力探测**（播一小段静音 WAV），探测失败自动换下一个内核；
+自动探测的回退顺序固定为 **mpv → ffmpeg → mpg123 → sim**：逐个做一次**能力探测**
+（播一小段静音 WAV），第一个能出声的内核胜出，启动时把当前内核显示在界面上。
+显式指定的内核本机没有时，会说清楚原因并退回自动探测，而不是闷声换成模拟播放。
 `mpv` 还会先试系统音频输出、不行再退回 `--ao=null`（无音频设备的机器/容器也能跑）。
 
 ### 预编译可执行程序
@@ -85,13 +129,15 @@ backend auto                                 # 自动探测（默认）
 
 | 平台 | 文件 | 大小 |
 | ---- | ---- | ---- |
-| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
-| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
-| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
+| Linux x86_64 | `sharkwave-linux-x86_64.zip` | ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64.zip` | ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64.zip` | ~10 MB |
 
-在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。Linux / macOS 需要先 `chmod +x`：
+在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。下载得到的是 zip 包，
+解压后需要 `chmod +x`：
 
 ```bash
+unzip sharkwave-linux-x86_64.zip
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
@@ -119,13 +165,11 @@ python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
 
 | 触发方式 | 行为 |
 | -------- | ---- |
-| 推送到 `main` 分支 | 自动构建 3 个平台的产物，作为 artifact 上传（不发布 Release） |
-| 推送 `v*` tag（如 `v1.0.1`） | 构建后自动发布到 Releases，附带完整说明 |
+| 推送 `v*` tag（如 `v1.0.2`） | 构建后自动发布到 Releases，附带完整说明 |
 | 手动触发（Actions 页面） | 只构建，可选开启 UPX 压缩 |
 | 提交 Pull Request | 构建并跑冒烟测试，确认没有把 CI 弄坏 |
 
-每次推送到 `main` 都会跑一遍完整的跨平台构建，可以在 Actions 页面直接下载
-当次构建的产物。日常开发只要看 CI 是不是绿的就行。
+构建在 Actions 页面进行，当次构建的产物可以直接在运行页面里下载。
 
 **关于体积**：打包后的 ~10 MB 里，**九成是 CPython 解释器本身**（libpython 未剥离时
 约 240 MB），业务代码只占 ~600 KB。所以真正有效的手段是 `--strip`（剥离符号表）
@@ -237,7 +281,7 @@ download/
 子目录名会做 **NTFS / ext4 兼容**处理：去掉 `/ \ : * ? " < > |` 与控制字符、
 规避 `CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9` 等保留设备名、按字节裁剪长度（≤200 字节）。
 
-> 下载默认保存到**程序所在目录的 `download/`**，文件名形如 `歌手 - 歌名.mp3`。
+> 下载默认保存到**用户数据目录下的 `download/`**（`~/.local/share/sharkwave/download`），文件名形如 `歌手 - 歌名.mp3`。
 > 如果服务端下发的是网易云**专有 NCM 加密容器**，程序会先解密再落盘，并按真实内容
 > 输出 `.mp3` / `.flac` 等可直接播放的文件；无损音乐会保留 FLAC，不会二次转码。
 
@@ -296,9 +340,15 @@ add 1               # 选中第 1 首，列出「我的歌单」
 | `login cookie <MUSIC_U>` | 导入**浏览器已登录的凭证**（F12 复制 MUSIC_U，可整段粘贴），让程序内直接登录 |
 | `me` / `logout` | 账号信息 / 退出登录 |
 
+> **凭证不会进历史记录**。`login cookie` 这类命令整行不落盘，
+> 掩码输入也不回显。想在脚本里用凭证，用环境变量
+> `NCM_MUSIC_U='...'`，或者 `login cookie -` 从标准输入喂进来 ——
+> 两种方式都不会写进 shell 的历史文件。
+
 ### 界面与其它
-`clear`、`view`、`theme color|mono`、`backend auto|mpv|ffplay|mpg123|sim`、
-`quality lower|standard|higher|exhigh|hires|lossless`、`about`、`quit`
+`clear`、`view`、`theme color|mono`、`backend auto|mpv|ffmpeg|mpg123|sim`、
+`provider [名字]`（查看 / 切换音源）、`quality lower|standard|higher|exhigh|hires|lossless`、
+`about`、`quit`
 
 ### 命令参数约定
 
@@ -348,10 +398,14 @@ add 1               # 选中第 1 首，列出「我的歌单」
 
 配置目录（自动创建，按优先级）：
 
-1. `$XDG_CONFIG_HOME/ncm-player`
-2. `~/.config/ncm-player`
-3. 脚本目录下 `.ncm-player`
-4. `$TMPDIR/ncm-player`
+1. `$NCM_CONFIG_DIR`（显式指定）
+2. `$XDG_CONFIG_HOME/ncm-player`
+3. `~/.config/ncm-player`
+4. 程序目录下 `.ncm-player`（便携模式）
+
+> 候选链里**没有临时目录**：系统清理临时目录后配置、Cookie、设备标识会
+> 一起消失，用户只看到「突然退出登录、设置全没了」。全部候选都不可写时
+> 程序会明确报错并提示设置 `NCM_CONFIG_DIR`，而不是悄悄换个地方。
 
 | 文件 | 内容 |
 | ---- | ---- |
@@ -360,13 +414,21 @@ add 1               # 选中第 1 首，列出「我的歌单」
 | `device.json` | 设备标识（模拟客户端所需） |
 | `history.txt` | 命令历史 |
 
-下载目录默认是**程序所在目录下的 `download/`**，可用 `download dir <路径>` 修改
-（保存为 `config.json` 的 `download_dir`；该目录已加入 `.gitignore`）。
+> 包名 `ncm_player`、配置目录 `ncm-player`、环境变量 `NCM_*` 是项目早期定下的名字，
+> 现在统一作为**开发代号**保留，与对外显示名 SharkWave 无关，也不会再改名。
+
+下载目录默认是**用户数据目录下的 `download/`**
+（`~/.local/share/sharkwave/download`，可用 `XDG_DATA_HOME` 改），
+可用 `download dir <路径>` 修改（保存为 `config.json` 的 `download_dir`；
+该目录已加入 `.gitignore`）。程序目录可能是只读的，打包成单文件运行时
+还是解压出来的临时目录 —— 落在那里迟早出问题。
 
 环境变量：`NCM_CONFIG_DIR`（指定配置目录，便于便携部署 / 测试隔离）、
 `NO_COLOR`（禁用颜色）、`COLUMNS`/`LINES`（管道模式的布局）、
 `NCM_DEBUG`（命令出错时打印堆栈、输出 resize 调试信息）、
-`NCM_LANG`（强制指定界面语言，等价于 `--lang`）。
+`NCM_LANG`（强制指定界面语言，等价于 `--lang`）、
+`NCM_MUSIC_U`（登录凭证，从这里读**不会**进 shell 历史）、
+`NCM_CRYPTO_BACKEND`（加密后端：`auto` / `python` / `cryptography` / `pycryptodome`）。
 
 ---
 
@@ -530,17 +592,22 @@ sudo apt install mpg123
 ## 6. 项目结构与测试
 
 ```
-main.py                  # 程序入口（解析参数 + 交给界面层）
+main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-LICENSE                  # GPL-3.0 完整法律文本（**仅针对源代码**）+ 适用范围说明
+tests/                   # pytest 测试套件（200 项）
+LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
+NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
-  CC-BY-NC-SA-4.0.txt              # 图片资源（screenshots/）的许可全文
-  ICON-RIGHTS-RESERVED.txt         # 应用图标（icon.png）的保留权利声明
+  CC-BY-NC-SA-4.0.txt              # 文档与预览图的许可全文
+  ICON-NOTICE.txt                  # 应用图标的来源与使用说明
   python-qrcode-BSD-3-Clause.txt   # 内嵌第三方组件的许可证副本
-icon.png                 # 应用图标（保留所有权利，见 LICENSES/）
-about_icon.txt           # 图标的生成提示词记录（同上，保留所有权利）
+icon.png                 # 应用图标（AI 生成，见 LICENSES/ICON-NOTICE.txt）
+about_icon.txt           # 图标的生成提示词记录
 README.md                # 本文档（简体中文）
 README_EN.md             # 英文版文档
+CHANGELOG.md             # 更新日志
+SECURITY.md              # 安全问题与凭证泄露的报告方式
+pyproject.toml           # 项目元数据
 download/                # 默认下载目录（运行时创建，已 gitignore）
 tools/
   backend_test.py        # 真实播放后端测试（mpv / ffplay，各 11 项）
@@ -549,11 +616,16 @@ tools/
   tui_sim_test.py        # 进程内 TUI 仿真测试（布局/命令/翻页/登录，59 项断言）
   tui_test.py            # 伪终端(PTY)驱动的端到端测试（26 项，需 /dev/ptmx）
   build_exe.py           # 打包成单文件可执行程序（PyInstaller，产物 ~10 MB）
+  i18n_check.py          # 消息目录与源码一致性检查（CI 阻断）
+  check_version.py       # 版本号单一来源校验（CI 阻断）
+  check_commit_msg.py    # Conventional Commits 校验（CI 阻断）
   ffbin/                 # 可选：静态 ffmpeg（用于本地验证 ffplay 后端）
   asoundrc               # 可选：无声环境的 ALSA null 设备配置
 .github/
   workflows/
+    test.yml             # GitHub Actions：静态检查 + 测试 + 一致性 + 提交信息
     release.yml          # GitHub Actions：构建三平台可执行程序并发布 Release
+  ISSUE_TEMPLATE/        # 缺陷 / 功能 / 配置 三套 Issue 模板
 screenshots/             # 测试产生的屏幕快照
 ```
 
@@ -563,19 +635,24 @@ screenshots/             # 测试产生的屏幕快照
 
 | 模块 | 职责 |
 | ---- | ---- |
-| `constants` | 应用名 / 版本 / 接口地址 / 通用请求头 / weapi 固定参数 / 音质阶梯 / `APP_ROOT` |
+| `constants` | 应用名 / 接口地址 / 通用请求头 / weapi 固定参数 / 音质阶梯 / `APP_ROOT`（版本号转发自 `version`） |
+| `version` | 版本号的**唯一来源**（`__version__`），`constants` 与 `pyproject.toml` 都从这儿取 |
+| `cli` | 命令行参数解析 + `main()`（`main.py` 与 `python -m ncm_player` 都走这里） |
 | `textwidth` | 全角字符宽度、显示宽度截断 / 补齐 / 居中、时间与体积格式化、控制字符清洗 |
 | `theme` | 配色主题（彩色 / 单色）与 ANSI 颜色包装 |
-| `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / 配置目录解析 |
-| `crypto` | 纯标准库 AES-128-CBC / ECB、RSA 模幂、weapi 加密 |
+| `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / 配置目录解析 / 用户数据目录 |
+| `crypto` | AES-128-CBC / ECB（T 查表实现）、RSA 模幂、weapi 加密 + 可选的 C 加速后端 |
+| `decryptor` | NCM 解密的进程隔离：放子进程里算，不占主进程 GIL |
+| `security` | 凭证保护：敏感命令判定、历史清理、掩码输入、凭证解析 |
+| `providers/` | 音源抽象层：`base` 定义 `MusicProvider` 接口，`netease` 是网易云实现，注册表与工厂 |
 | `audio` | NCM（`CTENFDAM`）解密、音频格式识别、文件名与目录名清洗、音质回退阶梯 |
 | `cover` | 图片格式识别；mp3 写 ID3v2 `APIC`、flac 写 `METADATA_BLOCK_PICTURE` |
 | `client` | HTTP 客户端：Cookie 管理 + api / weapi 双通道、风控退避重试 |
 | `models` | `Song` / `Playlist` / `Artist` / `Album` / `ResultSet` / `LyricSheet` |
-| `api` | 网易云接口封装（`NcmApi`） |
+| `api` | 兼容垫片：`api.NcmApi` 现在指向 `NeteaseProvider`（老脚本仍能 import） |
 | `backends/` | 播放后端：`base` 抽象、`mpv` / `ffplay` / `mpg123` / `sim` 四种实现 |
 | `config` | 持久化配置（`config.json`） |
-| `engine` | 播放引擎：队列 / 播放模式 / 歌词 / 进度 / 预取 / 降级 |
+| `engine/` | 播放引擎（拆自原来 594 行的 `engine.py`）：`queue` 队列 / `lyrics` 歌词 / `cache` 缓存 / `backends` 内核 / `player` 编排 |
 | `ansi` | 带 ANSI 序列的宽度度量、截断、补齐、折行 |
 | `render` | 渲染部件：播放面板、歌词面板、进度条、边框盒、自适应布局 |
 | `app` | 应用核心：消息缓冲、事件队列、后台任务、命令分发 |
@@ -586,13 +663,16 @@ screenshots/             # 测试产生的屏幕快照
 | `qrcode/` | 内嵌 python-qrcode（`_vendor`）与终端二维码渲染（`render`） |
 | `i18n` | 多语言：locale 解析、语言登记表、`t()` 翻译入口 |
 | `locale/` | 消息目录：`en.py`（英语）、`zh_TW.py`（繁体，zh_TW / zh_HK 共用） |
-| `selftest` | 离线自检（14 项） |
+| `selftest` | 离线自检（16 项） |
 
 > 命令通过 `@command` 装饰器在导入时注册进 `commands.registry.COMMANDS` / `ALIASES`，
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 main.py --selftest              # 离线自检（14 项）
+python3 -m pytest -v                    # pytest 测试套件（200 项，CI 每次都跑）
+python3 main.py --selftest              # 离线自检（16 项）
+python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
+python3 tools/check_version.py          # 版本号单一来源（CI 阻断）
 python3 tools/download_test.py          # 下载功能离线测试（28 项）
 python3 tools/add_test.py               # add 加入歌单离线测试（28 项）
 python3 tools/tui_sim_test.py           # TUI 仿真：布局/命令/翻页/登录/加歌单（59 项）
@@ -603,10 +683,13 @@ python3 tools/resize_debug.py           # 诊断：resize 时子进程的输出
 python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送达
 ```
 
-截图预览：`screenshots/preview-wide.png`（140×40 宽屏双栏）、
-`screenshots/preview-narrow.png`（64×22 中屏堆叠）、
-`screenshots/preview-browse.png`（全屏翻页回看长输出）、
-`screenshots/preview-qr.png`（`login qr` 全屏二维码视图）。
+界面预览：
+
+| 64×22 中屏堆叠 | 全屏翻页回看长输出 | `login qr` 全屏二维码 |
+| --- | --- | --- |
+| ![](screenshots/preview-narrow.png) | ![](screenshots/preview-browse.png) | ![](screenshots/preview-qr.png) |
+
+（宽屏双栏的效果见页面顶部。）
 
 实现要点：
 
@@ -646,12 +729,15 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
 | 资源 | 范围 | 许可协议 | 全文 |
 | ---- | ---- | ---- | ---- |
 | **源代码** | `main.py` / `ncm_player/` / `tools/` | **GPL-3.0** | [LICENSE](LICENSE) |
-| **图片资源** | `screenshots/` 下的终端截图、预览图及对应 HTML / 文本渲染 | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
-| **应用图标** | `icon.png` 与 `about_icon.txt` | **保留所有权利** | [LICENSES/ICON-RIGHTS-RESERVED.txt](LICENSES/ICON-RIGHTS-RESERVED.txt) |
+| **文档与预览图** | `README*.md` 等文档，以及 `screenshots/preview-*.png` | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
+| **应用图标** | `icon.png` | 见 [LICENSES/ICON-NOTICE.txt](LICENSES/ICON-NOTICE.txt) | 同左 |
 | **第三方组件** | 内嵌的 `python-qrcode` | BSD-3-Clause | [LICENSES/python-qrcode-BSD-3-Clause.txt](LICENSES/python-qrcode-BSD-3-Clause.txt) |
 
-仓库根目录的 `LICENSE` **只针对源代码**；图片与图标适用各自独立的协议，
-请勿把 `LICENSE` 当作整个仓库的统一授权来理解。
+仓库根目录的 `LICENSE` **只针对源代码**；文档、预览图与图标适用各自的说明，
+请勿把 `LICENSE` 当作整个仓库的统一授权来理解。汇总见 [NOTICE](NOTICE)。
+
+> `screenshots/` 下的 `tui-*.txt` / `tui-*.html` 是测试输出，不作为项目资源发布，
+> 也不在 CC BY-NC-SA 4.0 的授权范围内。
 
 ### 源代码：GPL-3.0
 
@@ -676,9 +762,10 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
 
 完整法律文本见 [LICENSE](LICENSE)。
 
-### 图片资源：CC BY-NC-SA 4.0
+### 文档与预览图：CC BY-NC-SA 4.0
 
-`screenshots/` 目录下的终端截图（`preview-*.png`）及对应的 HTML / 文本渲染文件，
+本仓库的文档（`README.md` / `README_EN.md` / `CHANGELOG.md` 等）与
+`screenshots/` 下的界面预览图（`preview-*.png`），
 以 **CC BY-NC-SA 4.0**
 （Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International，
 署名-非商业性使用-相同方式共享 4.0 国际）发布，完整法律文本见
@@ -694,28 +781,15 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
 
 > CC 系列协议不是 OSI 认证的开源协议，因为它限制了商业使用。
 
-### 应用图标：保留所有权利
+### 应用图标
 
-`icon.png`（以及记录其生成提示词的 `about_icon.txt`）由 AI 图像生成模型生成，
-**著作权由作者保留，不适用 GPL-3.0，也不适用 CC BY-NC-SA 4.0**。
+`icon.png` 由 AI 图像生成模型生成（提示词记录见 `about_icon.txt`），
+不适用 GPL-3.0，也不在 CC BY-NC-SA 4.0 的授权范围内。
 
-无需另行授权即可使用的情况：
+* 可以：自由使用该图标指代或标识本项目，包括在本项目的衍生作品中一并分发；
+* 请不要：修改该图标（裁剪、加字、拼接等）后用于其它产品、服务或商业用途。
 
-* 在介绍、宣传、评论或教学等**非商业语境**下**按原样**使用该图标，
-  用于指代或标识本项目 SharkWave；
-* 在本项目的衍生作品中**按原样**保留该图标，并附上
-  [LICENSES/ICON-RIGHTS-RESERVED.txt](LICENSES/ICON-RIGHTS-RESERVED.txt)；
-* 整体分发本项目时一并携带该图标与上述声明文件。
-
-**明确禁止**：
-
-* 单独复制、单独分发或单独下载该图标；
-* 对该图标做任何修改（裁剪、拼接、描边、加字、加背景、再创作等）；
-* 将该图标用于与本项目无关的产品、服务、组织或个人；
-* 将该图标用作注册商标或商标标识，或以任何方式暗示作者背书、授权、赞助或认可；
-* 在商业用途中使用该图标，或将其纳入任何需要付费或产生收益的产品中。
-
-需要其它授权（例如商业产品打包、品牌标识）请通过 GitHub 仓库页面联系作者。
+需要其它授权请通过 GitHub 仓库页面联系作者。
 
 ### 第三方组件
 
@@ -733,11 +807,11 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
   后果（含账号风控、封禁、数据损失等）由使用者自行承担。
 * 登录凭证（`cookies.txt` 等）属于你的账号机密，请勿外传或随代码分发。
 * 应用图标由 AI 生成，可能与既有形象或商标近似，使用者应自行评估可用性。
+* 本项目需要粘贴账号登录凭证（MUSIC_U cookie）才能登录；凭证泄露等同于账号被盗，
+  报告方式见 [SECURITY.md](SECURITY.md)。
 
 ---
 
 > 本项目由 SharkeyWafu 开发，Copyright (c) 2026 SharkWave contributors.
-
-> 内容由 AI 辅助生成，可能不完全正确。
 
 > 我的 GitHub 主页：https://github.com/chbilixxq

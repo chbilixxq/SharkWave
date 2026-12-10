@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import os
 import sys
+
+# 版本号的唯一来源是 ncm_player/version.py（pyproject.toml 也从那里取值）。
+# 这里做**显式再导出**（as 同名），让 ruff 知道这是对外接口而不是没用到的导入。
 from .i18n import t
+from .version import APP_VERSION as APP_VERSION
 
 # --------------------------------------------------------------------------
 # 基本常量
 # --------------------------------------------------------------------------
 
 APP_NAME = t('SharkWave')
-APP_VERSION = "1.0.1"
 
 
 def _app_root() -> str:

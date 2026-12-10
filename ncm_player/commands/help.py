@@ -2,13 +2,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import Callable, List, Sequence, TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable, List, Sequence
 
+from ..constants import API_HOST, APP_NAME, APP_VERSION
+from ..i18n import list_sep, t
+from ..textwidth import disp_width
 from .helpers import out_width, reject_extra_args
 from .registry import ALIASES, COMMANDS, command
-from ..constants import API_HOST, APP_NAME, APP_VERSION
-from ..textwidth import disp_width
-from ..i18n import list_sep, t
+
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
