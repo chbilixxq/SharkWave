@@ -174,6 +174,11 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 > **Windows 杀软误报**：产物**未做代码签名**，部分杀毒软件（Defender / 火绒 / 360）
 > 可能把 `sharkwave.exe` 误报成 `Trojan:Win32/Wacatac` —— 这是 PyInstaller 引导程序
 > 的特征匹配，与程序代码无关。遇到误报请把文件加白名单，或改用源码运行。
+>
+> **已知限制**：把输出重定向到文件或管道时，Windows 的 stdout 会回落到 cp936，
+> 含特殊符号的命令（进度条、播放状态图标、二维码）可能因编码失败而中断。
+> **交互式控制台不受影响** —— Python 3.6 起控制台的输出编码已经是 UTF-8，
+> 受影响的只有脚本化 / 重定向用法。
 
 > **Linux 最低系统要求**：glibc 2.35 或更高（Ubuntu 22.04 / Debian 12 / Fedora 39
 > 及以上）。Linux 产物按 x86-64 **baseline** 指令集编译，不含 AVX2 / BMI2 / FMA，

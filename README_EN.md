@@ -179,6 +179,11 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 > tools (Defender / Huorong / 360) may flag `sharkwave.exe` as `Trojan:Win32/Wacatac`. That is a
 > signature match against the PyInstaller bootloader, unrelated to the application code. If it
 > happens, allow-list the file or run from source instead.
+>
+> **Known limitation**: when the output is redirected to a file or a pipe, stdout on Windows falls
+> back to cp936, and commands that emit special symbols (progress bars, status icons, the QR code)
+> may fail with an encoding error. The **interactive console is unaffected** — since Python 3.6 its
+> output encoding is already UTF-8, so only scripted / redirected usage is affected.
 
 > **Linux minimum requirements**: glibc 2.35 or newer (Ubuntu 22.04 / Debian 12 /
 > Fedora 39 and later). The Linux binary is compiled for the x86-64 **baseline** ISA
