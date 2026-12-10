@@ -58,6 +58,15 @@ jobs:
             binary: sharkwave
             python: "3.12"
             compiler: "setup-python"
+          # Windows 用目录模式（--onedir）打包，产物压缩成 zip 发布。
+          # 不加 --strip：Windows 没有 strip.exe；目录模式也不需要 objcopy
+          # 附加 PKG section，所以这一档完全用不到 binutils（Linux 档必须要）。
+          - os: windows-latest
+            name: Windows x86_64
+            artifact: sharkwave-windows-x86_64.zip
+            binary: sharkwave.exe
+            python: "3.12"
+            compiler: "setup-python"
 
     steps:
       - name: 检出代码
@@ -107,9 +116,9 @@ jobs:
 
       # macOS 保持用 setup-python：Apple Silicon 与 Intel runner 上
       # 官方 Python 均为 baseline 指令集，且 macOS 不存在 Linux 这类
-      # 大量老机器的兼容压力。
+      # 大量老机器的兼容压力。Windows 同样用 setup-python。
       - name: 设置 Python ${{ matrix.python }}
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -267,13 +276,90 @@ jobs:
           quit" | head -3
           done
 
+      # ------------------------------------------------------------------
+      # Windows：目录模式（--onedir）打包，压缩成 zip
+      #
+      # 为什么 Windows 不用 --onefile：
+      #   1. onefile 每次运行都把整个包解压到 %TEMP%\_MEIxxxxxx，
+      #      目录名每次都不同，Windows Defender 缓存不了扫描结果，
+      #      只能对着新目录全量扫一遍 —— 启动慢，NCM 解密子进程更慢；
+      #   2. 「自解压到临时目录」正是杀软启发式规则的重点匹配行为，
+      #      未签名的 onefile 产物被误报成 Trojan:Win32/Wacatac 的概率
+      #      明显高于目录模式；
+      #   3. onefile 要靠 objcopy 把 PKG 附加成 PE 自定义 section，
+      #      目录模式不需要 —— 这一档因此完全用不到 binutils。
+      #
+      # 代价：分发的是目录而不是单文件 → 压缩成 zip 发布。
+      # ------------------------------------------------------------------
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        run: |
+          python -m venv .build-venv
+          .build-venv\Scripts\python.exe -m pip install --upgrade pip
+          .build-venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
+          $pyArgs = @(
+            '--noconfirm'
+            '--clean'
+            '--onedir'
+            '--optimize'
+            '2'
+            '--name'
+            'sharkwave'
+            '--distpath'
+            'dist'
+            '--workpath'
+            'build'
+            '--specpath'
+            'build'
+            '--hidden-import'
+            'ncm_player.locale.en'
+            '--hidden-import'
+            'ncm_player.locale.zh_TW'
+          )
+          foreach ($m in @('tkinter', 'unittest', 'pydoc_data', 'test',
+                           'xml', 'xmlrpc', 'ftplib', 'telnetlib',
+                           'smtpd', 'imaplib', 'poplib', 'asyncio',
+                           'multiprocessing', 'curses', 'sqlite3',
+                           'turtle', 'wsgiref', 'pdb', 'cProfile',
+                           'profile', 'pstats', 'trace', 'timeit',
+                           'cgitb', 'doctest', 'distutils', 'setuptools',
+                           'pip', 'ensurepip', 'venv', 'site')) {
+            $pyArgs += '--exclude-module'
+            $pyArgs += $m
+          }
+          & .build-venv\Scripts\python.exe -m PyInstaller @pyArgs main.py
+          # 目录模式产物压成 zip：解压后根目录直接是 sharkwave.exe
+          Compress-Archive -Path dist\sharkwave\* `
+            -DestinationPath dist\sharkwave-windows-x86_64.zip
+          Get-ChildItem dist | Format-Table | Out-String
+
+      # 冒烟测试：确认打出来的包真能跑，且三语言都在。
+      - name: 冒烟测试（Windows）
+        if: runner.os == 'Windows'
+        run: |
+          & .\dist\sharkwave\sharkwave.exe --version
+          & .\dist\sharkwave\sharkwave.exe --selftest
+          # 用 ascii 编码的临时文件喂 stdin：避免 PowerShell 管道的
+          # UTF-16/BOM 把第一条命令变成乱码。
+          Set-Content -Path run.txt -Value "about`nquit" -Encoding ascii
+          foreach ($L in @('zh_CN', 'zh_TW', 'en')) {
+            $env:NCM_LANG = $L
+            Get-Content -Path run.txt -Raw |
+              & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
+              Select-Object -First 3
+          }
+
       # 各平台产物都叫 sharkwave，先改成带平台名的文件名，
       # 这样多个 artifact 合并下载时不会互相覆盖。
       #
       # 注意：这里**不能**再 chmod —— Linux 档的产物是容器以 root 写出的，
       # 宿主 runner 用户对它 chmod 会 EPERM（属主不是自己）。
       # 权限已在各自平台的打包步骤里设好了（容器内 chmod 755）。
+      #
+      # Windows 档跳过：产物在打包步骤里已经直接压成
+      # sharkwave-windows-x86_64.zip，不需要再改名。
       - name: 重命名产物
+        if: runner.os != 'Windows'
         run: |
           mv dist/sharkwave dist/${{ matrix.artifact }}
           ls -la dist/
@@ -286,9 +372,19 @@ jobs:
           if-no-files-found: error
 
       - name: 记录体积
+        if: runner.os != 'Windows'
         run: |
           echo "### 产物体积（${{ matrix.name }}）" >> $GITHUB_STEP_SUMMARY
           ls -la dist/ | grep -i sharkwave >> $GITHUB_STEP_SUMMARY
+
+      - name: 记录体积（Windows）
+        if: runner.os == 'Windows'
+        run: |
+          "### 产物体积（${{ matrix.name }}）" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          Get-ChildItem dist | Where-Object { $_.Name -like '*sharkwave*' } |
+            Format-Table Name, Length | Out-String |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
   release:
     name: 发布 Release
@@ -309,6 +405,7 @@ jobs:
             artifacts/sharkwave-linux-x86_64
             artifacts/sharkwave-macos-arm64
             artifacts/sharkwave-macos-x86_64
+            artifacts/sharkwave-windows-x86_64.zip
           generate_release_notes: true
           body: |
             ## SharkWave ${{ github.ref_name }}
@@ -320,11 +417,22 @@ jobs:
             | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后运行 |
             | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，可能需要在「系统设置 → 隐私与安全性」里放行 |
             | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
+            | Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**，解压后运行 `sharkwave.exe` |
 
             **Linux 最低系统要求**：glibc 2.35 或更高
             （Ubuntu 22.04 / Debian 12 / Fedora 39 及以上）。
             产物按 x86-64 baseline 指令集编译，不含 AVX2/BMI2/FMA，
             2013 年前后的老机器同样可以运行。
+
+            **Windows**：下载的是 zip，解压后根目录直接是 `sharkwave.exe`，
+            双击或命令行运行即可。这一档用**目录模式**打包（不在运行时解压），
+            启动更快、被杀软误报的概率也更低。产物**未做代码签名**，
+            少数杀毒软件可能报 `Trojan:Win32/Wacatac` —— 那是 PyInstaller
+            引导程序的特征匹配，与程序代码无关，加白名单即可。
+
+            **播放内核的平台适配**：`mpv` 与 `mpg123` 只适配 Linux / macOS；
+            `ffmpeg` 家族（`ffplay` / `ffmpeg`）三个平台都能用，Windows 上
+            推荐 `ffplay`。切换内核时程序会提示所选内核适配哪些平台。
 
             播放出声仍需系统里有 `mpv` / `ffplay` / `mpg123` 任意一个，
             没有时会自动降级为「模拟播放」（进度、歌词、队列照常，只是不出声）。
