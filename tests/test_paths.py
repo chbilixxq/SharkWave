@@ -73,6 +73,9 @@ def no_writable_candidate(monkeypatch):
     blocked = "/proc/definitely-not-writable"
     monkeypatch.setenv("NCM_CONFIG_DIR", blocked + "/x")
     monkeypatch.setenv("XDG_CONFIG_HOME", blocked + "/y")
+    # %APPDATA% 也是候选之一 —— 必须一起堵上，否则「全部候选都不可写」
+    # 这条断言在 Windows 上（以及设了 APPDATA 的环境里）会走偏。
+    monkeypatch.delenv("APPDATA", raising=False)
     monkeypatch.setenv("HOME", blocked + "/z")
     monkeypatch.setattr(util, "APP_ROOT", blocked + "/app-root")
     return blocked
@@ -117,6 +120,7 @@ def test_data_home_uses_xdg_data_home(monkeypatch, tmp_path):
 
 def test_data_home_falls_back_to_local_share(monkeypatch, tmp_path):
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     assert util.data_home("sharkwave") == os.path.join(
         str(tmp_path), ".local", "share", "sharkwave")
@@ -126,6 +130,57 @@ def test_data_home_honours_app_name(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     assert util.data_home("other") == os.path.join(str(tmp_path), "other")
     assert util.data_home("sharkwave") == os.path.join(str(tmp_path), "sharkwave")
+
+
+# --------------------------------------------------------------------------
+# Windows 惯例：%APPDATA% / %LOCALAPPDATA%
+#
+# 这两条候选**不做平台判定** —— 只看环境变量在不在。
+# 于是 Linux / macOS 上它们几乎不存在，落点完全不变；
+# Windows 上它们一定存在，落点就自然变成 Windows 惯例。
+# --------------------------------------------------------------------------
+
+def test_config_dir_uses_appdata(monkeypatch, tmp_path):
+    """没有 NCM_CONFIG_DIR / XDG_CONFIG_HOME 时走 %APPDATA%。"""
+    monkeypatch.delenv("NCM_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    appdata = tmp_path / "AppData" / "Roaming"
+    monkeypatch.setenv("APPDATA", str(appdata))
+    assert util.config_home() == os.path.join(str(appdata), "ncm-player")
+
+
+def test_config_dir_prefers_xdg_over_appdata(monkeypatch, tmp_path):
+    """显式设置的 XDG_CONFIG_HOME 优先于平台惯例。"""
+    monkeypatch.delenv("NCM_CONFIG_DIR", raising=False)
+    xdg = tmp_path / "xdg"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    assert util.config_home() == os.path.join(str(xdg), "ncm-player")
+
+
+def test_config_dir_prefers_ncm_config_dir_over_appdata(monkeypatch, tmp_path):
+    """NCM_CONFIG_DIR 优先级最高，任何平台上都一样。"""
+    target = tmp_path / "explicit"
+    monkeypatch.setenv("NCM_CONFIG_DIR", str(target))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    assert util.config_home() == str(target)
+
+
+def test_data_home_uses_localappdata(monkeypatch, tmp_path):
+    """没有 XDG_DATA_HOME 时走 %LOCALAPPDATA%。"""
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    local = tmp_path / "AppData" / "Local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    assert util.data_home("sharkwave") == os.path.join(str(local), "sharkwave")
+
+
+def test_data_home_prefers_xdg_over_localappdata(monkeypatch, tmp_path):
+    """显式设置的 XDG_DATA_HOME 优先于平台惯例。"""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    assert util.data_home("sharkwave") == os.path.join(str(tmp_path / "share"),
+                                                       "sharkwave")
 
 
 # --------------------------------------------------------------------------

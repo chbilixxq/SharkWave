@@ -78,8 +78,13 @@ def config_home() -> str:
 
         $NCM_CONFIG_DIR
         $XDG_CONFIG_HOME/ncm-player
+        $APPDATA/ncm-player             # Windows 惯例（%APPDATA%，漫游）
         ~/.config/ncm-player
         <程序目录>/.ncm-player        # 便携模式
+
+    Windows 上第三档会命中 ``%APPDATA%\\ncm-player``（通常是
+    ``C:\\Users\\<用户名>\\AppData\\Roaming\\ncm-player``），
+    与 Windows 其它软件的存放惯例一致。
 
     **候选链里没有临时目录**。以前最后一档是 ``$TMPDIR/ncm-player``，
     系统清理临时目录后配置、Cookie、设备标识会全部消失，用户只看到
@@ -95,6 +100,9 @@ def config_home() -> str:
     xdg = os.environ.get("XDG_CONFIG_HOME")
     if xdg:
         candidates.append(os.path.join(xdg, "ncm-player"))
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(os.path.join(appdata, "ncm-player"))
     home = os.path.expanduser("~")
     if home and home != "~":
         candidates.append(os.path.join(home, ".config", "ncm-player"))
@@ -123,17 +131,29 @@ def config_home_notice() -> str:
 
 
 def data_home(app_name: str = "sharkwave") -> str:
-    """用户数据目录（XDG 规范）：``$XDG_DATA_HOME/<app_name>``。
+    """用户数据目录。
+
+    解析顺序::
+
+        $XDG_DATA_HOME/<app_name>
+        $LOCALAPPDATA/<app_name>        # Windows 惯例（%LOCALAPPDATA%，本地）
+        ~/.local/share/<app_name>
+
+    Windows 上会命中 ``%LOCALAPPDATA%\\sharkwave``（通常是
+    ``C:\\Users\\<用户名>\\AppData\\Local\\sharkwave``）。
+    数据目录放本地盘（不随漫游），下载的大文件不会跟着同步到别的机器。
 
     下载目录默认落在这里，而不是程序目录 —— 程序目录可能是只读的
     （``/Applications``、``/usr/local/bin``），打包成单文件运行时还可能是
     PyInstaller / Nuitka 的临时解压目录。
     """
-    base = str(os.environ.get("XDG_DATA_HOME", "") or "").strip()
-    if not base:
-        home = os.path.expanduser("~")
-        if home and home != "~":
-            base = os.path.join(home, ".local", "share")
-    if not base:
-        return ""
-    return os.path.join(base, app_name)
+    xdg = str(os.environ.get("XDG_DATA_HOME", "") or "").strip()
+    if xdg:
+        return os.path.join(xdg, app_name)
+    local = str(os.environ.get("LOCALAPPDATA", "") or "").strip()
+    if local:
+        return os.path.join(local, app_name)
+    home = os.path.expanduser("~")
+    if home and home != "~":
+        return os.path.join(home, ".local", "share", app_name)
+    return ""
