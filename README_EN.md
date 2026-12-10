@@ -339,11 +339,22 @@ add 1               # pick the 1st song and list "my playlists"
 | Command | Description |
 | ---- | ---- |
 | `login qr` | **QR-code login**: opens a **full-screen QR view** (it owns the whole screen and is never cut off by the output pane); `q` returns while polling continues in the background, and running `login qr` again reopens it; when the terminal is too small or colour is disabled a login link is printed instead |
-| `login pass <phone>` | Phone-number login (the password is masked and never enters the history) |
-| `login email <email>` | E-mail login |
+| `login pass <phone>` | Phone-number login (the password is masked; the whole command line never enters the history) |
+| `login email <email>` | E-mail login (same: a command line carrying the address never enters the history) |
 | `login sms <phone> [code]` | **In-app SMS code login**: without a code it sends one first, then you type the code inside the player (international numbers such as `+852` are supported) |
 | `login cookie <MUSIC_U>` | Import a **session cookie from your browser** (copy `MUSIC_U` with F12; the whole string may be pasted) so the player is logged in |
 | `me` / `logout` | Account information / sign out |
+
+> **Neither credentials nor personal details end up in the history.** Commands such as
+> `login cookie` are never written to disk at all, and masked input is not echoed.
+> In a script, prefer the environment variable `NCM_MUSIC_U='...'` or feed the
+> credential in with `login cookie -` — neither writes to your shell history.
+>
+> Phone numbers, e-mail addresses and SMS codes are treated the same way: a command
+> line that carries them (e.g. `login pass 13800138000`) is never written to
+> `history.txt`, and plain-text ones left behind by older versions are cleaned up
+> on the first run after upgrading. Without arguments (`login pass`, `login sms`)
+> the line holds nothing personal, so it is kept as usual.
 
 ### Interface and miscellaneous
 `clear`, `view`, `theme color|mono`, `backend auto|mpv|ffmpeg|mpg123|sim`,
@@ -747,7 +758,13 @@ do not read `LICENSE` as a blanket licence for the whole repository. See [NOTICE
 for the summary.
 
 > The `tui-*.txt` / `tui-*.html` files under `screenshots/` are test output. They are not
-> released as project assets and are not covered by CC BY-NC-SA 4.0.
+> released as project assets, are not covered by CC BY-NC-SA 4.0, and are not tracked in git.
+
+> **The wheel / PyPI install does not embed the full licence text.** PEP 639's
+> `license-files` field requires setuptools ≥ 77, which in turn dropped Python 3.8;
+> this project still supports 3.8, and the two are mutually exclusive, so the field
+> is not declared. Treat the **`LICENSE` and `LICENSES/` texts in the source
+> repository** as authoritative.
 
 ### Source code: GPL-3.0
 

@@ -22,4 +22,11 @@ Copyright (c) 2026 SharkWave contributors
 screenshots/ 下的 tui-*.txt 与 tui-*.html 是测试输出，不作为项目资源发布，
 也不在 CC BY-NC-SA 4.0 的授权范围内。
 
+关于 wheel / PyPI 安装包：
+  pip install sharkwave 装出来的 wheel **不含许可证全文**。
+  原因是 PEP 639 的 license-files 字段要求 setuptools >= 77，
+  而 setuptools 77 已经不支持 Python 3.8；本项目仍承诺支持 3.8，
+  两者互斥，所以没有声明该字段。
+  请以本仓库内的 LICENSE（LICENSES/ 下的各协议全文）为准。
+
 本文件不涉及网易云音乐的内容、商标或接口授权；音乐内容的版权归原版权方所有。

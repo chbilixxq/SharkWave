@@ -333,16 +333,20 @@ add 1               # 选中第 1 首，列出「我的歌单」
 | 命令 | 说明 |
 | ---- | ---- |
 | `login qr` | **扫码登录**：进入**全屏二维码视图**（整屏独占、不会被输出窗口截断），`q` 返回后后台仍继续等待，再次 `login qr` 可重新打开；终端放不下或禁用彩色时自动给出登录链接 |
-| `login pass <手机号>` | 手机号登录（密码掩码输入，不进历史记录） |
-| `login email <邮箱>` | 邮箱登录 |
+| `login pass <手机号>` | 手机号登录（密码掩码输入；整行命令不进历史记录） |
+| `login email <邮箱>` | 邮箱登录（同上，带参数的整行不进历史记录） |
 | `login sms <手机号> [验证码]` | **应用内短信验证码登录**：不带码先发短信，程序内输入验证码完成登录（支持 `+852` 等国际号码） |
 | `login cookie <MUSIC_U>` | 导入**浏览器已登录的凭证**（F12 复制 MUSIC_U，可整段粘贴），让程序内直接登录 |
 | `me` / `logout` | 账号信息 / 退出登录 |
 
-> **凭证不会进历史记录**。`login cookie` 这类命令整行不落盘，
+> **凭证与个人信息都不会进历史记录**。`login cookie` 这类命令整行不落盘，
 > 掩码输入也不回显。想在脚本里用凭证，用环境变量
 > `NCM_MUSIC_U='...'`，或者 `login cookie -` 从标准输入喂进来 ——
 > 两种方式都不会写进 shell 的历史文件。
+>
+> 手机号、邮箱、短信验证码同理：`login pass 13800138000` 这类**带参数**的
+> 命令整行不写入 `history.txt`（旧版本留下的明文会在升级后被自动清理）。
+> 不带参数时（`login pass`、`login sms`）整行不含个人信息，正常保留。
 
 ### 界面与其它
 `clear`、`view`、`theme color|mono`、`backend auto|mpv|ffmpeg|mpg123|sim`、
@@ -743,7 +747,12 @@ python3 tools/pty_size_test.py          # 诊断：PTY 尺寸传播与信号送�
 请勿把 `LICENSE` 当作整个仓库的统一授权来理解。汇总见 [NOTICE](NOTICE)。
 
 > `screenshots/` 下的 `tui-*.txt` / `tui-*.html` 是测试输出，不作为项目资源发布，
-> 也不在 CC BY-NC-SA 4.0 的授权范围内。
+> 也不在 CC BY-NC-SA 4.0 的授权范围内（也不入库）。
+
+> **wheel / PyPI 安装包不含许可证全文**。PEP 639 的 `license-files` 字段要求
+> setuptools ≥ 77，而 setuptools 77 已不支持 Python 3.8；本项目仍承诺支持 3.8，
+> 两者互斥，因此没有声明该字段。安装包请以**源码仓库内的 `LICENSE` 与
+> `LICENSES/` 全文**为准。
 
 ### 源代码：GPL-3.0
 
