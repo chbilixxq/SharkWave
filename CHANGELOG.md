@@ -2,6 +2,60 @@
 
 本项目的重要改动都记录在这里。
 
+## v1.0.3
+
+这一版收掉一轮复盘发现的 8 条残余问题：1 条必须修（CI 红着）、
+5 条应该修、2 条可以缓。另有 README 的四处过时描述一并更正。
+
+### 安全
+
+- **手机号 / 邮箱 / 短信验证码不再进入历史记录**：`login pass 13800138000` /
+  `login sms 13800138000 123456` / `login email someone@example.com`
+  这类命令会把个人信息明文写进 `history.txt`。现在只要**带参数**就整行不落盘，
+  旧版本留下的明文也会在升级后被自动清理。
+  不带参数时（`login pass`、`login sms`）是交互式输入 —— 密码走掩码、
+  验证码在程序内单独一行输入，都不经过命令历史，因此照常保留。
+  密码本身依然是掩码输入、不回显。
+
+### 工程化
+
+- **修好红着的 CI**：Python 3.8 的 job 之前挂在 `setup-python` 阶段，
+  根因是 `ubuntu-latest` 已经指向 **Ubuntu 26.04**，而 setup-python 的 3.8
+  预编译构建只做到 24.04。现在把 3.8 单独钉在 `ubuntu-22.04` 上跑，
+  3.11 / 3.13 仍跟随 `ubuntu-latest`
+- **提交信息检查真的会跑了**：之前这个 job 只挂在 `pull_request` 上，
+  而仓库是单人开发、直接推 `main` 从不发 PR，等于一次都没执行过。
+  现在改成 `push` 时校验本次推送带进来的每个提交信息
+- **一致性检查补齐第三种入口**：job 名叫「三种入口都能跑」却只跑了两条，
+  漏了 `sharkwave --version`。现在补上，并**比对三种入口打印的版本号是否一致**
+  （`tools/check_version.py` 只校验文件，不校验运行时输出）
+
+### 文档
+
+- **预编译产物的资产名更正**：README 写的是 `.zip` 并要求 `unzip`，
+  但 CI 实际发布的是**裸二进制**（`softprops/action-gh-release` 直接上传，
+  中间没有打包步骤），照着 README 做会失败。现在文档向 CI 靠拢
+- **目录树里的 `download/` 一行已过期**：v1.0.2 起默认下载目录改到了
+  用户数据目录（`~/.local/share/sharkwave/download`），只有这一行还写着「默认」
+- **环境变量表补齐三项**：`NCM_DECRYPT_MODE` / `NCM_DECRYPT_MIN_BYTES` /
+  `NCM_I18N_STRICT` 之前只在源码里有，文档没写
+- **`tools/` 目录树补齐四个文件**：`check_isa.py` / `make_shots.py` /
+  `resize_debug.py` / `pty_size_test.py`
+- **注明 wheel 不含许可证全文**：PEP 639 的 `license-files` 要求 setuptools ≥ 77，
+  而它已不支持 Python 3.8，与本项目的 3.8 支持互斥，因此没有声明该字段。
+  现已在 `NOTICE` 与 README 中说明：安装包以源码仓库内的 `LICENSE` 与
+  `LICENSES/` 全文为准
+
+### 清理
+
+- **`screenshots/` 下的测试产物移出版本控制**：`tui-*.txt` / `tui-*.html`
+  是 `tools/make_shots.py` 等脚本的输出，没有任何人读取它们做比对，
+  却让 NOTICE 里「不作为项目资源发布」的声明显得矛盾。现在加进 `.gitignore`
+  并移出 git 跟踪；`preview-*.png` 是正式资源，保留
+- **`api.py` 兼容层补上说明**：目前只有 `tools/add_test.py` 与
+  `tests/test_providers.py` 两处在 import 它，属于自己人用的垫子，
+  不是对外承诺的 API —— 在文件里写清楚这点，以及什么条件下可以删掉它
+
 ## v1.0.2
 
 这一版集中处理了一轮代码评审提出的 15 个问题，从「安全」「性能」「播放内核」
