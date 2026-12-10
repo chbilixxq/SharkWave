@@ -1,7 +1,7 @@
 > ⚠️ This project was generated with AI assistance. The code and documentation may contain inaccuracies — please verify before use.
 > Music obtained through this project remains the property of its original copyright holders; please do not redistribute it or use it commercially.
 
->⚠️Windows users please note: The current build does not guarantee support for Windows, and Windows support will remain experimental for a long time to come. Windows users are not recommended to use the build!⚠️
+>⚠️Windows users please note: The current build does not guarantee support for Windows, and Windows support will remain experimental for a long time to come. Windows users are not recommended to use the build!
 
 # SharkWave
 
@@ -10,7 +10,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/python-3.8%2B-3C873A.svg" alt="Python 3.8+">
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg" alt="Linux | macOS">
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg" alt="Linux | macOS | Windows">
 </p>
 
 [English](README_EN.md) | **简体中文** ([README.md](README.md))
@@ -21,7 +21,7 @@ and it switches automatically between a *wide two-column*, *stacked* and *minima
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.2 Release**
+**Current version: v1.0.3 Release**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -60,6 +60,7 @@ python3 main.py
   - [Command syntax conventions](#command-syntax-conventions)
 - **[3. Interface Details](#3-interface-details)**
 - **[4. Configuration and Data](#4-configuration-and-data)**
+  - [Data storage paths per platform](#data-storage-paths-per-platform)
   - [4.1 Interface Language](#41-interface-language)
 - **[5. FAQ](#5-faq)**
 - **[6. Project Layout and Tests](#6-project-layout-and-tests)**
@@ -105,12 +106,27 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 
 ### Playback backends
 
-| Backend | Capabilities | Notes |
-| ---- | ---- | ---- |
-| `mpv` | pause / seek / volume / exact progress | **Recommended** — driven precisely through its IPC socket |
-| `ffmpeg` | pause / seek / volume (volume applies on restart) | The ffmpeg family: uses `ffplay` when it is installed, plain `ffmpeg` otherwise |
-| `mpg123` | pause / seek | Lightweight fallback |
-| `sim`  | everything | Simulated playback: no audio hardware, used by the test suite |
+| Backend | Capabilities | Supported platforms | Notes |
+| ---- | ---- | ---- | ---- |
+| `mpv` | pause / seek / volume / exact progress | Linux / macOS | **Recommended** — driven precisely through its IPC socket |
+| `ffmpeg` | pause / seek / volume (volume applies on restart) | Linux / macOS / Windows | The ffmpeg family: uses `ffplay` when it is installed, plain `ffmpeg` otherwise |
+| `mpg123` | pause / seek | Linux / macOS | Lightweight fallback |
+| `sim`  | everything | all platforms | Simulated playback: no audio hardware, used by the test suite |
+
+> **Platform support**: `mpv` and `mpg123` target Linux / macOS only; the ffmpeg family works on all
+> three. Whenever you switch backends the player prints which platforms the chosen backend supports —
+> a **static** note that never probes the current system, so on Windows you can see right away that
+> mpv does not apply, instead of finding out only after the probe fails.
+>
+> `mpv` is driven through a JSON IPC channel: an AF_UNIX socket file on Unix, a named pipe
+> (`\\.\pipe\...`) on Windows — two different IPC mechanisms, so **mpv is not covered on Windows
+> yet**. The fallback path lands on `ffplay`, which uses SDL and produces sound on Windows.
+>
+> **`ffmpeg` family differences across platforms**: `ffplay` bundles SDL and produces sound on all
+> three platforms; the fallback path that plays with plain `ffmpeg` when `ffplay` is missing has to
+> probe for an audio output device, and that probe currently **targets Linux only**
+> (`alsa` → `pulse` → `null`). On Windows that fallback path degrades to `null` (silence);
+> the `ffplay` path is unaffected.
 
 > Automatic fallbacks: ① a direct stream URL fails → the track is **downloaded to a local cache and played from there** (this also works around expired URLs, CDNs rejecting the UA, and ffmpeg crashing on some network streams); ② a backend fails repeatedly → the player switches to the next one.
 > The cache directory `cache/` (inside the config directory) keeps the 30 most recent tracks.
@@ -129,21 +145,45 @@ and falls back to auto-detection instead of silently switching to simulated play
 
 ### Pre-built executables
 
-If you would rather not install Python, grab a pre-built single-file binary (**no Python required**):
+If you would rather not install Python, grab a pre-built binary (**no Python required**):
 
-| Platform | File | Size |
+| Platform | File | Form |
 | ---- | ---- | ---- |
-| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
-| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
-| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
-| Windows x86_64 | `sharkwave-windows-x86_64.zip ` | ~9 MB |
-Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Each asset is a
-**single executable file** — make it executable and run it:
+| Linux x86_64 | `sharkwave-linux-x86_64` | single file, ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64` | single file, ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64` | single file, ~10 MB |
+| Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**, ~30 MB once extracted |
+
+Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. The three Unix
+assets are **single executable files** — make it executable and run it:
 
 ```bash
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
+
+The Windows asset is a **zip**. Extract it and run `sharkwave.exe` from the root of the extracted folder:
+
+```powershell
+Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
+.\sharkwave\sharkwave.exe
+```
+
+> **Why Windows ships a zip instead of a single exe**: the Windows build uses **one-directory
+> mode**. A single-file build extracts the whole bundle into `%TEMP%\_MEIxxxxxx` on every run,
+> and since that directory name changes each time Windows Defender cannot cache its scan result and
+> has to rescan everything. Extracting itself is also exactly the behaviour antivirus heuristics
+> key on, so an unsigned single-file binary is far more likely to be flagged as
+> `Trojan:Win32/Wacatac`. One-directory mode does not need the installer appended as a PE section
+> either, so the Windows build needs no binutils at all.
+>
+> **Antivirus false positives on Windows**: the binary is **not code-signed**, so some antivirus
+> tools (Defender / Huorong / 360) may flag `sharkwave.exe` as `Trojan:Win32/Wacatac`. That is a
+> signature match against the PyInstaller bootloader, unrelated to the application code. If it
+> happens, allow-list the file or run from source instead.
+>
+> **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirecting
+> output to a file or a pipe never fails with an encoding error — the same behaviour as Linux and macOS.
 
 > **Linux minimum requirements**: glibc 2.35 or newer (Ubuntu 22.04 / Debian 12 /
 > Fedora 39 and later). The Linux binary is compiled for the x86-64 **baseline** ISA
@@ -168,7 +208,7 @@ GitHub Actions does the building for you (see `.github/workflows/release.yml`):
 
 | Trigger | What happens |
 | ------- | ------------ |
-| Push a `v*` tag (e.g. `v1.0.2`) | Builds, then publishes to Releases with full release notes |
+| Push a `v*` tag (e.g. `v1.0.3`) | Builds, then publishes to Releases with full release notes |
 | Manual trigger (Actions page) | Builds only, with an optional UPX compression switch |
 | Pull request | Builds and runs the smoke tests to confirm CI is not broken |
 
@@ -412,8 +452,9 @@ The configuration directory is created automatically, in this order of preferenc
 
 1. `$NCM_CONFIG_DIR` (explicit override)
 2. `$XDG_CONFIG_HOME/ncm-player`
-3. `~/.config/ncm-player`
-4. `.ncm-player` next to the program (portable mode)
+3. `%APPDATA%\ncm-player` (Windows convention, roaming profile)
+4. `~/.config/ncm-player`
+5. `.ncm-player` next to the program (portable mode)
 
 > There is **no temporary directory** in that chain. It used to be the last
 > candidate, and once the system cleaned it up the configuration, cookies and
@@ -433,7 +474,8 @@ The configuration directory is created automatically, in this order of preferenc
 > codename; they are unrelated to the display name SharkWave and will not be renamed.
 
 The download directory defaults to **`download/` under the user data directory**
-(`~/.local/share/sharkwave/download`, override the base with `XDG_DATA_HOME`) and can be
+(Linux / macOS: `~/.local/share/sharkwave/download`, override the base with `XDG_DATA_HOME`;
+Windows: `%LOCALAPPDATA%\sharkwave\download`) and can be
 changed with `download dir <path>` (stored as `download_dir` in `config.json`; the directory
 is listed in `.gitignore`). The program directory may be read-only — and in a single-file
 build it is a temporary extraction directory — so downloads would not survive there.
@@ -449,6 +491,24 @@ Environment variables: `NCM_CONFIG_DIR` (override the configuration directory �
 `NCM_I18N_STRICT` (set to `1` to warn about message keys that cannot be found at runtime).
 
 ---
+
+### Data storage paths per platform
+
+| Purpose | Linux / macOS | Windows |
+| ---- | ---- | ---- |
+| Configuration directory | `~/.config/ncm-player` (override with `XDG_CONFIG_HOME`) | `%APPDATA%\ncm-player` (roaming) |
+| User data directory | `~/.local/share/sharkwave` (override with `XDG_DATA_HOME`) | `%LOCALAPPDATA%\sharkwave` (local) |
+| Download directory | `<user data directory>/download` | `<user data directory>\download` |
+| Playback cache | `<config directory>/cache` | `<config directory>\cache` |
+| Configuration files | `config.json` / `cookies.txt` / `device.json` / `history.txt` | same |
+
+> On Windows `%APPDATA%` is usually `C:\Users\<name>\AppData\Roaming` and `%LOCALAPPDATA%`
+> is `C:\Users\<name>\AppData\Local`. The configuration lives on the roaming profile (it
+> follows you to another machine); the data lives on the local disk (large downloads do not).
+>
+> All three environment variables override the defaults: `NCM_CONFIG_DIR` sets the
+> configuration directory, `XDG_CONFIG_HOME` / `XDG_DATA_HOME` set the XDG-style roots.
+> `NCM_CONFIG_DIR` always wins, on every platform.
 
 ## 4.1 Interface Language
 
@@ -611,7 +671,7 @@ the result is printed as usual, and a successful scan closes the view and saves 
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (200 checks)
+tests/                   # pytest suite (276 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -685,7 +745,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (200 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (276 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)
