@@ -11,10 +11,17 @@
 
 本模块提供三件事：
 
-1. :func:`is_sensitive_command` —— 判断一行命令是否携带凭证；
-2. :func:`redact_line` —— 把凭证替换成占位符（用于展示，不用于回显原文）；
+1. :func:`is_sensitive_command` —— 判断一行命令是否携带凭证或个人信息；
+2. :func:`redact_line` —— 把凭证 / 个人信息替换成占位符（用于展示，不用于回显原文）；
 3. :func:`credential_from_env` / :func:`read_credential_line`
    —— 让凭证可以**完全不经过命令行**，从环境变量或标准输入进来。
+
+除了凭证，手机号、邮箱、短信验证码同样不该明文留盘：
+``login pass 13800138000`` / ``login sms 13800138000 123456`` /
+``login email someone@example.com`` 都把这些个人信息写在命令行上，
+TUI 的 ``_save_history()`` 会原样追加进 ``history.txt``。
+这三种子命令**不带参数**时是安全的（密码走掩码、验证码在程序内单独一行
+输入，都不经过命令历史），所以只有带参数才算敏感。
 
 历史记录的策略是「敏感命令整行不落盘」，而不是「脱敏后落盘」：
 脱敏后的 ``login cookie ***`` 回车执行必然失败，留着只会误导用户；
@@ -33,6 +40,12 @@ from typing import List, Optional, Tuple
 #: 会携带凭证的子命令（与 ``commands/account.py`` 里 login 的分支保持一致）
 SENSITIVE_SUBCOMMANDS = ("cookie", "cookies", "token", "凭证")
 
+#: 会携带**个人信息**的子命令：手机号、邮箱、短信验证码。
+#: 只有**带参数**时才敏感 —— 不带参数时要么是交互式输入
+#: （密码掩码、验证码在程序内单独一行输入，走 ``prompt_secret``，
+#: 不经过命令历史），要么只是提示用法，整行不含任何个人信息。
+PERSONAL_SUBCOMMANDS = ("pass", "sms", "email")
+
 #: 会被判定为「登录类」的命令名（含中文别名）
 LOGIN_COMMANDS = ("login", "登录")
 
@@ -50,35 +63,56 @@ def _split(line: str) -> List[str]:
     return str(line or "").strip().split()
 
 
+def _login_parts(line: str) -> Tuple[str, ...]:
+    """取出 ``login <子命令> ...`` 的分段；不是 login 命令时返回空元组。"""
+    parts = _split(line)
+    if not parts or parts[0].lower() not in LOGIN_COMMANDS:
+        return ()
+    return tuple(parts)
+
+
+def _sensitive_kind(parts: Tuple[str, ...]) -> str:
+    """判定 login 子命令的敏感性。
+
+    返回 ``"credential"``（携带凭证）/ ``"personal"``（携带个人信息）/ ``""``（不敏感）。
+    """
+    if len(parts) < 2:
+        return ""
+    sub = parts[1].lower()
+    if sub in SENSITIVE_SUBCOMMANDS:
+        return "credential"
+    # pass / sms / email 只有带参数时才敏感：
+    # 不带参数是交互式输入或用法提示，整行不含任何个人信息
+    if sub in PERSONAL_SUBCOMMANDS and len(parts) > 2:
+        return "personal"
+    return ""
+
+
 def is_sensitive_command(line: str) -> bool:
-    """这行命令是否携带凭证。
+    """这行命令是否携带凭证或个人信息。
 
     判定规则：
 
     * ``login cookie`` / ``login token`` 及其别名 —— 必然携带凭证；
+    * ``login pass`` / ``login sms`` / ``login email`` **带参数**时 ——
+      手机号、邮箱、短信验证码会明文留在历史记录里；不带参数时不敏感
+      （交互式输入走 ``prompt_secret``，不经过命令历史）；
     * 任何含有 ``MUSIC_U=`` 的行 —— 整段 Cookie 粘贴，按携带凭证处理。
     """
-    parts = _split(line)
-    if not parts:
-        return False
-    cmd = parts[0].lower()
-    if cmd in LOGIN_COMMANDS:
-        sub = parts[1].lower() if len(parts) > 1 else ""
-        if sub in SENSITIVE_SUBCOMMANDS:
-            return True
+    if _sensitive_kind(_login_parts(line)):
+        return True
     return "MUSIC_U=" in str(line or "")
 
 
 def redact_line(line: str) -> str:
-    """把一行命令里的凭证替换成占位符（其余部分原样保留）。"""
-    parts = _split(line)
-    if not parts:
-        return str(line or "")
-    cmd = parts[0].lower()
-    if cmd in LOGIN_COMMANDS:
-        sub = parts[1].lower() if len(parts) > 1 else ""
-        if sub in SENSITIVE_SUBCOMMANDS:
-            return " ".join(parts[:2] + [REDACTED])
+    """把一行命令里的凭证 / 个人信息替换成占位符（其余部分原样保留）。"""
+    parts = _login_parts(line)
+    kind = _sensitive_kind(parts)
+    if kind == "credential":
+        return " ".join(parts[:2] + (REDACTED,))
+    if kind == "personal":
+        # 手机号 / 邮箱 / 验证码：参数逐个打码，保留命令结构
+        return " ".join(parts[:2] + (REDACTED,) * (len(parts) - 2))
     if "MUSIC_U=" in str(line or ""):
         return REDACTED
     return str(line)

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""凭证保护测试（评审第 1 条）。
+"""凭证与个人信息保护测试（评审第 1 条）。
 
-核心断言：**任何携带凭证的命令都不许进历史记录**。
+核心断言：**任何携带凭证或个人信息的命令都不许进历史记录**。
 
-只要这一条破了，``MUSIC_U`` 就会以明文永久留在磁盘上 ——
+只要凭证这一条破了，``MUSIC_U`` 就会以明文永久留在磁盘上 ——
 泄露它等于账号被接管。
+
+手机号、邮箱、短信验证码同理：它们不是登录凭证，但也属于个人信息，
+不该明文永久留盘。注意「不带参数」与「带参数」要区别对待：
+``login pass``（不带参数）只是让密码走掩码输入，整行不含个人信息；
+``login pass 13800138000`` 才把手机号写在了命令行上。
 """
 from __future__ import annotations
 
@@ -54,6 +59,75 @@ def test_pasted_cookie_header_is_detected():
     """整段 Cookie 粘贴（即使不是 login 命令）也算携带凭证。"""
     line = "MUSIC_U=abcdef0123456789; __csrf=xyz"
     assert security.is_sensitive_command(line) is True
+
+
+# --------------------------------------------------------------------------
+# 个人信息（手机号 / 邮箱 / 短信验证码）
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("line", [
+    "login pass 13800138000",
+    "login sms 13800138000",
+    "login sms 13800138000 123456",          # 验证码也在命令行上
+    "login sms +85212345678",
+    "login email someone@example.com",
+    "LOGIN SMS 13800138000",                  # 大写
+    "登录 sms 13800138000",                   # 中文别名
+    "login    pass    13800138000",           # 多余空格
+])
+def test_commands_carrying_personal_info_are_detected(line):
+    """手机号 / 邮箱 / 验证码写在命令行上时同样不许进历史。"""
+    assert security.is_sensitive_command(line) is True
+
+
+@pytest.mark.parametrize("line", [
+    "login pass",              # 不带参数：密码走掩码输入，不经过命令历史
+    "login sms",               # 不带参数：验证码在程序内单独一行输入
+    "login email",             # 不带参数：只是提示用法
+    "login qr",
+    "LOGIN PASS",
+    "登录 sms",
+])
+def test_login_without_arguments_is_not_sensitive(line):
+    """这三个子命令不带参数时整行不含个人信息，不算敏感。"""
+    assert security.is_sensitive_command(line) is False
+
+
+def test_sanitize_history_removes_phone_numbers():
+    """升级后旧历史里的手机号也会被清理掉。"""
+    lines = [
+        "search 海阔天空",
+        "login pass 13800138000",
+        "play 1",
+        "login sms 13800138000 123456",
+        "login email someone@example.com",
+        "login qr",
+    ]
+    out = security.sanitize_history(lines)
+    assert "13800138000" not in "\n".join(out)
+    assert "someone@example.com" not in "\n".join(out)
+    assert "123456" not in "\n".join(out)
+    assert "search 海阔天空" in out
+    assert "login qr" in out
+
+
+def test_redact_line_hides_personal_info():
+    out = security.redact_line("login pass 13800138000")
+    assert "13800138000" not in out
+    assert security.REDACTED in out
+    assert out.startswith("login pass")
+
+
+def test_redact_line_hides_verification_code():
+    out = security.redact_line("login sms 13800138000 123456")
+    assert "13800138000" not in out
+    assert "123456" not in out
+    assert out.startswith("login sms")
+
+
+def test_personal_subcommands_are_documented():
+    for name in ("pass", "sms", "email"):
+        assert name in security.PERSONAL_SUBCOMMANDS
 
 
 # --------------------------------------------------------------------------
