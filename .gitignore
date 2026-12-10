@@ -21,6 +21,11 @@ device.json
 # ---- 默认下载目录（音乐文件不入库）----
 download/
 
+# ---- 终端测试产物（tools/make_shots.py 等生成，随时可重建）----
+# 只有 preview-*.png 是项目资源（CC BY-NC-SA），tui-* 是测试输出
+screenshots/tui-*
+screenshots/resize_raw.txt
+
 # ---- 打包产物（tools/build_exe.py 生成）----
 build/
 dist/

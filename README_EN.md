@@ -645,7 +645,7 @@ tools/
     test.yml             # GitHub Actions: lint + test + consistency + commit message
     release.yml          # GitHub Actions: build executables for three platforms and publish a Release
   ISSUE_TEMPLATE/        # issue templates: bug / feature / config
-screenshots/             # screen snapshots produced by the tests
+screenshots/             # project assets: preview-*.png (tui-* are test output, not tracked)
 ```
 
 ### Module breakdown

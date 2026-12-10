@@ -636,7 +636,7 @@ tools/
     test.yml             # GitHub Actions：静态检查 + 测试 + 一致性 + 提交信息
     release.yml          # GitHub Actions：构建三平台可执行程序并发布 Release
   ISSUE_TEMPLATE/        # 缺陷 / 功能 / 配置 三套 Issue 模板
-screenshots/             # 测试产生的屏幕快照
+screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出，不入库）
 ```
 
 ### 模块划分
