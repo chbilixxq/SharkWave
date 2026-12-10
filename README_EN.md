@@ -131,15 +131,14 @@ If you would rather not install Python, grab a pre-built single-file binary (**n
 
 | Platform | File | Size |
 | ---- | ---- | ---- |
-| Linux x86_64 | `sharkwave-linux-x86_64.zip` | ~10 MB |
-| macOS (Apple Silicon) | `sharkwave-macos-arm64.zip` | ~10 MB |
-| macOS (Intel) | `sharkwave-macos-x86_64.zip` | ~10 MB |
+| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
 
-Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Each asset is a zip archive —
-unzip it, then `chmod +x`:
+Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. Each asset is a
+**single executable file** — make it executable and run it:
 
 ```bash
-unzip sharkwave-linux-x86_64.zip
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
@@ -431,7 +430,10 @@ Environment variables: `NCM_CONFIG_DIR` (override the configuration directory �
 `NCM_DEBUG` (print stack traces on command errors and resize debug output),
 `NCM_LANG` (force the interface language, equivalent to `--lang`),
 `NCM_MUSIC_U` (login credential — read from here it **never** enters your shell history),
-`NCM_CRYPTO_BACKEND` (crypto backend: `auto` / `python` / `cryptography` / `pycryptodome`).
+`NCM_CRYPTO_BACKEND` (crypto backend: `auto` / `python` / `cryptography` / `pycryptodome`),
+`NCM_DECRYPT_MODE` (where NCM decryption runs: `auto` / `process` / `inline`),
+`NCM_DECRYPT_MIN_BYTES` (minimum file size that triggers decryption in a subprocess, 8 MB by default),
+`NCM_I18N_STRICT` (set to `1` to warn about message keys that cannot be found at runtime).
 
 ---
 
@@ -610,7 +612,7 @@ README_EN.md             # this document
 CHANGELOG.md             # changelog
 SECURITY.md              # how to report security issues and credential leaks
 pyproject.toml           # project metadata
-download/                # default download directory (created at runtime, gitignored)
+download/                # legacy default location (now under the user data dir, see section 4; gitignored)
 tools/
   backend_test.py        # real playback backend tests (mpv / ffplay, 11 checks each)
   download_test.py       # offline download tests (NCM decryption / cover / lyrics / directories, 28 checks)
@@ -621,6 +623,10 @@ tools/
   i18n_check.py          # check the message catalogues against the source (CI blocker)
   check_version.py       # check that the version number has a single source (CI blocker)
   check_commit_msg.py    # check Conventional Commits messages (CI blocker)
+  check_isa.py           # verify the build carries no AVX2/BMI2/FMA (pre-release check)
+  make_shots.py          # produce terminal screenshots (screenshots/tui-*.html)
+  resize_debug.py        # diagnostics: child-process output during a resize
+  pty_size_test.py       # diagnostics: PTY size propagation and signal delivery
   ffbin/                 # optional: static ffmpeg (used to verify the ffplay backend locally)
   asoundrc               # optional: ALSA null device configuration for silent environments
 .github/

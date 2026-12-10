@@ -129,15 +129,14 @@ backend auto                               # 自动探测（默认）
 
 | 平台 | 文件 | 大小 |
 | ---- | ---- | ---- |
-| Linux x86_64 | `sharkwave-linux-x86_64.zip` | ~10 MB |
-| macOS (Apple Silicon) | `sharkwave-macos-arm64.zip` | ~10 MB |
-| macOS (Intel) | `sharkwave-macos-x86_64.zip` | ~10 MB |
+| Linux x86_64 | `sharkwave-linux-x86_64` | ~10 MB |
+| macOS (Apple Silicon) | `sharkwave-macos-arm64` | ~10 MB |
+| macOS (Intel) | `sharkwave-macos-x86_64` | ~10 MB |
 
-在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。下载得到的是 zip 包，
-解压后需要 `chmod +x`：
+在 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。下载得到的是**单个可执行文件**，
+赋执行权限后直接运行：
 
 ```bash
-unzip sharkwave-linux-x86_64.zip
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
@@ -428,7 +427,10 @@ add 1               # 选中第 1 首，列出「我的歌单」
 `NCM_DEBUG`（命令出错时打印堆栈、输出 resize 调试信息）、
 `NCM_LANG`（强制指定界面语言，等价于 `--lang`）、
 `NCM_MUSIC_U`（登录凭证，从这里读**不会**进 shell 历史）、
-`NCM_CRYPTO_BACKEND`（加密后端：`auto` / `python` / `cryptography` / `pycryptodome`）。
+`NCM_CRYPTO_BACKEND`（加密后端：`auto` / `python` / `cryptography` / `pycryptodome`）、
+`NCM_DECRYPT_MODE`（NCM 解密的位置：`auto` / `process` / `inline`）、
+`NCM_DECRYPT_MIN_BYTES`（触发子进程解密的最小文件字节数，默认 8 MB）、
+`NCM_I18N_STRICT`（设为 `1` 时，运行时查不到的消息键会告警）。
 
 ---
 
@@ -608,7 +610,7 @@ README_EN.md             # 英文版文档
 CHANGELOG.md             # 更新日志
 SECURITY.md              # 安全问题与凭证泄露的报告方式
 pyproject.toml           # 项目元数据
-download/                # 默认下载目录（运行时创建，已 gitignore）
+download/                # 旧版默认位置（现默认在用户数据目录，见第 4 节；已 gitignore）
 tools/
   backend_test.py        # 真实播放后端测试（mpv / ffplay，各 11 项）
   download_test.py       # 下载功能离线测试（NCM 解密/封面/歌词/目录，28 项）
@@ -619,6 +621,10 @@ tools/
   i18n_check.py          # 消息目录与源码一致性检查（CI 阻断）
   check_version.py       # 版本号单一来源校验（CI 阻断）
   check_commit_msg.py    # Conventional Commits 校验（CI 阻断）
+  check_isa.py           # 校验产物不含 AVX2/BMI2/FMA（发布前检查）
+  make_shots.py          # 生成终端截图（screenshots/tui-*.html）
+  resize_debug.py        # 诊断：resize 时子进程的输出
+  pty_size_test.py       # 诊断：PTY 尺寸传播与信号送达
   ffbin/                 # 可选：静态 ffmpeg（用于本地验证 ffplay 后端）
   asoundrc               # 可选：无声环境的 ALSA null 设备配置
 .github/
