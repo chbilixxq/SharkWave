@@ -21,7 +21,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.3.1 Release**
+**当前版本：v1.0.3.2 (v1.0.4 Pre-Release 2)**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
