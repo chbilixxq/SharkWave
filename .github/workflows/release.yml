@@ -63,15 +63,16 @@ jobs:
           # 附加 PKG section，所以这一档完全用不到 binutils（Linux 档必须要）。
           #
           # 【暂时下线】Windows 构建目前不参与发布（v1.0.4 起）。
-          # 原因：Windows 版的方向键（上下键）在控制台里读不出来，
-          # 详见 CHANGELOG v1.0.4；修好之前先不发布，免得用户拿到
-          # 一个「上下键不能用」的包。
+          # 原因：v1.0.4 发版时 Windows 版的方向键（上下键）在控制台里读不出来，
+          # 详见 CHANGELOG v1.0.4；那个缺陷已修好，并于 2026-12-11
+          # 在 Windows 真机验证通过（方向键与排版均正常），
+          # 下线的前置条件已消除 —— 去掉下面这一档的注释即可恢复构建。
           #
           # Windows 相关的**代码与脚本都保留**：
           #   * ncm_player/ui/winconsole.py（Windows 控制台适配）
           #   * tools/build_exe.py（打包脚本）
           # 下面这一档连同后面三个 Windows 步骤原样留着，
-          # 修好后把注释去掉即可恢复构建。
+          # 恢复时把注释去掉即可。
           #
           # - os: windows-latest
           #   name: Windows x86_64
@@ -304,7 +305,8 @@ jobs:
       # 代价：分发的是目录而不是单文件 → 压缩成 zip 发布。
       # ------------------------------------------------------------------
       # 【暂时下线】Windows 构建 v1.0.4 起不参与发布；
-      # 修好方向键后去掉下面这些注释即可恢复。
+      # 方向键缺陷已修好并于 2026-12-11 在 Windows 真机验证通过，
+      # 去掉下面这些注释即可恢复构建。
       #       - name: 打包（Windows）
       #         if: runner.os == 'Windows'
       #         run: |
@@ -353,7 +355,8 @@ jobs:
       #       # 这里再显式声明一次 —— 冒烟测试要覆盖的是「重定向到管道」这条路径，
       #       # Windows runner 的默认代码页是 cp1252，编不了中文。
       # 【暂时下线】Windows 构建 v1.0.4 起不参与发布；
-      # 修好方向键后去掉下面这些注释即可恢复。
+      # 方向键缺陷已修好并于 2026-12-11 在 Windows 真机验证通过，
+      # 去掉下面这些注释即可恢复构建。
       #       - name: 冒烟测试（Windows）
       #         if: runner.os == 'Windows'
       #         run: |
@@ -412,7 +415,8 @@ jobs:
           ls -la dist/ | grep -i sharkwave >> $GITHUB_STEP_SUMMARY
 
       # 【暂时下线】Windows 构建 v1.0.4 起不参与发布；
-      # 修好方向键后去掉下面这些注释即可恢复。
+      # 方向键缺陷已修好并于 2026-12-11 在 Windows 真机验证通过，
+      # 去掉下面这些注释即可恢复构建。
       #       - name: 记录体积（Windows）
       #         if: runner.os == 'Windows'
       #         run: |
@@ -462,8 +466,9 @@ jobs:
             | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，首次运行需在「隐私与安全性」里放行 |
             | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
 
-            > Windows 预编译包从 v1.0.4 起暂时不再发布（方向键在 Windows
-            > 控制台里读不出来的问题待修）。Windows 用户请用源码运行：
+            > Windows 预编译包从 v1.0.4 起暂时不再发布（发版时方向键在 Windows
+            > 控制台里读不出来的问题尚未验证修复；该缺陷已修好并于 2026-12-11
+            > 在 Windows 真机验证通过，构建随时可以恢复）。Windows 用户请用源码运行：
             > `git clone` 后 `python main.py`，详见
             > <https://github.com/chbilixxq/SharkWave#readme>。
 
