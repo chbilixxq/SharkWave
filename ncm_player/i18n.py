@@ -8,6 +8,10 @@ Linux 上依次读取 ``LC_ALL`` → ``LC_MESSAGES`` → ``LANG`` → ``LANGUAGE
 取第一个非空值作为 locale；另外可以用环境变量 ``NCM_LANG`` 强制指定
 （``main.py --lang`` 就是通过它生效的）。
 
+Windows 的 ``cmd.exe`` / PowerShell 默认不设置上述变量，因此会改走系统 API：
+``GetUserDefaultLocaleName()`` → ``locale.getdefaultlocale()`` → ANSI 代码页
+（``936`` / ``54936`` = 简体中文，``950`` = 繁体中文）。
+
 语言映射
 --------
 ======================  ==========
@@ -33,6 +37,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 import threading
 from typing import Any, Dict, Optional, Sequence
 
@@ -56,6 +61,16 @@ LOCALE_TO_LANG: Dict[str, str] = {
     "zh_cn": "zh_CN",
     "zh_tw": "zh_TW",
     "zh_hk": "zh_HK",
+    # 简体 / 繁体的其它写法（Windows 的 BCP-47 标签、新加坡 / 澳门变体等）
+    "zh_sg": "zh_CN",
+    "zh_hans": "zh_CN",
+    "zh_hans_cn": "zh_CN",
+    "zh_hans_sg": "zh_CN",
+    "zh_hant": "zh_TW",
+    "zh_hant_tw": "zh_TW",
+    "zh_hant_hk": "zh_HK",
+    "zh_hant_mo": "zh_HK",
+    "zh_mo": "zh_HK",
     "en": "en",
 }
 
@@ -140,6 +155,67 @@ def resolve_language_strict(locale: str) -> Optional[str]:
     return LOCALE_TO_LANG.get(base)
 
 
+#: Windows ANSI 代码页 -> locale（只登记有消息目录的语言）
+_ACP_LOCALES: Dict[int, str] = {
+    936: "zh_CN",        # 简体中文 GBK
+    54936: "zh_CN",      # GB18030
+    950: "zh_TW",        # 繁体中文 Big5
+}
+
+
+def _acp_locale(code_page: int) -> str:
+    """ANSI 代码页 -> locale；没有对应语言的代码页返回空串。"""
+    return _ACP_LOCALES.get(int(code_page or 0), "")
+
+
+def _windows_locale() -> str:
+    """Windows 上探测用户默认语言。
+
+    ``cmd.exe`` / PowerShell 默认不设置 ``LC_ALL`` / ``LANG`` 这类 POSIX
+    环境变量，只看环境变量的话 Windows 永远落到 ``DEFAULT_LANG``（英语）。
+    这里依次尝试：
+
+    1. ``kernel32.GetUserDefaultLocaleName()`` —— BCP-47 形式，如 ``"zh-CN"``；
+    2. 标准库 ``locale.getdefaultlocale()``；
+    3. ``kernel32.GetACP()`` 的 ANSI 代码页（``936`` = 简中、``950`` = 繁中）。
+
+    返回值交给 :func:`normalize_locale` / :func:`resolve_language` 解析；
+    全部失败时返回空串（由调用方回退默认语言）。
+    """
+    if sys.platform != "win32":
+        return ""
+    try:
+        import ctypes
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None:
+            buf = ctypes.create_unicode_buffer(128)
+            size = windll.kernel32.GetUserDefaultLocaleName(buf, len(buf))
+            if size > 1 and buf.value:
+                return buf.value
+    except Exception:
+        pass
+    try:
+        import locale as _locale
+        getter = getattr(_locale, "getdefaultlocale", None)
+        if getter is not None:
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                value = getter()[0]
+            if value:
+                return value
+    except Exception:
+        pass
+    try:
+        import ctypes
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None:
+            return _acp_locale(int(windll.kernel32.GetACP()))
+    except Exception:
+        pass
+    return ""
+
+
 def detect_locale() -> str:
     """按优先级读取当前终端的 locale；都没有时返回空串。"""
     override = os.environ.get(OVERRIDE_ENV, "").strip()
@@ -151,6 +227,9 @@ def detect_locale() -> str:
             continue
         # LANGUAGE 是冒号分隔的优先级列表，取第一项
         return raw.split(":", 1)[0].strip() if name == "LANGUAGE" else raw
+    # Windows 的 cmd / PowerShell 默认没有上面这些变量，改走系统 API
+    if sys.platform == "win32":
+        return _windows_locale()
     return ""
 
 
