@@ -18,10 +18,53 @@ POSIX 上原始模式靠 ``termios`` / ``tty``，Windows 上没有这两个模�
 """
 from __future__ import annotations
 
+import os
 import sys
 from typing import List, Optional
 
+try:  # ctypes.wintypes 在三大平台上都能导入，这里只是提前准备好
+    import ctypes
+    from ctypes import wintypes
+except Exception:  # pragma: no cover - 理论上不会发生
+    ctypes = None  # type: ignore[assignment]
+    wintypes = None  # type: ignore[assignment]
+
 IS_WINDOWS = sys.platform == "win32"
+
+# --------------------------------------------------------------------------
+# 控制台输入记录（INPUT_RECORD）
+# --------------------------------------------------------------------------
+# 只用到 EventType 和 bKeyDown 两个字段，但偏移必须和 Windows SDK 一致：
+#   INPUT_RECORD  { WORD EventType; KEY_EVENT_RECORD Event; }  → EventType@0, Event@4
+#   KEY_EVENT_RECORD { BOOL bKeyDown; WORD wRepeatCount; WORD wVirtualKeyCode;
+#                      WORD wVirtualScanCode; union uChar; DWORD dwControlKeyState; }
+# EventType == 1 表示 KEY_EVENT。
+if ctypes is not None and wintypes is not None:
+    class _KeyEventRecord(ctypes.Structure):  # type: ignore[misc]
+        # 类型刻意用定宽的 ctypes 类型，而不是 wintypes.BOOL / WORD / DWORD：
+        # 后者在 LP64 平台（Linux）上是 8 字节的 c_long，排出来的结构体
+        # 偏移和 Windows SDK 里的定义对不上。这里固定成 Windows 侧的大小。
+        _fields_ = [
+            ("bKeyDown", ctypes.c_int32),      # BOOL
+            ("wRepeatCount", ctypes.c_uint16),  # WORD
+            ("wVirtualKeyCode", ctypes.c_uint16),
+            ("wVirtualScanCode", ctypes.c_uint16),
+            ("uChar", ctypes.c_uint16),         # union { WCHAR UnicodeChar; WORD AsciiChar; }
+            ("dwControlKeyState", ctypes.c_uint32),   # DWORD
+        ]
+
+    class _InputRecord(ctypes.Structure):  # type: ignore[misc]
+        _fields_ = [
+            ("EventType", ctypes.c_uint16),     # WORD
+            ("Event", _KeyEventRecord),
+        ]
+else:  # pragma: no cover - 防御性分支
+    _KeyEventRecord = None  # type: ignore[assignment,misc]
+    _InputRecord = None  # type: ignore[assignment,misc]
+
+_KEY_EVENT = 1
+_STD_INPUT_HANDLE = -10
+_INVALID_HANDLE_VALUE = 0xFFFFFFFFFFFFFFFF
 
 # --------------------------------------------------------------------------
 # 特殊键 → ANSI 序列
@@ -100,15 +143,20 @@ class WinConsole:
 
     def _enable_vt(self) -> bool:
         """打开 ENABLE_VIRTUAL_TERMINAL_PROCESSING，让 ANSI 序列生效。"""
-        try:
-            import ctypes
-            from ctypes import wintypes
-        except Exception:
+        if ctypes is None or wintypes is None:
             return False
         try:
             kernel32 = ctypes.windll.kernel32          # type: ignore[attr-defined]
+            kernel32.GetStdHandle.restype = wintypes.HANDLE
+            kernel32.GetStdHandle.argtypes = [ctypes.c_uint32]
+            kernel32.GetConsoleMode.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32)]
+            kernel32.SetConsoleMode.argtypes = [
+                wintypes.HANDLE, ctypes.c_uint32]
             handle = kernel32.GetStdHandle(-11)        # STD_OUTPUT_HANDLE
-            mode = wintypes.DWORD()
+            if not handle or handle == _INVALID_HANDLE_VALUE:
+                return False
+            mode = ctypes.c_uint32()
             if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
                 return False
             new_mode = mode.value | _ENABLE_VIRTUAL_TERMINAL_PROCESSING
@@ -120,6 +168,64 @@ class WinConsole:
             return False
 
     # -- 按键读取 --------------------------------------------------------
+    def _pending_key(self) -> bool:
+        """输入缓冲区里是否还有待处理的按键。
+
+        优先用自己 Peek 输入记录的实现判断，而不是 ``msvcrt.kbhit()``：
+        有的 CRT 实现里 ``kbhit()`` 只统计"带 ASCII 字符"的按键事件，
+        而方向键的 INPUT_RECORD 里 UnicodeChar 为 0，会被整条漏掉 ——
+        表现就是方向键完全没反应（上下键找不回历史命令）。
+        Peek 不消费输入，所以和 ``msvcrt.getwch()`` 可以配合使用。
+        """
+        pending = self._peek_pending_key()
+        if pending is not None:
+            return pending
+        try:
+            import msvcrt
+            return bool(msvcrt.kbhit())
+        except Exception:
+            return False
+
+    def _peek_pending_key(self) -> Optional[bool]:
+        """Peek 控制台输入记录，判断是否还有 KEY_EVENT(bKeyDown=True)。
+
+        返回 None 表示"判断不了"（拿不到控制台句柄等），调用方应回退到
+        ``msvcrt.kbhit()``。
+        """
+        if ctypes is None or wintypes is None or _InputRecord is None:
+            return None
+        try:
+            kernel32 = ctypes.windll.kernel32          # type: ignore[attr-defined]
+            kernel32.GetStdHandle.restype = wintypes.HANDLE
+            kernel32.GetStdHandle.argtypes = [ctypes.c_uint32]
+            kernel32.GetNumberOfConsoleInputEvents.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32)]
+            kernel32.PeekConsoleInputW.argtypes = [
+                wintypes.HANDLE, ctypes.c_void_p, ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32)]
+            handle = kernel32.GetStdHandle(_STD_INPUT_HANDLE)
+            if not handle or handle == _INVALID_HANDLE_VALUE:
+                return None
+            count = ctypes.c_uint32()
+            if not kernel32.GetNumberOfConsoleInputEvents(
+                    handle, ctypes.byref(count)):
+                return None
+            if not count.value:
+                return False
+            buf = (_InputRecord * int(count.value))()
+            read = ctypes.c_uint32()
+            if not kernel32.PeekConsoleInputW(
+                    handle, ctypes.byref(buf), ctypes.sizeof(buf),
+                    ctypes.byref(read)):
+                return None
+            for i in range(int(read.value)):
+                rec = buf[i]
+                if rec.EventType == _KEY_EVENT and rec.Event.bKeyDown:
+                    return True
+            return False
+        except Exception:
+            return None
+
     def read_keys(self) -> List[str]:
         """读取当前可用的按键，返回 ANSI 序列 / 普通字符的字符串列表。
 
@@ -134,20 +240,32 @@ class WinConsole:
         out: List[str] = []
         while True:
             try:
-                if not msvcrt.kbhit():
+                if not self._pending_key():
                     break
                 ch = msvcrt.getwch()
             except Exception:
                 break
             if ch in ("\x00", "\xe0"):
-                # 特殊键：后面跟一个扫描码
+                # 特殊键（方向键等）：紧接着还有一个扫描码。
+                #
+                # 关键点：扫描码是 MSVCRT 缓存在**自己内部**的，
+                # msvcrt.kbhit() 看不到它（kbhit() 只看控制台输入队列）。
+                # 所以这里**绝不能**用 kbhit() 判断"还有没有下一个字符"——
+                # 一旦判定没有就 break，扫描码被丢掉，这个键就彻底没了
+                # （表现：Windows 上上下键找不回历史命令）。
+                # 必须无条件把扫描码读出来：MSVCRT 契约保证下一个
+                # getwch() 立刻返回它，不会阻塞。
                 try:
-                    if not msvcrt.kbhit():
-                        break
                     code = msvcrt.getwch()
                 except Exception:
                     break
-                out.append(_ANSI_BY_SCANCODE.get(code, ""))
+                seq = _ANSI_BY_SCANCODE.get(code)
+                if seq:
+                    out.append(seq)
+                else:
+                    # 未收录的扫描码：丢弃，但别像以前那样塞个空串进去
+                    # （空串等于静默吞键，排障时完全看不到线索）。
+                    self._debug("未识别的扫描码: %r" % (code,))
                 continue
             if ch == "\x03":                      # Ctrl-C：当成普通按键交给上层
                 out.append("\x03")
@@ -157,3 +275,13 @@ class WinConsole:
                 continue
             out.append(ch)
         return out
+
+    @staticmethod
+    def _debug(msg: str) -> None:
+        """调试信息：设了 NCM_DEBUG 才输出。"""
+        if os.environ.get("NCM_DEBUG"):
+            sys.stderr.write("[winconsole] %s\n" % msg)
+            try:
+                sys.stderr.flush()
+            except Exception:
+                pass

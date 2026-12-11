@@ -161,6 +161,109 @@ def test_winconsole_raw_mode_disables_processed_input(monkeypatch):
     assert modes[-1] & 0x0001 == 0, "ENABLE_PROCESSED_INPUT 必须被清掉"
 
 
+# -- Windows 方向键：扫描码不能被吞 ----------------------------------------
+#
+# MSVCRT 读特殊键（方向键等）时先返回 '\x00' 或 '\xe0'，扫描码由**下一次**
+# getwch() 给出 —— 它缓存在 CRT 内部，并不排在控制台输入队列里，所以
+# msvcrt.kbhit() 看不到它。以前这里用 kbhit() 判断"还有没有下一个字符"，
+# 一旦判定没有就 break，扫描码连同整个方向键被丢掉，表现就是
+# "Windows 上上下键找不回历史命令"。
+
+def _fake_msvcrt_split(monkeypatch, queue, buffered):
+    """模拟真实 MSVCRT：控制台队列里是前缀字节，扫描码在 CRT 内部缓冲。
+
+    ``kbhit()`` 只看得到 ``queue`` —— 和真机一致，看不到 ``buffered``。
+    """
+    fake = types.ModuleType("msvcrt")
+    q = list(queue)
+    buf = list(buffered)
+
+    def kbhit():
+        return bool(q)
+
+    def getwch():
+        if q:
+            return q.pop(0)
+        if buf:
+            return buf.pop(0)
+        raise OSError("no key available")
+
+    fake.kbhit = kbhit
+    fake.getwch = getwch
+    monkeypatch.setitem(sys.modules, "msvcrt", fake)
+    return fake
+
+
+def test_winconsole_arrow_up_survives_crt_internal_scan_code(monkeypatch):
+    """方向键的扫描码在 CRT 内部缓冲里，必须无条件读出来。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\xe0"], ["H"])   # H = 上
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    chunks = winconsole.WinConsole().read_keys()
+    assert chunks == ["\x1b[A"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "up")]
+    assert rest == b""
+
+
+def test_winconsole_arrow_down_survives_crt_internal_scan_code(monkeypatch):
+    """下方向键同理 —— 它是"找回历史命令"里最常用的那个。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\xe0"], ["P"])   # P = 下
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    chunks = winconsole.WinConsole().read_keys()
+    assert chunks == ["\x1b[B"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "down")]
+    assert rest == b""
+
+
+def test_winconsole_unknown_scan_code_is_dropped_not_emptied(monkeypatch):
+    """没收录的扫描码直接丢掉，但不许塞空串（空串等于静默吞键）。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\xe0"], ["\x01"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    chunks = winconsole.WinConsole().read_keys()
+    assert chunks == []
+    assert "" not in chunks
+
+
+def test_winconsole_normal_char_still_works(monkeypatch):
+    """普通字符不受影响。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["a", "b"], [])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    assert winconsole.WinConsole().read_keys() == ["a", "b"]
+
+
+def test_winconsole_input_record_layout_matches_windows_sdk():
+    """INPUT_RECORD / KEY_EVENT_RECORD 的内存布局必须与 Windows SDK 一致。
+
+    字段类型必须用定宽的 ctypes 类型：``wintypes.BOOL`` / ``DWORD`` 在
+    LP64 平台（Linux）上是 8 字节的 ``c_long``，排出来的偏移和 Windows
+    那边对不上，``PeekConsoleInput`` 读出来的就是乱码。
+    """
+    import ctypes
+
+    from ncm_player.ui import winconsole
+
+    assert ctypes.sizeof(winconsole._InputRecord) == 20
+    assert winconsole._InputRecord.Event.offset == 4
+    assert ctypes.sizeof(winconsole._KeyEventRecord) == 16
+    assert winconsole._InputRecord.EventType.offset == 0
+    assert winconsole._KeyEventRecord.bKeyDown.offset == 0
+
+
 # -- 评论页：进了发表输入态要能退出来 --------------------------------------
 
 def _make_ui():
