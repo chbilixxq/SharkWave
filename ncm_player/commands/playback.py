@@ -21,7 +21,7 @@ if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
 @command("play", t('播放（序号/全部/歌曲ID/关键词）'),
-         t('play [序号|all|歌曲ID|关键词]'), aliases=("p", t('播放')),
+         t('play [序号|all|歌曲ID|关键词]'), aliases=("p", "播放"),
          params=[
              (t('（省略）'), t('已暂停则继续播放；有队列则重播当前曲目；否则把当前列表载入队列')),
              (t('<序号>'), t('播放当前列表（搜索结果 / 歌单 / 专辑 / 队列）中的第 N 首')),
@@ -101,7 +101,7 @@ def cmd_play(app: Application, args: List[str], raw: str) -> None:
     eng.set_queue(res.items, start=0, source="search")
 
 
-@command("pause", t('暂停 / 继续'), "pause", aliases=("resume", "toggle", t('空格')),
+@command("pause", t('暂停 / 继续'), "pause", aliases=("resume", "toggle", "空格", "space"),
          detail=[t('在“播放中”和“已暂停”之间切换，不接受参数。'),
                  t('暂停会保留当前播放位置，继续时从原位置接上。'),
                  t('mpv / ffmpeg / mpg123 / 模拟内核都支持暂停。')],
@@ -145,7 +145,7 @@ def cmd_prev(app: Application, args: List[str], raw: str) -> None:
     app.engine.prev()
 
 
-@command("stop", t('停止播放'), "stop", aliases=(t('停止'),),
+@command("stop", t('停止播放'), "stop", aliases=("停止",),
          detail=[t('停止播放并释放播放内核子进程，队列与当前曲目保持不变。'),
                  t('停止后可以用 play 重新开始。')],
          examples=["stop"],
@@ -175,7 +175,7 @@ def cmd_retry(app: Application, args: List[str], raw: str) -> None:
 
 # -- 下载 ---------------------------------------------------------------
 
-@command("seek", t('跳转进度'), t('seek <+秒|-秒|秒|mm:ss|百分比>'), aliases=(t('跳转'),),
+@command("seek", t('跳转进度'), t('seek <+秒|-秒|秒|mm:ss|百分比>'), aliases=("跳转",),
          params=[
              (t('<+秒>'), t('从当前位置向后跳 N 秒，例：seek +30')),
              (t('<-秒>'), t('从当前位置向前跳 N 秒，例：seek -15')),
@@ -224,7 +224,7 @@ def cmd_seek(app: Application, args: List[str], raw: str) -> None:
         app.println(eng.seek_to(delta))
 
 
-@command("vol", t('调节音量'), "vol [0-100|+N|-N]", aliases=("volume", t('音量')),
+@command("vol", t('调节音量'), "vol [0-100|+N|-N]", aliases=("volume", "音量"),
          params=[
              (t('（省略）'), t('显示当前音量')),
              ("<0-100>", t('把音量设为绝对值，例：vol 80')),
@@ -254,7 +254,7 @@ def cmd_vol(app: Application, args: List[str], raw: str) -> None:
 
 
 @command("mode", t('播放模式'), "mode [list|one|seq|shuffle]",
-         aliases=(t('播放模式'),), subcmds=["list", "one", "seq", "shuffle"],
+         aliases=("播放模式",), subcmds=["list", "one", "seq", "shuffle"],
          params=[
              (t('（省略）'), t('显示当前播放模式')),
              ("list", t('列表循环：播到队尾回到队首')),
@@ -282,7 +282,7 @@ def cmd_mode(app: Application, args: List[str], raw: str) -> None:
 
 
 @command("list", t('查看播放队列（全部歌曲）'), "list [clear]",
-         aliases=("queue", "ls", t('播放列表')), subcmds=["clear"],
+         aliases=("queue", "ls", "播放列表"), subcmds=["clear"],
          params=[
              (t('（省略）'), t('列出队列中的全部歌曲，▶ 标记当前曲目')),
              ("clear", t('清空播放队列并停止播放')),

@@ -28,7 +28,7 @@ if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
     from ..models import Playlist, Song
 
-@command("top", t('排行榜'), t('top [序号]'), aliases=("toplist", t('排行榜')),
+@command("top", t('排行榜'), t('top [序号]'), aliases=("toplist", "排行榜", "charts"),
          params=[
              (t('（省略）'), t('列出全部排行榜')),
              (t('<序号>'), t('直接打开该榜单的曲目列表')),
@@ -55,7 +55,7 @@ def cmd_top(app: Application, args: List[str], raw: str) -> None:
 
 
 @command("pl", t('歌单（查看/播放）'), t('pl <序号|歌单ID> [play]'),
-         aliases=("playlist", t('歌单')),
+         aliases=("playlist", "歌单"),
          params=[
              (t('<序号>'), t('当前列表是歌单列表（top / rec / mine / search -t playlist）时取第 N 个')),
              (t('<歌单ID>'), t('大于 100000 的纯数字，直接按网易云歌单 ID 打开')),
@@ -172,7 +172,7 @@ def cmd_add(app: Application, args: List[str], raw: str) -> None:
     prompt_secret(app, t('请输入歌单序号：'), on_choice, secure=False)
 
 
-@command("artist", t('歌手详情与热门歌曲'), t('artist <序号|歌手ID>'), aliases=(t('歌手'),),
+@command("artist", t('歌手详情与热门歌曲'), t('artist <序号|歌手ID>'), aliases=("歌手",),
          params=[
              (t('<序号>'), t('当前列表是歌手列表（search -t artist）时取第 N 位')),
              (t('<歌手ID>'), t('大于 100000 的纯数字，直接按网易云歌手 ID 打开')),
@@ -208,7 +208,7 @@ def cmd_artist(app: Application, args: List[str], raw: str) -> None:
     print_songs(app, songs, 1, footer=t('play <序号> / play all 播放'))
 
 
-@command("album", t('专辑详情'), t('album <序号|专辑ID>'), aliases=(t('专辑'),),
+@command("album", t('专辑详情'), t('album <序号|专辑ID>'), aliases=("专辑",),
          params=[
              (t('<序号>'), t('当前列表是专辑列表（search -t album）时取第 N 张')),
              (t('<专辑ID>'), t('大于 100000 的纯数字，直接按网易云专辑 ID 打开')),
@@ -237,7 +237,7 @@ def cmd_album(app: Application, args: List[str], raw: str) -> None:
     print_songs(app, songs, 1, footer=t('play <序号> / play all 播放'))
 
 
-@command("daily", t('每日推荐'), "daily [pl]", aliases=(t('每日推荐'),), subcmds=["pl"],
+@command("daily", t('每日推荐'), "daily [pl]", aliases=("每日推荐",), subcmds=["pl"],
          params=[
              (t('（省略）'), t('每日推荐歌曲：列出并立即开始播放')),
              ("pl", t('每日推荐歌单：只列出歌单，用 pl <序号> 打开')),
@@ -268,7 +268,7 @@ def cmd_daily(app: Application, args: List[str], raw: str) -> None:
                 footer=t('next 切歌 · list 查看队列'))
 
 
-@command("fm", t('私人 FM'), "fm [trash]", aliases=(t('私人fm'),), subcmds=["trash"],
+@command("fm", t('私人 FM'), "fm [trash]", aliases=("私人fm",), subcmds=["trash"],
          params=[
              (t('（省略）'), t('拉一批私人 FM 歌曲，载入队列并开始播放')),
              ("trash", t('把当前曲目丢进垃圾桶并自动切到下一首')),
@@ -302,7 +302,7 @@ def cmd_fm(app: Application, args: List[str], raw: str) -> None:
                 footer=t('fm trash 丢弃当前歌曲'))
 
 
-@command("rec", t('推荐歌单'), "rec", aliases=("recommend", t('推荐')),
+@command("rec", t('推荐歌单'), "rec", aliases=("recommend", "推荐", "recommended"),
          detail=[t('列出 16 个个性化推荐歌单，记为“当前列表”。'),
                  t('用 pl <序号> 打开，或 pl <序号> play 直接播放。'),
                  t('未登录时返回的是通用热门推荐。')],
@@ -318,7 +318,7 @@ def cmd_rec(app: Application, args: List[str], raw: str) -> None:
     print_playlists(app, items, header=t('推荐歌单'), footer=t('pl <序号> 打开'))
 
 
-@command("mine", t('我的歌单（需登录）'), "mine", aliases=("my", t('我的')),
+@command("mine", t('我的歌单（需登录）'), "mine", aliases=("my", "我的"),
          detail=[t('列出当前账号创建与收藏的歌单（最多 100 个），记为“当前列表”。'),
                  t('用 pl <序号> 打开，或 pl <序号> play 直接播放。')],
          examples=["mine", "pl 1"],
@@ -335,7 +335,7 @@ def cmd_mine(app: Application, args: List[str], raw: str) -> None:
                     footer=t('pl <序号> 打开，或 pl <序号> play 直接播放'))
 
 
-@command("likes", t('我喜欢的音乐（需登录）'), "likes", aliases=(t('红心'), "love"),
+@command("likes", t('我喜欢的音乐（需登录）'), "likes", aliases=("红心", "love"),
          detail=[t('列出当前账号红心歌曲的全部曲目，记为“当前列表”。'),
                  t('超过 500 首时只取前 500 首，避免拖垮界面，表头会注明。'),
                  t('用 play <序号> / play all 播放，或 download all 下载。')],

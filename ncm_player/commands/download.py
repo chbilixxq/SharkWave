@@ -156,7 +156,7 @@ _DOWNLOAD_USAGE = (
 
 @command("download", t('下载歌曲 / 歌单 / 专辑（封面内嵌，歌词旁挂）'),
          _DOWNLOAD_USAGE,
-         aliases=("dl", t('下载')),
+         aliases=("dl", "下载"),
          subcmds=["current", "all", "pl", "al", "dir"],
          params=[
              (t('（省略）'), t('下载当前正在播放的歌曲')),

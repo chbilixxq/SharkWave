@@ -687,7 +687,7 @@ class TerminalUI:
         text = self.input_text
         parts = text.split(" ")
         if len(parts) == 1:
-            prefix = parts[0]
+            prefix = parts[0].lower()
             if not prefix:
                 return
             cands = sorted({c for c in list(COMMANDS) + list(ALIASES)
@@ -698,7 +698,8 @@ class TerminalUI:
             elif cands:
                 self.app.info(t('可补全：') + list_sep().join(cands[:8]))
             return
-        cmd = COMMANDS.get(parts[0]) or COMMANDS.get(ALIASES.get(parts[0], ""))
+        cmd = COMMANDS.get(parts[0].lower()) or COMMANDS.get(
+            ALIASES.get(parts[0].lower(), ""))
         subcmds = getattr(cmd, "subcmds", None) if cmd else None
         if subcmds:
             prefix = parts[-1]

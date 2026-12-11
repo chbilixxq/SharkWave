@@ -89,7 +89,7 @@ def parse_search_args(args: Sequence[str]) -> Tuple[str, str, int]:
 
 @command("search", t('搜索（默认单曲，可用 -t 指定歌手/专辑/歌单/歌词）'),
          _SEARCH_USAGE,
-         aliases=("s", t('搜索')),
+         aliases=("s", "搜索"),
          subcmds=["song", "artist", "album", "playlist", "lyric"],
          params=[
              (t('<关键词>'), t('必填。多个词用空格分隔，整体作为一个关键词')),

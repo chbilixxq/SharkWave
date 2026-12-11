@@ -37,7 +37,12 @@ def command(name: str, desc: str, usage: str = "", aliases: Sequence[str] = (),
         fn.see_also = list(see_also)  # type: ignore[attr-defined]
         COMMANDS[name] = fn
         for a in aliases:
-            ALIASES[a] = name
+            # 别名是「给机器看的」标识：统一小写注册，用户输入时也按小写查。
+            # 别名本身必须用字面量（不要过 t()），否则英文界面下会变成大写
+            # 开头的译文而查不到。
+            key = str(a).strip().lower()
+            if key:
+                ALIASES[key] = name
         return fn
     return deco
 

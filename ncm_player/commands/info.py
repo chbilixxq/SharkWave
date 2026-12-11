@@ -30,7 +30,7 @@ def _require_login(app: Application) -> int:
 
 # -- 歌词 / 信息 / 评论 ---------------------------------------------------
 
-@command("info", t('当前歌曲详情'), "info", aliases=("song", t('歌曲信息')),
+@command("info", t('当前歌曲详情'), "info", aliases=("song", "歌曲信息"),
          detail=[t('显示当前曲目的专辑、时长、歌曲 ID、MV、播放内核、音量、播放模式与进度。'),
                  t('有版权限制时额外显示 fee 字段（VIP 专享 / 付费）。'),
                  t('有缓存地址时显示实际播放码率，试听片段会标注。'),
@@ -74,7 +74,7 @@ def cmd_info(app: Application, args: List[str], raw: str) -> None:
 
 @command("lyric", t('歌词控制'),
          t('lyric [on|off|trans|roman|full|offset <±秒>]'),
-         aliases=("lrc", t('歌词')), subcmds=["on", "off", "trans", "roman", "full", "offset"],
+         aliases=("lrc", "歌词", "lyrics"), subcmds=["on", "off", "trans", "roman", "full", "offset"],
          params=[
              (t('（省略）'), t('打印当前歌词的上下文窗口（当前行前 8 行、后 15 行），当前行高亮')),
              ("on / off", t('歌词翻译显示开关：on 等同 trans 打开，off 等同关闭')),

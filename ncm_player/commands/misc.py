@@ -13,7 +13,7 @@ from .registry import command
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
-@command("view", t('全屏浏览输出历史（翻页）'), "view", aliases=("pager", t('浏览')),
+@command("view", t('全屏浏览输出历史（翻页）'), "view", aliases=("pager", "浏览", "browse"),
          detail=[t('进入全屏浏览视图，回看之前的输出内容。'),
                  t('按键：j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回。'),
                  t('列表类命令输出超过窗口高度时会自动切入浏览，无需手动执行。')],
@@ -31,7 +31,7 @@ def cmd_view(app: Application, args: List[str], raw: str) -> None:
     app.browse_offset = None        # 由界面定位到最新内容
 
 
-@command("clear", t('清空输出区'), "clear", aliases=("cls", t('清屏')),
+@command("clear", t('清空输出区'), "clear", aliases=("cls", "清屏"),
          detail=[t('清空屏幕上的历史输出，不影响播放、队列与当前列表。'),
                  t('想回看被清掉的内容已经来不及，建议先 view 浏览。')],
          examples=["clear"],
@@ -45,7 +45,7 @@ def cmd_clear(app: Application, args: List[str], raw: str) -> None:
 
 
 @command("theme", t('主题切换'), "theme [color|mono]", subcmds=["color", "mono"],
-         aliases=(t('主题'),),
+         aliases=("主题",),
          params=[
              (t('（省略）'), t('显示当前主题')),
              ("color", t('彩色输出（默认）')),
@@ -70,7 +70,7 @@ def cmd_theme(app: Application, args: List[str], raw: str) -> None:
 
 @command("backend", t('查看/切换播放内核'), "backend [auto|mpv|ffmpeg|mpg123|sim]",
          subcmds=["auto", "mpv", "ffplay", "ffmpeg", "mpg123", "sim"],
-         aliases=(t('内核'),),
+         aliases=("内核",),
          params=[
              (t('（省略）'), t('显示当前内核（含能力集）与本机可用的内核列表')),
              ("auto", t('自动探测（默认）：按 mpv → ffmpeg → mpg123 → sim 顺序选第一个能出声的')),
@@ -119,7 +119,7 @@ def cmd_backend(app: Application, args: List[str], raw: str) -> None:
 
 
 @command("provider", t('查看/切换音源'), "provider [名字]",
-         aliases=(t('音源'),),
+         aliases=("音源",),
          detail=[t('程序通过统一的音源接口取数据，网易云只是其中一个实现。'),
                  t('设置写入配置，下次启动生效（切换音源需要重建登录态与播放地址缓存）。')],
          examples=["provider", "provider netease"],
@@ -142,7 +142,7 @@ def cmd_provider(app: Application, args: List[str], raw: str) -> None:
 
 @command("quality", t('音质偏好'), "quality [lower|standard|higher|exhigh|hires|lossless]",
          subcmds=["lower", "standard", "higher", "exhigh", "hires", "lossless"],
-         aliases=(t('音质'),),
+         aliases=("音质",),
          params=[
              (t('（省略）'), t('显示当前音质偏好')),
              ("lower", "96 kbps"),

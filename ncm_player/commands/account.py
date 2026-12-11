@@ -193,7 +193,7 @@ def do_sms_login(app: Application, phone: str, code: str,
 
 @command("login", t('登录（扫码 / 短信验证码 / 密码 / 邮箱 / Cookie）'),
          t('login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]'),
-         aliases=(t('登录'),),
+         aliases=("登录",),
          subcmds=["qr", "sms", "pass", "email", "cookie"],         params=[
              (t('（省略）'), t('等同 login qr')),
              ("qr", t('扫码登录：进入全屏二维码视图，用网易云音乐 App 扫码')),
@@ -393,7 +393,7 @@ def cmd_login(app: Application, args: List[str], raw: str) -> None:
     app.println(t('    详情见 help login'), "gray")
 
 
-@command("logout", t('退出登录'), "logout", aliases=(t('登出'),),
+@command("logout", t('退出登录'), "logout", aliases=("登出",),
          detail=[t('调用服务端登出接口并清空本地账号信息。'),
                  t('配置目录里的 cookies.txt 会被更新为登出后的状态。')],
          examples=["logout"],
@@ -410,7 +410,7 @@ def cmd_logout(app: Application, args: List[str], raw: str) -> None:
     app.ok(t('已退出登录'))
 
 
-@command("me", t('查看账号信息'), "me", aliases=("whoami", t('账号')),
+@command("me", t('查看账号信息'), "me", aliases=("whoami", "账号", "account"),
          detail=[t('显示昵称、UID、VIP 等级与个性签名。'),
                  t('同时提示凭证文件（cookies.txt）的保存位置。')],
          examples=["me"],

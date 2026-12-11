@@ -146,7 +146,7 @@ def print_comments_plain(app: Application, song: Song) -> None:
 
 
 @command("comment", t('评论：全屏浏览全部 + 发表'), t('comment [序号]'),
-         aliases=("cm", t('评论')),
+         aliases=("cm", "评论", "comments"),
          params=[
              (t('（省略）'), t('打开当前播放歌曲的评论页')),
              (t('<序号>'), t('打开当前列表中第 N 首的评论页')),
