@@ -1,9 +1,8 @@
 > ⚠️ 本项目在 AI 辅助下开发，代码与文档可能存在不准确之处，使用前请自行核对。
 > 通过本项目获取的音乐内容，版权归原版权方所有，请勿传播或用于商业用途。
 
-> ⚠️ **Windows 用户注意**：从 v1.0.4 起**不再发布 Windows 预编译包**（方向键在
-> Windows 控制台里读不出来的问题尚待真机验证）；Windows 用户请改用源码运行
-> （`git clone` 后 `python main.py`）。Windows 支持在可预见的未来仍将保持实验性。
+> ⚠️ **Windows 用户注意**：从 v1.0.4 起**不再发布 Windows 预编译包**；Windows 用户请改用源码运行
+> （`git clone` 后 `python main.py`）。需要在环境变量中存在ffmpeg和python。Windows 支持在可预见的未来仍将保持实验性。
 
 # SharkWave
 

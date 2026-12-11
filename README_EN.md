@@ -1,9 +1,8 @@
 > ⚠️ This project was developed with AI assistance. The code and documentation may contain inaccuracies — please verify before use.
 > Music obtained through this project remains the property of its original copyright holders; do not redistribute it or use it commercially.
 
-> ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published** (reading the arrow keys
-> from a Windows console is still being verified on real hardware); please run from source
-> (`git clone`, then `python main.py`). Windows support will remain experimental for the foreseeable future.
+> ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published**; please run from source
+> (`git clone`, then `python main.py`). Ffmpeg and python need to be present in the environment variables. Windows support will remain experimental for the foreseeable future.
 
 # SharkWave
 
