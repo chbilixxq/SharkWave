@@ -86,19 +86,25 @@ class Song:
         return base
 
     def row(self, index: int, width: int) -> str:
-        """列表中的一行：序号 / 歌名 / 时长。"""
+        """列表中的一行：序号 / 歌名 / 歌手 / 时长。
+
+        列宽全部按**显示列数**算（全角字符占 2 列），并且每一行的总列数
+        完全一样 —— 否则歌名一长，歌手列和时长列就会整体错开一格。
+        """
         num = f"{index:>3}."
         dur = fmt_time(self.duration_s)
-        left = slice_disp(f"{self.name}", max(4, width - 3 - len(dur) - 2 - 8))
-        right = f"{self.artist}"
-        gap = width - disp_width(num) - disp_width(left) - disp_width(dur) - 4
+        # 歌手列右对齐在时长前面：先截断歌手，再按实际列数给歌名留位置
+        artist_max = max(0, min(width - 18, width // 3))
+        right = slice_disp(self.artist, artist_max) if self.artist else ""
+        right_w = disp_width(right)
+        name_max = max(4, width - 14 - right_w)
+        left = slice_disp(self.name, name_max)
         line = f"{num} {left}"
-        if gap > 1 and right:
-            line += " " * (gap - disp_width(right)) + slice_disp(right, max(0, gap - 1))
-        else:
-            line += " " + slice_disp(right, max(0, gap - 1)) if gap > 1 else ""
-        line += f" {dur}"
-        return slice_disp(line, width)
+        if right:
+            gap = max(1, (width - 8) - disp_width(line) - right_w)
+            line += " " * gap + right
+        line += " " + dur
+        return line
 
 
 @dataclass
@@ -174,6 +180,8 @@ class Artist:
         pad = width - disp_width(line) - disp_width(right)
         if pad > 0:
             line += " " * pad + right
+        else:
+            line = slice_disp(line + " " + right, width)
         return line
 
 
@@ -214,6 +222,8 @@ class Album:
         pad = width - disp_width(line) - disp_width(right)
         if pad > 0:
             line += " " * pad + right
+        else:
+            line = slice_disp(line + " " + right, width)
         return line
 
 
