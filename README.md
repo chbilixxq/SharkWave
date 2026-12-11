@@ -179,6 +179,12 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 >
 > **输出编码**：程序启动时会把 stdout 与 stderr 统一归一化到 UTF-8，
 > 所以重定向到文件或管道也不会因编码失败而中断 —— 与 Linux / macOS 行为一致。
+>
+> **Windows 语言与排版**：程序会按系统区域自动识别界面语言
+> （简体中文 / 繁体中文 / English），`cmd.exe` / PowerShell 下无需手动设置
+> `LANG`；同时会按控制台代码页调整盒绘边框与进度条的字符宽度，
+> CJK 环境下列表栏 / 歌词栏不会再错位或把右边框顶出画面。
+> 若终端设置特殊，可用 `NCM_AMBIGUOUS_WIDTH=1|2` 手动指定歧义宽度字符占几列。
 
 > **Linux 最低系统要求**：glibc 2.35 或更高（Ubuntu 22.04 / Debian 12 / Fedora 39
 > 及以上）。Linux 产物按 x86-64 **baseline** 指令集编译，不含 AVX2 / BMI2 / FMA，
@@ -475,7 +481,8 @@ Windows 是 `%LOCALAPPDATA%\sharkwave\download`），
 `NCM_CRYPTO_BACKEND`（加密后端：`auto` / `python` / `cryptography` / `pycryptodome`）、
 `NCM_DECRYPT_MODE`（NCM 解密的位置：`auto` / `process` / `inline`）、
 `NCM_DECRYPT_MIN_BYTES`（触发子进程解密的最小文件字节数，默认 8 MB）、
-`NCM_I18N_STRICT`（设为 `1` 时，运行时查不到的消息键会告警）。
+`NCM_I18N_STRICT`（设为 `1` 时，运行时查不到的消息键会告警）、
+`NCM_AMBIGUOUS_WIDTH`（歧义宽度字符按 `1` 或 `2` 列渲染；默认在 Windows 上按控制台代码页自动探测）。
 
 ---
 
@@ -502,10 +509,14 @@ Windows 是 `%LOCALAPPDATA%\sharkwave\download`），
 程序在启动时读取终端的 locale 环境变量决定界面语言，优先级从高到低：
 `--lang` → `NCM_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `LANGUAGE`。
 
+Windows 的 `cmd.exe` / PowerShell 默认不设置这些变量，此时程序会直接向系统查询
+用户默认语言（`GetUserDefaultLocaleName`），取不到再回退到 ANSI 代码页 ——
+所以 Windows 上通常**不需要**手动设 `LANG` 也能显示中文界面。
+
 | locale | 语言 |
 | ------ | ---- |
-| `zh_CN` | 简体中文 |
-| `zh_TW` / `zh_HK` | 繁體中文 |
+| `zh_CN` / `zh_SG` | 简体中文 |
+| `zh_TW` / `zh_HK` / `zh-Hant-*` | 繁體中文 |
 | `en` / `en_*` | English |
 | 其它任何取值 | 回退到 English |
 
@@ -552,8 +563,9 @@ Available languages:
   所以新增语言时未翻译的条目会自动显示英文。
 * 新增语言只需三步：在 `i18n.LANGUAGES` / `LOCALE_TO_LANG` / `CATALOG_MODULE`
   里登记，再补一份 `locale/<语言>.py`。
-* 命令的中文别名（如 `下载`、`播放列表`）在英文界面下会换成对应译文，
-  但 `download` / `dl` 这类英文命令名始终可用。
+* 命令别名是**语言无关的小写字面量**：中文别名（`下载`、`播放列表`、`排行榜` …）
+  在任何界面语言下都能用，英文别名（`dl`、`playlist`、`charts`、`browse` …）也是固定的，
+  不会再随界面语言被翻译或失效。
 
 ---
 
@@ -567,6 +579,17 @@ sudo apt install mpv        # 推荐
 sudo apt install ffmpeg     # 提供 ffplay
 sudo apt install mpg123
 ```
+
+**Windows 上界面语言不对、总是英语？**
+新版本会直接读取 Windows 的系统语言（不再依赖 `LANG` / `LC_ALL`），
+简体中文系统显示简体、繁体系统显示繁体。如果仍不对，检查「设置 → 时间和语言 →
+语言和区域」里的首选语言，或用 `--lang zh_CN` / `NCM_LANG=zh_CN` 强制指定。
+
+**Windows 上列表栏 / 歌词栏错位、歌词栏边缘消失？**
+这是 CJK 控制台把盒绘符号（`│─╭`）、进度条（`█`）等「歧义宽度」字符渲染成
+**2 列**导致的，新版本已按控制台代码页自动适配。若在 Windows Terminal 里
+自行开启过 `experimental.rendering.forceAmbiguousWidth`，可用
+`NCM_AMBIGUOUS_WIDTH=2`（或 `1`）手动对齐字符宽度。
 
 **提示“无法播放 / 暂无版权 / VIP 专享”？**
 部分歌曲受版权或会员限制。可用 `quality standard` 降到 128k 再 `retry`；
@@ -659,7 +682,7 @@ sudo apt install mpg123
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（276 项）
+tests/                   # pytest 测试套件（361 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -738,7 +761,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（276 项，CI 每次都跑）
+python3 -m pytest -v                    # pytest 测试套件（361 项，CI 每次都跑）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）

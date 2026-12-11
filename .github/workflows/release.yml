@@ -419,40 +419,74 @@ jobs:
       - name: 创建 Release
         uses: softprops/action-gh-release@v2
         with:
+          name: SharkWave ${{ github.ref_name }}
           files: |
             artifacts/sharkwave-linux-x86_64
             artifacts/sharkwave-macos-arm64
             artifacts/sharkwave-macos-x86_64
             artifacts/sharkwave-windows-x86_64.zip
+          # body 是「下载 / 系统要求 / 运行说明」的稳定模板；
+          # GitHub 会把自动生成的提交与 PR 变更列表追加在 body 之后。
+          # 两者职责不重叠：更新日志的真值在 CHANGELOG.md，body 里不要手写一份。
           generate_release_notes: true
           body: |
-            ## SharkWave ${{ github.ref_name }}
+            # SharkWave ${{ github.ref_name }}
 
-            预编译可执行程序，无需安装 Python。
+            纯 Python 标准库实现的网易云音乐终端播放器 · 预编译版，无需安装 Python。
 
-            | 平台 | 文件 | 说明 |
+            ## 下载
+
+            | 平台 | 文件 | 形式 |
             | ---- | ---- | ---- |
-            | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后运行 |
-            | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，可能需要在「系统设置 → 隐私与安全性」里放行 |
+            | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后直接运行 |
+            | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，首次运行需在「隐私与安全性」里放行 |
             | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
-            | Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**，解压后运行 `sharkwave.exe` |
+            | Windows x86_64 | `sharkwave-windows-x86_64.zip` | zip，解压后运行根目录的 `sharkwave.exe` |
 
-            **Linux 最低系统要求**：glibc 2.35 或更高
-            （Ubuntu 22.04 / Debian 12 / Fedora 39 及以上）。
-            产物按 x86-64 baseline 指令集编译，不含 AVX2/BMI2/FMA，
-            2013 年前后的老机器同样可以运行。
+            ### Linux / macOS
 
-            **Windows**：下载的是 zip，解压后根目录直接是 `sharkwave.exe`，
-            双击或命令行运行即可。这一档用**目录模式**打包（不在运行时解压），
-            启动更快、被杀软误报的概率也更低。产物**未做代码签名**，
-            少数杀毒软件可能报 `Trojan:Win32/Wacatac` —— 那是 PyInstaller
-            引导程序的特征匹配，与程序代码无关，加白名单即可。
+            ```bash
+            chmod +x sharkwave-linux-x86_64
+            ./sharkwave-linux-x86_64
+            ```
 
-            **播放内核的平台适配**：`mpv` 与 `mpg123` 只适配 Linux / macOS；
-            `ffmpeg` 家族（`ffplay` / `ffmpeg`）三个平台都能用，Windows 上
-            推荐 `ffplay`。切换内核时程序会提示所选内核适配哪些平台。
+            ### Windows
 
-            播放出声仍需系统里有 `mpv` / `ffplay` / `mpg123` 任意一个，
-            没有时会自动降级为「模拟播放」（进度、歌词、队列照常，只是不出声）。
+            ```powershell
+            Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
+            .\sharkwave\sharkwave.exe
+            ```
 
-            > 本项目由 AI 辅助生成，请自行核对后再使用。
+            ## 系统要求
+
+            - **Linux**：glibc 2.35 或更高（Ubuntu 22.04 / Debian 12 / Fedora 39 及以上）。
+              产物按 x86-64 baseline 指令集构建，不含 AVX2 / BMI2 / FMA，
+              2013 年前后的老机器同样可以运行。
+            - **macOS**：未做代码签名，首次运行可能提示「无法验证开发者」，
+              到「系统设置 → 隐私与安全性」点「仍要打开」即可。
+            - **Windows**：未做代码签名，个别杀毒软件可能误报
+              `Trojan:Win32/Wacatac`（PyInstaller 引导程序的特征匹配，与程序代码无关），
+              加入白名单即可。程序会自动读取系统语言，并适配 CJK 控制台的字符宽度。
+
+            ## 运行说明
+
+            - 可执行程序**不自带**播放内核：出声仍需系统里有
+              `mpv` / `ffplay` / `mpg123` 任意一个；都没有时会自动降级为
+              「模拟播放」——进度、歌词、队列照常工作，只是不出声。
+            - `mpv` 与 `mpg123` 只适配 Linux / macOS；Windows 推荐使用 `ffplay`。
+              切换内核时程序会提示所选内核适配哪些平台。
+            - 首次运行会在用户配置目录生成 `config.json`；
+              登录凭证保存在同一目录下的 `cookies.txt`，请勿外传。
+
+            ## 文档与反馈
+
+            - 使用说明：[README（简体中文）](https://github.com/chbilixxq/SharkWave/blob/main/README.md) · [README (English)](https://github.com/chbilixxq/SharkWave/blob/main/README_EN.md)
+            - 完整更新日志：[CHANGELOG.md](https://github.com/chbilixxq/SharkWave/blob/main/CHANGELOG.md)
+            - 问题反馈：[Issues](https://github.com/chbilixxq/SharkWave/issues)
+
+            > 本项目由 AI 辅助生成，代码与文档可能存在不准确之处，请自行核对后再使用。
+            > 使用本项目获取的音乐内容，版权归原版权方所有，请勿传播或用于商业用途。
+
+            ---
+
+            *下方为 GitHub 根据提交记录自动生成的变更列表。*

@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 15400 行 / 62 个模块 + `main.py` + `tests/` 12 个文件 + `tools/` 13 个脚本 |
-| 命令数 | 37 条命令 / 60 个别名 |
+| 代码规模 | `ncm_player/` 约 15600 行（实测 15620 行 / 62 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 15 个文件 + `tools/` 13 个脚本 |
+| 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 276 项（`tests/`）+ `--selftest` 16 项 + `tools/` 下 5 个离线测试脚本 |
+| 测试 | pytest 361 项（`tests/` 15 个文件；无加速后端时 356 passed + 5 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -101,12 +101,16 @@ SharkWave/
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（276 项，CI 每次都跑）
+├── tests/                   # pytest 套件（361 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
+│   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
+│   ├── test_backends.py     # 播放后端契约（可用性探测 / 能力降级 / 回退链）
 │   ├── test_crypto.py       # AES NIST 向量 + 后端一致性 + weapi
 │   ├── test_security.py     # 凭证不进历史、脱敏、三条输入通道
 │   ├── test_paths.py        # 配置目录 / 数据目录 / 下载目录
 │   ├── test_i18n.py         # locale 解析 + 消息目录零缺口
+│   ├── test_keys.py         # 按键解析 + ESC 两义性 + 评论页输入态能退出
+│   ├── test_textwidth.py    # 歧义宽度判定 + 边框/进度条按列排版
 │   ├── test_engine.py       # 队列 / 歌词 / 缓存 / 编排层的公开 API
 │   ├── test_providers.py    # 音源注册表 / 工厂 / 抽象接口
 │   ├── test_cli.py          # 参数解析 + 三种入口 + 版本号单一来源
@@ -152,7 +156,14 @@ main.py
 ```
 
 - **禁止** `commands/` 反向 import `app.py`；命令只通过传入的 `app` 参数使用应用。
-- **禁止** `ui/` 依赖 `commands/`；UI 只调用 `app.execute()`。
+  （现状：10 个命令模块都在 `TYPE_CHECKING` 块里 `from ..app import Application`，
+  运行时无环。）
+- **原则上** `ui/` 不依赖 `commands/`；UI 只调用 `app.execute()`。
+  现状有 **3 处例外**（新增 UI 代码时不要照抄，也不要再多加）：
+  - `ui/terminal.py:29` → `from ..commands.comment import comment_page_lines, load_comments, send_comment`
+  - `ui/terminal.py:30` → `from ..commands.registry import ALIASES, COMMANDS`
+  - `qrcode/render.py:11` → `from ..commands.helpers import out_width`
+  （`ui/__init__.py` 只导出 `prompt_secret`，就是为了避开这个环。）
 - `constants.py` 只依赖 `i18n.t`，不依赖任何业务模块。
 
 ---
@@ -234,7 +245,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 
 解析工具在 `commands/helpers.py`：`resolve_playlist_id` / `resolve_album_id` / `resolve_artist_id` / `song_context`。
 
-### 2.5 现有命令一览（37 条 / 60 别名）
+### 2.5 现有命令一览（37 条 / 68 别名）
 
 | 命令 | 别名 | 用法 |
 | --- | --- | --- |
@@ -276,7 +287,15 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | `view` | `pager` `浏览` | `view` |
 | `vol` | `volume` `音量` | `vol [0-100\|+N\|-N]` |
 
-**中文别名不走 `t()`** —— 它们是标识符不是文案，翻译会导致「加 入」这种带空格的坏别名。
+**别名的约定**：别名一律是**小写字面量**，不过 `t()`，也不随界面语言变化。
+`registry.command()` 统一按小写注册，`app.execute()` 与 Tab 补全也按小写查，
+所以 `Charts` / `CHARTS` / `charts` 都能命中 `top`。
+
+- 中文别名（`排行榜`、`歌单`、`歌词` …）在**任何界面语言**下都照常可用；
+- 英文别名（`charts`、`browse`、`lyrics`、`recommended`、`space` …）是固定字面量，
+  不会再出现「英文界面下别名被翻译成大写开头、小写化后查不到」的问题；
+- 别名不能含空格（`line.split()` 会把它截断），也不要和别的命令名撞车；
+- 约束由 `tests/test_aliases.py` 钉住。
 
 ---
 
@@ -396,6 +415,7 @@ def request(self, path, data=None, weapi=False, method=None,
 | 键 | 默认 | 取值 | 含义 |
 | --- | --- | --- | --- |
 | `backend` | `"auto"` | `auto`/`mpv`/`ffmpeg`/`mpg123`/`sim` | 播放内核（`ffmpeg` 是 `ffplay` 的别名） |
+| `provider` | `"netease"` | 音源提供方名 | 音源抽象层，见 `ncm_player/providers/`（`provider` 命令可切换） |
 | `quality` | `"exhigh"` | `lower`/`standard`/`higher`/`exhigh`/`hires`/`lossless` | 音质偏好 |
 | `volume` | `80` | 0–100 | 音量 |
 | `mode` | `"list"` | `list`/`one`/`seq`/`shuffle` | 播放模式 |
@@ -421,6 +441,7 @@ def request(self, path, data=None, weapi=False, method=None,
 | `NCM_DECRYPT_MODE` | NCM 解密方式：`auto` / `process` / `inline` |
 | `NCM_DECRYPT_MIN_BYTES` | 超过多少字节才走进程隔离（默认 8 MB） |
 | `NCM_I18N_STRICT` | 设为 1 时，消息键查不到会往 stderr 告警 |
+| `NCM_AMBIGUOUS_WIDTH` | 强制歧义宽度字符按几列渲染：`1` 或 `2`。不设时 Windows 按控制台代码页自动探测（CJK 代码页=2），其它平台=1 |
 | `COLUMNS` / `LINES` | 终端尺寸（无 TTY 时的兜底） |
 | `LC_ALL` / `LC_MESSAGES` / `LANG` / `LANGUAGE` | locale 探测 |
 
@@ -578,7 +599,11 @@ LIST_SEP       = {"en": ", ", "zh_CN": "、", "zh_TW": "、", "zh_HK": "、"}
 > 新增语言 = 两张表各加一条 + 补一份 `ncm_player/locale/<语言>.py`。
 
 locale 优先级：`--lang` → `NCM_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `LANGUAGE`。
+Windows 的 `cmd.exe` / PowerShell 默认不设这些变量，此时改走系统 API：
+`GetUserDefaultLocaleName()`（BCP-47，如 `zh-CN`）→ `locale.getdefaultlocale()`
+→ ANSI 代码页（`936`/`54936` = 简中，`950` = 繁中）。
 `resolve_language()` 静默回退；`resolve_language_strict()` 识别不了返回 `None`（用于 `--lang` 校验）。
+`zh_SG` / `zh-Hans-*` / `zh-Hant-*` / `zh-MO` 这些变体都已在 `LOCALE_TO_LANG` 里登记。
 
 > **语言必须在导入任何调用 `t()` 的模块之前定下来。**
 > 消息键在**导入期**就定型了（命令注册表的 `@command` 装饰器是典型例子），
@@ -687,8 +712,14 @@ app.pump_events()          # 取回后台结果
 ### 8.2 界面
 
 - `ui/terminal.py`：TUI。三种布局随终端宽度自动切换
-  - 宽屏双栏（≥ ~110 列）/ 中屏堆叠 / 窄屏极简
+  - 宽屏双栏（≥ 96 列）/ 中屏堆叠（≥ 64 列）/ 窄屏极简
+    （阈值在 `ncm_player/render.py:178` `adaptive_layout()`，**不是** 110 列）
   - 三个全屏视图：浏览（`view` / PgUp）、二维码（`login qr`）、评论（`comment`）
+  - **歧义宽度**：East_Asian_Width=A 的字符（盒绘 `│─╭`、进度条 `█`、`▶`、`…`）
+    在 CJK Windows 控制台里占 **2 列**，其它终端占 1 列。判定在
+    `textwidth.ambiguous_width()`（Windows 按控制台代码页自动探测，
+    `NCM_AMBIGUOUS_WIDTH=1|2` 可覆盖）。画边框 / 进度条 / 分隔线必须用
+    `textwidth.repeat_disp()` 按**列数**换算，不能写 `ch * n`。
 - `ui/plain.py`：PlainUI，无 ANSI、逐行输出，适合管道与脚本
 - `ui/prompt.py`：`prompt_secret(app, label, callback, secure=True)`
   - `secure=True` 密码掩码（`login pass`）
@@ -698,10 +729,24 @@ app.pump_events()          # 取回后台结果
 
 `parse_input(buffer) -> (List[KeyEvent], 剩余字节)`
 
-- `KeyEvent(kind="char", char=...)` 或 `KeyEvent(kind="key", name=...)`
+- `KeyEvent(kind="kind_char", char=...)` 或 `KeyEvent(kind="key", name=...)`
+  （**注意**：字符事件的 kind 是 `"kind_char"`，不是 `"char"`；`keys.py:14` 的 docstring
+  仍写着旧的 `char / key`，以代码为准）
 - 特殊键名：`up` `down` `left` `right` `home` `end` `delete` `pgup` `pgdn` `insert`
-  `shift-tab` `enter` `backspace` `tab` `eof`
+  `shift-tab` `enter` `backspace` `tab` `esc` `eof`
 - Ctrl 键：`ctrl-a` `ctrl-c` `ctrl-d` `ctrl-e` `ctrl-l` `ctrl-n` `ctrl-p` `ctrl-u` `ctrl-w`
+
+**ESC 的两义性**（`keys.py`）：`ESC` 既是独立按键，也是 CSI 序列（方向键等）的前缀，
+字节层面无法区分。约定是：`parse_input` 遇到**缓冲区末尾的孤立 ESC** 时
+**不消费它**，而是留在「未消费的字节」里；调用方（`ui/terminal.py` 的读键线程）
+再等 `keys.ESC_TIMEOUT`（0.05 秒）：
+
+- 这段时间内来了后续字节 → 说明它是某个序列的前缀，拼起来重新解析；
+- 没来 → 调 `keys.flush_esc()` 判定成 `KeyEvent("key", name="esc")`。
+
+POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向键是按扫描码
+**合成**出来的完整 ANSI 串（`ui/winconsole.py`），`getwch()` 返回的孤立 `'\x1b'`
+只可能是 Esc 键本身。
 
 常用交互键：`q`/`esc` 退出全屏视图 · `PgUp`/`ctrl-b` 回看输出 · `ctrl-l` 重绘 · `g` 跳到最顶部。
 
@@ -738,22 +783,31 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 276 项
+python3 -m pytest -v                # 361 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
+> 361 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **356 passed + 5 skipped**，跳过的 5 项是
+> 1 项 crypto 的加速后端参数集 + 4 项需联网/真实播放内核的 `tools/*_test.py`。
+> 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
+
 | 文件 | 覆盖 |
 | --- | --- |
+| `tests/test_aliases.py` | 别名全小写 / 无空格 / 指向已注册命令；英文界面下 `charts`、`account`、`lyrics` 等能命中 |
+| `tests/test_backends.py` | 播放后端契约：可用性探测、能力降级、回退链 |
 | `tests/test_crypto.py` | AES NIST 向量、纯 Python 与加速后端逐字节一致、weapi 往返 |
 | `tests/test_security.py` | 敏感命令判定、历史清理、掩码输入、`NCM_MUSIC_U` / 标准输入两条通道 |
 | `tests/test_paths.py` | 配置目录候选链、数据目录、下载目录；**断言绝不兜底到临时目录** |
 | `tests/test_i18n.py` | locale 解析、语言登记、消息目录零缺口、`tools/i18n_check.py` 跑通 |
+| `tests/test_keys.py` | 按键解析（CSI / UTF-8 截断 / Ctrl 键）、ESC 两义性判定、Windows 控制台模式位、评论页输入态能退出 |
 | `tests/test_engine.py` | 队列 / 歌词 / 缓存 / 编排层的公开 API 语义 |
 | `tests/test_providers.py` | 音源注册表、工厂、抽象接口、兼容垫片 |
 | `tests/test_cli.py` | 参数解析、三种入口、版本号单一来源 |
 | `tests/test_selftest.py` | 内置自检的 pytest 包装 |
-| `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest |
+| `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest（2 个离线工具 CI 必跑，4 个联网/重工具默认 skip） |
 | `tests/test_compat.py` | 内嵌二维码源码的 3.8 降级、stdout/stderr 编码归一化 |
+| `tests/test_textwidth.py` | 歧义宽度判定（1/2 列切换、Windows 代码页探测）、边框与进度条按列排版 |
 
 `tests/conftest.py` 里的 `isolated_config` fixture 负责把
 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录、固定语言为 `zh_CN`、
@@ -768,6 +822,7 @@ python3 -m pytest tests/test_crypto.py -v
 | `tools/tui_sim_test.py` | 59 | TUI 仿真：按键流、列表渲染、全屏视图 |
 | `tools/tui_test.py` | —— | PTY 端到端（需真实 pty 设备，容器里常跑不了） |
 | `tools/backend_test.py` | —— | 真实播放后端端到端（需 ffplay / mpv） |
+| `tools/pty_size_test.py` | —— | 裸 PTY 尺寸传播实验（TIOCSWINSZ / SIGWINCH，Linux only） |
 | `tools/check_isa.py` | —— | 产物的 CPU 指令集兼容性检查（需先打包，见 §12.5） |
 | `tools/i18n_check.py` | —— | 消息目录与源码一致性（AST 扫描，CI 阻断） |
 | `tools/check_version.py` | —— | 版本号单一来源校验（CI 阻断） |
@@ -829,6 +884,18 @@ python3 -m pytest tests/test_crypto.py -v
 | 打包后路径 | Nuitka onefile 的 `sys.frozen` 是 False、`sys.executable` 指向临时目录；只判 `sys.frozen` 会让 `download/` 落到 `/tmp` |
 | 打包体积 | 九成体积是 libpython（约 240 MB）；`--strip` + `--optimize 2` 才能从 68 MB 降到 9.8 MB |
 | 打包需干净 venv | 本机装了 numpy / PyQt5 会被依赖分析卷进来，体积暴涨；必须用空 venv 构建 |
+| 别名必须是字面量 | 别名是「给机器看的」标识：写成 `aliases=("charts", "排行榜")` 这种小写字面量，**不要**写 `t('排行榜')`。曾经因为别名走了 `t()`，英文界面下变成 `Charts` / `Play mode` 这类大写译文，被 `app.execute()` 小写化后 9 个别名全部失联。注册表现在统一按小写存，中文别名在任何界面语言下都可用 |
+| 裸 help 分组表是手工副本 | `commands/help.py:150-162` 的分组表和注册表各写一份，**已经漂移**（漏 `help`/`more`/`provider`，还列着 `"n"`（是 `next` 的别名不是命令）和 `"quit"`（根本没注册））。加命令记得同步这张表 |
+| `KeyEvent.kind` 的值 | 字符事件是 `kind="kind_char"`，不是 `"char"`；`keys.py:14` 的 docstring 是旧的 |
+| 布局阈值是 96 列 | `ncm_player/render.py:178` `adaptive_layout()`：≥96 双栏 / ≥64 堆叠 / 否则极简 |
+| 歧义宽度字符要按列画 | `East_Asian_Width=A` 的 `│─╭` / `█` / `▶` / `…` 在 CJK Windows 控制台里占 **2 列**。凡是按宽度重复画字符（边框、进度条、分隔线）都必须用 `textwidth.repeat_disp(ch, cols)`，写 `"─" * n` 会在 Windows 上溢出整整一倍、把右栏顶出画面 |
+| Windows 没有 POSIX locale 变量 | `cmd.exe` / PowerShell 不设 `LC_ALL` / `LANG`，只读环境变量会永远回退英语。`i18n.detect_locale()` 在 Windows 上改走 `GetUserDefaultLocaleName()` → `locale.getdefaultlocale()` → ANSI 代码页（936/54936→简中，950→繁中） |
+| `app.messages` 会裁剪 | `app.py` 把输出区裁到 600 行（`MAX_MESSAGES`），而 `browse_offset` / `browse_pending` 是 `app.messages` 的**裸下标** → 裁剪后视口下标可能失效 |
+| `app.busy` 没人读 | `app.busy` 被写了二十来处，但没有任何 UI 渲染它；别指望它能反映「正在忙」 |
+| 死代码别照抄 | `commands/registry.py:48` `_KIND_ALIAS`、`app.py` 的 `_main_lock` 都是死代码（定义后从未被引用） |
+| `.pytest-cache` 不在 gitignore | `tests/test_legacy_tools.py` 在 `NCM_CONFIG_DIR` 未设时会把配置目录指向仓库内的 `.pytest-cache/`；仓库 `.gitignore` **没有**这一条（`.mypy_cache` / `.ruff_cache` 是靠工具自带的内部 `.gitignore` 才被忽略的）。正常跑 pytest 时 `conftest.py` 会设 `NCM_CONFIG_DIR` 到临时目录，所以平时不触发 |
+| ESC 是两义的 | `ESC` 既是独立按键也是 CSI 序列的前缀，字节层面分不出来。`parse_input` **不能**把末尾的孤立 ESC 直接丢掉 —— 必须留着，由读键线程按 `keys.ESC_TIMEOUT` 判定（见 §8.3）。丢掉了就等于「按 Esc 取消」永远不生效 |
+| Windows 上别在读键线程里抛异常 | 读键线程抛 `KeyboardInterrupt` 会让线程直接死掉，表现为「按 Ctrl-C 整个程序退出」。要中断就转成 `ctrl-c` 按键事件交给上层。Windows 控制台的 Ctrl-C 要靠清掉 `ENABLE_PROCESSED_INPUT` 才会进输入缓冲区（POSIX 的 raw 模式同样清了 `ISIG`） |
 
 ---
 

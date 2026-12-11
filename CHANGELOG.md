@@ -1,6 +1,101 @@
 # 更新日志
 
 
+## v1.0.4 Pre-Release
+
+### 修复
+
+- **评论页退不出输入评论 —— Esc 键从来没生效过**：在评论页按 `i` 进入
+  「发表评论」的输入态之后**没有任何办法退出**，界面提示明明写着「Esc 取消」，
+  按 Esc 却什么都不会发生。
+  根因在按键解析层：`ESC` 字节既是一个独立按键，也是方向键等 CSI 序列
+  （`\x1b[A`）的前缀，字节层面分不出来；而解析器此前把**末尾的孤立 ESC
+  直接丢掉**。结果是全项目没有任何地方能产生 `esc` 按键事件 ——
+  界面里有五处写着「按 esc 退出」（二维码视图 / 评论输入态 / 评论页 /
+  输出浏览 / 密码输入），全是死代码。
+  现在改成一个明确的协议：解析器遇到**缓冲区末尾的孤立 ESC 不消费它**，
+  而是留在「未消费的字节」里；读键线程再等 50 毫秒 —— 这段时间内来了后续
+  字节就说明它是某个序列的前缀（拼起来继续解析），没来才判定成用户按下的
+  Esc 键。POSIX 端用 `select` 等这 50 毫秒；Windows 端不用等 —— 那边方向键
+  是按扫描码**合成**出来的完整 ANSI 串，控制台返回的孤立 `'\x1b'`
+  只可能是 Esc 键本身。
+  评论页的输入态现在用 Esc 或 Ctrl-C 都能取消；正文里的字母 `q` 仍然
+  是正文（不当作「退出」）。
+
+- **Windows 上按 Ctrl-C 不再直接退出整个程序**：Windows 控制台的 Ctrl-C
+  此前是在**读键线程**里 `raise KeyboardInterrupt` 抛出去的 —— 线程一死，
+  程序也就跟着退出了；想取消一个操作反而把整个程序关掉。
+  现在 Ctrl-C 被转成一个普通的 `ctrl-c` 按键事件交给上层处理
+  （取消输入 / 清空命令行 / 退出全屏视图），与 POSIX 的行为一致。
+  为此 raw 模式现在会清掉控制台的 `ENABLE_PROCESSED_INPUT` ——
+  否则 Ctrl-C 由系统截获成 `CTRL_C_EVENT`，根本进不了输入缓冲区，
+  也就读不成一个按键（POSIX 的 raw 模式同样清了 `ISIG`，两边行为对齐）。
+
+- **Windows 歌词栏 / 列表栏排版错乱、歌词栏边缘消失**：盒绘边框（`│─╭`）、
+  进度条（`█`）、状态图标（`▶`）和省略号（`…`）都是 `East_Asian_Width=A`
+  的「歧义宽度」字符 —— 在 CJK 区域的 Windows 控制台里占 **2 列**，
+  在 Linux / macOS 和 Windows Terminal 里占 1 列。程序此前一律按 1 列计算，
+  于是 Windows 上每行实际宽度是预算的两倍，右栏（歌词栏）被顶出画面。
+  现在宽度判定做成统一的 `textwidth.ambiguous_width()`：Windows 按控制台
+  代码页自动探测（936 / 54936 / 950 等 CJK 代码页 = 2 列；Windows Terminal
+  按自己的 Unicode 宽度表 = 1 列），其它平台默认 1 列，也可以用
+  `NCM_AMBIGUOUS_WIDTH=1|2` 强制覆盖。边框、进度条、分隔线都改为按**列数**
+  重复字符（`repeat_disp()`），不再写 `"─" * n`，行宽在两种模式下都精确对齐。
+
+- **Windows 上语言永远回退英语**：`detect_locale()` 此前只读
+  `LC_ALL` / `LANG` 这类 POSIX 环境变量，而 `cmd.exe` / PowerShell 默认
+  不设置它们，于是 Windows 上必定落到默认语言（英语）。现在 Windows 上改走
+  系统 API：`GetUserDefaultLocaleName()`（BCP-47，如 `zh-CN`）→
+  `locale.getdefaultlocale()` → ANSI 代码页（`936` / `54936` = 简体中文，
+  `950` = 繁体中文）。同时补齐了 `zh_SG` / `zh-Hans-*` / `zh-Hant-*` /
+  `zh-MO` 等 locale 变体的登记。
+
+- **英文界面下大批命令别名失效**：别名此前写成 `aliases=(t('排行榜'),)`，
+  英文界面下会被翻译成 `Charts` / `Play mode` 这类大写开头的文本，
+  而 `app.execute()` 会把输入小写化 —— 于是 9 个别名（`Charts` `Account`
+  `Browse` `Comments` `Log in` `Log out` `Lyrics` `Recommended` `Space`）
+  彻底查不到，`Playlist` / `Play mode` 还会落到错误的命令上。
+  别名是「给机器看的」标识，现在一律改成**小写字面量**，注册表统一按小写
+  保存，`app.execute()` 与 Tab 补全按小写查找；中文别名（`排行榜`、`歌单`、
+  `歌词` …）在任何界面语言下都能用。随之清掉了 17 个只被别名使用的翻译条目
+  （消息目录仍是 888/888、缺 0 多 0）。
+
+### 测试
+
+- **新增 `tests/test_keys.py`（19 项）**：钉住按键解析（CSI 序列、跨读边界的
+  半个 UTF-8 字符、Ctrl 键、Alt 组合）、ESC 两义性的判定协议、
+  Windows 控制台的模式位与 Ctrl-C 行为，以及评论页输入态能被 Esc / Ctrl-C
+  取消、正文里的 `q` 不会被误当成退出。
+- **新增 `tests/test_textwidth.py` 与 `tests/test_aliases.py`**：
+  前者覆盖歧义宽度的 1/2 列切换、Windows 代码页探测，以及边框 / 进度条
+  在两种模式下的列宽；后者钉住别名全小写、无空格、指向真实命令，
+  并验证英文界面下 `charts` / `account` / `lyrics` 等别名能命中。
+  pytest 用例总数从 295 增加到 **361**（无加速后端时 356 passed + 5 skipped）。
+
+### 文档
+
+- **AGENTS.md 与代码实际对齐**：本轮之前 AGENTS.md 有多处与代码不符 ——
+  目录树漏了 `tests/test_backends.py`、配置项表漏了 `provider`、
+  布局阈值写成「≥ ~110 列」实为 96、`KeyEvent.kind` 写成 `"char"`
+  实为 `"kind_char"`、别名数写成 60 实为 61、`tools/` 的离线测试脚本数
+  写成 5 实为 2 个离线 + 4 个联网、§2.5「中文别名不走 `t()`」与代码相反
+  （代码走的是「走 `t()`」，英文界面下有 9 个别名因此失效）——
+  已按实测数据逐条改正，并补上了 ESC 两义性的协议说明与两条新的已知坑。
+  本轮又补上：别名必须是语言无关的小写字面量、歧义宽度字符必须按列排版、
+  `NCM_AMBIGUOUS_WIDTH` 的用法、Windows 上的语言探测路径，以及新的测试
+  文件与用例数。
+- **README.md / README_EN.md 同步本轮修复**：补充 Windows 自动识别系统语言、
+  CJK 控制台字符宽度适配（含 `NCM_AMBIGUOUS_WIDTH`）、语言无关的别名规则，
+  并更新测试用例数（295 → 361）。
+
+### 发布
+
+- **重写自动 Release 页面的 body 模板**：`release.yml` 现在给出完整的
+  下载表、各平台运行步骤、系统要求、Windows 杀软误报说明、播放内核说明、
+  文档与反馈链接；更新日志不再在 workflow 里手写第二份，由
+  `generate_release_notes` 自动生成并追加在模板之后（真值仍是 `CHANGELOG.md`）。
+
+
 ## v1.0.3
 
 ### Windows

@@ -184,6 +184,13 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 >
 > **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirecting
 > output to a file or a pipe never fails with an encoding error — the same behaviour as Linux and macOS.
+>
+> **Windows language and layout**: the interface language is detected from the Windows system
+> locale automatically (Simplified Chinese / Traditional Chinese / English), so there is no need
+> to set `LANG` in `cmd.exe` or PowerShell. Box-drawing characters and progress bars are also
+> sized according to the console code page, so the list and lyric panes no longer drift out of
+> alignment on CJK consoles. If your terminal is configured unusually, set
+> `NCM_AMBIGUOUS_WIDTH=1|2` to force the ambiguous character width.
 
 > **Linux minimum requirements**: glibc 2.35 or newer (Ubuntu 22.04 / Debian 12 /
 > Fedora 39 and later). The Linux binary is compiled for the x86-64 **baseline** ISA
@@ -488,7 +495,8 @@ Environment variables: `NCM_CONFIG_DIR` (override the configuration directory �
 `NCM_CRYPTO_BACKEND` (crypto backend: `auto` / `python` / `cryptography` / `pycryptodome`),
 `NCM_DECRYPT_MODE` (where NCM decryption runs: `auto` / `process` / `inline`),
 `NCM_DECRYPT_MIN_BYTES` (minimum file size that triggers decryption in a subprocess, 8 MB by default),
-`NCM_I18N_STRICT` (set to `1` to warn about message keys that cannot be found at runtime).
+`NCM_I18N_STRICT` (set to `1` to warn about message keys that cannot be found at runtime),
+`NCM_AMBIGUOUS_WIDTH` (render East_Asian_Width=A characters as `1` or `2` columns; on Windows the default is auto-detected from the console code page).
 
 ---
 
@@ -515,10 +523,14 @@ Environment variables: `NCM_CONFIG_DIR` (override the configuration directory �
 At startup the player reads the terminal's locale environment variables to decide the interface language, in decreasing priority:
 `--lang` → `NCM_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `LANGUAGE`.
 
+`cmd.exe` and PowerShell do not set those variables by default, so on Windows the player asks the
+system for the user's default locale (`GetUserDefaultLocaleName`) and falls back to the ANSI code
+page — normally you do **not** need to set `LANG` manually on Windows.
+
 | locale | Language |
 | ------ | ---- |
-| `zh_CN` | 简体中文 |
-| `zh_TW` / `zh_HK` | 繁體中文 |
+| `zh_CN` / `zh_SG` | 简体中文 |
+| `zh_TW` / `zh_HK` / `zh-Hant-*` | 繁體中文 |
 | `en` / `en_*` | English |
 | anything else | falls back to English |
 
@@ -565,8 +577,9 @@ The implementation lives in `ncm_player/i18n.py` and `ncm_player/locale/`:
   so untranslated entries automatically show English when a new language is added.
 * Adding a language takes three steps: register it in `i18n.LANGUAGES` / `LOCALE_TO_LANG` / `CATALOG_MODULE`,
   then provide a `locale/<language>.py`.
-* Chinese command aliases (such as `下载`, `播放列表`) are translated in the English interface as well,
-  but the English command names (`download` / `dl` …) always work.
+* Command aliases are **language-independent lowercase literals**: Chinese aliases (`下载`, `播放列表`,
+  `排行榜` …) work in every interface language, and English aliases (`dl`, `playlist`, `charts`,
+  `browse` …) are fixed as well — they are never translated or lost when the language changes.
 
 ---
 
@@ -580,6 +593,18 @@ sudo apt install mpv        # recommended
 sudo apt install ffmpeg     # provides ffplay
 sudo apt install mpg123
 ```
+
+**Wrong interface language on Windows / always English?**
+New builds read the Windows system locale directly (no `LANG` / `LC_ALL` required), so a Simplified
+Chinese system shows Simplified Chinese and a Traditional system shows Traditional Chinese. If it is
+still wrong, check the preferred language under *Settings → Time & language → Language & region*, or
+force it with `--lang zh_CN` / `NCM_LANG=zh_CN`.
+
+**List or lyrics pane misaligned on Windows / lyrics border disappears?**
+This happened because CJK consoles render box-drawing characters (`│─╭`), the progress bar (`█`) and
+other East_Asian_Width=A characters in **two columns**. New builds adapt automatically to the console
+code page. If you enabled `experimental.rendering.forceAmbiguousWidth` in Windows Terminal, set
+`NCM_AMBIGUOUS_WIDTH=2` (or `1`) to match your terminal.
 
 **"Cannot play / no rights / VIP-only"?**
 Some songs are restricted by copyright or membership. Use `quality standard` to drop to 128k and then `retry`;
@@ -671,7 +696,7 @@ the result is printed as usual, and a successful scan closes the view and saves 
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (276 checks)
+tests/                   # pytest suite (361 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -745,7 +770,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (276 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (361 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)
