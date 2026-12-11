@@ -114,8 +114,8 @@ python -m ruff check . --fix
 写新测试：
 
 - 放在 `tests/`，命名 `tests/test_<模块>.py`；
-- **不要碰用户的真实配置目录** —— `tests/conftest.py` 里的 `isolated_config`
-  fixture 已经把 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录，你不用自己处理；
+- **不要碰真实配置目录** —— `tests/conftest.py` 里的 `isolated_config`
+  fixture 已经把 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录，不用自己处理；
 - 断言写简体中文文案，所以语言已经被 fixture 钉成 `zh_CN`；
 - 需要联网 / 需要真实播放内核的测试放 `tools/`，并在
   `tests/test_legacy_tools.py` 的 `FULL_TOOLS` 里登记
