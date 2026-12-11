@@ -1,7 +1,7 @@
-> ⚠️ This project was generated with AI assistance. The code and documentation may contain inaccuracies — please verify before use.
-> Music obtained through this project remains the property of its original copyright holders; please do not redistribute it or use it commercially.
+> ⚠️ This project was developed with AI assistance. The code and documentation may contain inaccuracies — please verify before use.
+> Music obtained through this project remains the property of its original copyright holders; do not redistribute it or use it commercially.
 
->⚠️Windows users please note: The current build does not guarantee support for Windows, and Windows support will remain experimental for a long time to come. Windows users are not recommended to use the build!
+> ⚠️ **Windows users**: the current build does not guarantee Windows support; Windows support will remain experimental for the foreseeable future. Pre-built Windows binaries are not recommended.
 
 # SharkWave
 
@@ -13,19 +13,19 @@
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg" alt="Linux | macOS | Windows">
 </p>
 
-[English](README_EN.md) | **简体中文** ([README.md](README.md))
+**English** | [简体中文](README.md)
 
 A **pure Python standard library** command-line player for NetEase Cloud Music.
-It covers the full set of features in your terminal: **search, playlists, charts, daily recommendations, private FM, QR-code / password login, line-by-line lyrics, the play queue, and song downloads**,
+It provides the complete feature set in the terminal: **search, playlists, charts, daily recommendations, private FM, QR-code / password login, line-by-line lyrics, the play queue, and song downloads**,
 and it switches automatically between a *wide two-column*, *stacked* and *minimal* layout depending on the terminal size.
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.3 Release**
+**Current version: v1.0.3 Release & v1.0.4 Pre-Release**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
-as long as derivative works are also released under GPL-3.0.
+provided derivative works are also released under GPL-3.0.
 The documentation and terminal preview images are covered by CC BY-NC-SA 4.0
 (**non-commercial purposes only**). See
 [License and Disclaimer](#7-license-and-disclaimer) and [LICENSE](LICENSE).
@@ -34,8 +34,8 @@ The documentation and terminal preview images are covered by CC BY-NC-SA 4.0
 python3 main.py
 ```
 
-> Python 3.8+ is all you need. To actually hear sound you need one of `mpv` / `ffmpeg` / `mpg123` installed
-> (without any of them the player falls back to *simulated playback*: progress, lyrics and the queue still work, just silently).
+> Only Python 3.8+ is required. Audio output requires one of `mpv` / `ffmpeg` / `mpg123` to be installed;
+> if none is present, the player falls back to *simulated playback* — progress, lyrics and the queue work normally, but no audio is produced.
 
 ---
 
@@ -86,19 +86,19 @@ python3 main.py
 # 2) Show all options
 python3 main.py --help
 
-# 3) Offline self-test (no network needed: crypto / NCM decryption / cover embedding / layout / lyrics / QR code / key parsing / option parsing)
+# 3) Offline self-test (no network needed: crypto / NCM decryption / cover embedding / text layout / lyrics / adaptive layout / QR code / key parsing / option parsing)
 python3 main.py --selftest
 
 # 4) Script / pipe mode
 echo "search 海阔天空" | python3 main.py --plain
 python3 main.py -c "search 海阔天空" -c "play 1" --plain
 
-# 5) Pick the interface language explicitly (by default it follows the terminal locale)
+# 5) Select the interface language explicitly (by default it follows the terminal locale)
 python3 main.py --lang en
 python3 main.py --lang zh_TW
 python3 main.py --list-languages     # list every available language
 
-# 6) Download the current song / a playlist / an album (saved to ./download/ by default)
+# 6) Download the current song / a playlist / an album (saved to download/ under the user data directory by default)
 python3 main.py -c "search 海阔天空" -c "play 1" -c "download" --plain
 python3 main.py -c "download pl 123456789" --plain
 python3 main.py -c "download al 260499608 -l -q lossless" --plain
@@ -108,27 +108,27 @@ python3 main.py -c "download al 260499608 -l -q lossless" --plain
 
 | Backend | Capabilities | Supported platforms | Notes |
 | ---- | ---- | ---- | ---- |
-| `mpv` | pause / seek / volume / exact progress | Linux / macOS | **Recommended** — driven precisely through its IPC socket |
-| `ffmpeg` | pause / seek / volume (volume applies on restart) | Linux / macOS / Windows | The ffmpeg family: uses `ffplay` when it is installed, plain `ffmpeg` otherwise |
+| `mpv` | pause / seek / volume / exact progress | Linux / macOS | **Recommended** — controlled precisely through its IPC socket |
+| `ffmpeg` | pause / seek / volume (volume applies on restart) | Linux / macOS / Windows | The ffmpeg family: uses `ffplay` when available, `ffmpeg` otherwise |
 | `mpg123` | pause / seek | Linux / macOS | Lightweight fallback |
-| `sim`  | everything | all platforms | Simulated playback: no audio hardware, used by the test suite |
+| `sim`  | everything | all platforms | Simulated playback: for environments without audio hardware and for the test suite |
 
 > **Platform support**: `mpv` and `mpg123` target Linux / macOS only; the ffmpeg family works on all
-> three. Whenever you switch backends the player prints which platforms the chosen backend supports —
-> a **static** note that never probes the current system, so on Windows you can see right away that
-> mpv does not apply, instead of finding out only after the probe fails.
+> three. When a backend is selected, the player reports the platforms it supports. This is a
+> **static** note and does not probe the current system: on Windows it is immediately clear that
+> mpv is not applicable, with no need to wait for a failed probe.
 >
-> `mpv` is driven through a JSON IPC channel: an AF_UNIX socket file on Unix, a named pipe
-> (`\\.\pipe\...`) on Windows — two different IPC mechanisms, so **mpv is not covered on Windows
-> yet**. The fallback path lands on `ffplay`, which uses SDL and produces sound on Windows.
+> `mpv` is controlled through a JSON IPC channel: an AF_UNIX socket file on Unix and a named pipe
+> (`\\.\pipe\...`) on Windows — two different IPC mechanisms, so **mpv is not supported on Windows
+> at present**. The fallback path lands on `ffplay`, which uses SDL and produces audio on Windows.
 >
-> **`ffmpeg` family differences across platforms**: `ffplay` bundles SDL and produces sound on all
-> three platforms; the fallback path that plays with plain `ffmpeg` when `ffplay` is missing has to
+> **`ffmpeg` family differences across platforms**: `ffplay` bundles SDL and produces audio on all
+> three platforms; the fallback path that plays with plain `ffmpeg` when `ffplay` is missing must
 > probe for an audio output device, and that probe currently **targets Linux only**
 > (`alsa` → `pulse` → `null`). On Windows that fallback path degrades to `null` (silence);
 > the `ffplay` path is unaffected.
 
-> Automatic fallbacks: ① a direct stream URL fails → the track is **downloaded to a local cache and played from there** (this also works around expired URLs, CDNs rejecting the UA, and ffmpeg crashing on some network streams); ② a backend fails repeatedly → the player switches to the next one.
+> Automatic fallback: ① when direct playback of a stream URL fails, the track is **downloaded to a local cache and played from there** (this also works around expired URLs, CDN UA rejection, and ffmpeg crashes on some network streams); ② repeated backend failures switch to the next backend.
 > The cache directory `cache/` (inside the config directory) keeps the 30 most recent tracks.
 
 ```bash
@@ -137,15 +137,16 @@ backend ffmpeg                             # switch inside the interface (saved 
 backend auto                               # auto detection (default)
 ```
 
-Auto-detection follows a fixed fallback path — **mpv → ffmpeg → mpg123 → sim**: every candidate gets a
-**capability probe** (it plays a short silent WAV) and the first one that can actually make sound wins.
-The backend in use is shown at startup. If the backend you asked for is not installed, the player says so
-and falls back to auto-detection instead of silently switching to simulated playback.
-`mpv` is also tried against the system audio output first and falls back to `--ao=null` when there is no audio device (so it still runs in containers).
+Auto-detection follows a fixed fallback path — **mpv → ffmpeg → mpg123 → sim**: every candidate
+undergoes a **capability probe** (playing a short silent WAV), and the first backend that produces
+audio is selected. The active backend is shown in the startup interface. If an explicitly requested
+backend is unavailable, the player reports the reason and falls back to auto-detection instead of
+silently switching to simulated playback. For `mpv`, the system audio output is tried first, with a
+fallback to `--ao=null` when no audio device exists (so it also runs in containers).
 
 ### Pre-built executables
 
-If you would rather not install Python, grab a pre-built binary (**no Python required**):
+If you prefer not to install Python, download a pre-built binary (**no Python required**):
 
 | Platform | File | Form |
 | ---- | ---- | ---- |
@@ -154,55 +155,55 @@ If you would rather not install Python, grab a pre-built binary (**no Python req
 | macOS (Intel) | `sharkwave-macos-x86_64` | single file, ~10 MB |
 | Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**, ~30 MB once extracted |
 
-Download them from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. The three Unix
-assets are **single executable files** — make it executable and run it:
+Download from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. The three Unix
+assets are **single executable files**; make the file executable and run it:
 
 ```bash
 chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
-The Windows asset is a **zip**. Extract it and run `sharkwave.exe` from the root of the extracted folder:
+The Windows asset is a **zip**. Extract it, then run `sharkwave.exe` from the root of the extracted folder:
 
 ```powershell
 Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 .\sharkwave\sharkwave.exe
 ```
 
-> **Why Windows ships a zip instead of a single exe**: the Windows build uses **one-directory
-> mode**. A single-file build extracts the whole bundle into `%TEMP%\_MEIxxxxxx` on every run,
-> and since that directory name changes each time Windows Defender cannot cache its scan result and
-> has to rescan everything. Extracting itself is also exactly the behaviour antivirus heuristics
-> key on, so an unsigned single-file binary is far more likely to be flagged as
-> `Trojan:Win32/Wacatac`. One-directory mode does not need the installer appended as a PE section
-> either, so the Windows build needs no binutils at all.
+> **Why the Windows build ships as a zip rather than a single exe**: the Windows build uses
+> **one-directory mode**. A single-file build extracts the entire bundle into `%TEMP%\_MEIxxxxxx`
+> on every run; because that directory name differs each time, Windows Defender cannot cache scan
+> results and must rescan everything. Self-extraction to a temporary directory is also a primary
+> trigger for antivirus heuristics, so an unsigned single-file binary is significantly more likely
+> to be flagged as `Trojan:Win32/Wacatac` than a one-directory build. One-directory mode additionally
+> avoids appending the installer as a PE custom section, so the Windows build does not require binutils.
 >
 > **Antivirus false positives on Windows**: the binary is **not code-signed**, so some antivirus
-> tools (Defender / Huorong / 360) may flag `sharkwave.exe` as `Trojan:Win32/Wacatac`. That is a
-> signature match against the PyInstaller bootloader, unrelated to the application code. If it
-> happens, allow-list the file or run from source instead.
+> products (Defender / Huorong / 360) may flag `sharkwave.exe` as `Trojan:Win32/Wacatac`. This is a
+> signature match against the PyInstaller bootloader and is unrelated to the application code. If
+> this occurs, allow-list the file or run from source.
 >
-> **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirecting
-> output to a file or a pipe never fails with an encoding error — the same behaviour as Linux and macOS.
+> **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirection
+> to a file or pipe never fails due to encoding errors, matching the behaviour on Linux and macOS.
 >
 > **Windows language and layout**: the interface language is detected from the Windows system
-> locale automatically (Simplified Chinese / Traditional Chinese / English), so there is no need
-> to set `LANG` in `cmd.exe` or PowerShell. Box-drawing characters and progress bars are also
-> sized according to the console code page, so the list and lyric panes no longer drift out of
-> alignment on CJK consoles. If your terminal is configured unusually, set
-> `NCM_AMBIGUOUS_WIDTH=1|2` to force the ambiguous character width.
+> locale automatically (Simplified Chinese / Traditional Chinese / English), so setting `LANG` in
+> `cmd.exe` or PowerShell is unnecessary. Box-drawing characters and progress bars are sized
+> according to the console code page, so list and lyric panes remain aligned on CJK consoles and
+> the right border stays within the visible area. If the terminal is configured unusually,
+> `NCM_AMBIGUOUS_WIDTH=1|2` sets the column width of ambiguous-width characters explicitly.
 
 > **Linux minimum requirements**: glibc 2.35 or newer (Ubuntu 22.04 / Debian 12 /
 > Fedora 39 and later). The Linux binary is compiled for the x86-64 **baseline** ISA
-> — no AVX2 / BMI2 / FMA — so machines from around 2013 and older work fine.
+> — no AVX2 / BMI2 / FMA — so machines from around 2013 and earlier are also supported.
 >
-> If it **prints nothing and exits immediately with code 132**, your CPU is too old
-> for the build you downloaded — grab the latest release, or run from source instead.
+> If it **prints nothing and exits immediately with code 132**, the CPU does not support the
+> earlier build you downloaded — obtain the latest release, or run from source instead.
 
-> On macOS the first run may say "cannot be verified" — go to *System Settings → Privacy & Security*
-> and click *Open Anyway*. That is the usual consequence of an unsigned binary, not a bug.
+> On macOS the first run may report "cannot be verified"; open *System Settings → Privacy & Security*
+> and choose *Open Anyway*. This is a standard prompt for unsigned binaries and is not a defect in the program.
 >
-> The executables do **not** bundle `mpv` / `ffmpeg`; you still need those installed for sound.
+> The executables do **not** bundle `mpv` / `ffmpeg`; audio output still requires these to be installed.
 
 You can also build it yourself (Python 3.9+):
 
@@ -211,24 +212,24 @@ python3 tools/build_exe.py              # current platform, output in dist/
 python3 tools/build_exe.py --onedir     # one-directory build, faster startup
 ```
 
-GitHub Actions does the building for you (see `.github/workflows/release.yml`):
+GitHub Actions performs the build (see `.github/workflows/release.yml`):
 
-| Trigger | What happens |
-| ------- | ------------ |
+| Trigger | Behaviour |
+| ------- | --------- |
 | Push a `v*` tag (e.g. `v1.0.3`) | Builds, then publishes to Releases with full release notes |
-| Manual trigger (Actions page) | Builds only, with an optional UPX compression switch |
-| Pull request | Builds and runs the smoke tests to confirm CI is not broken |
+| Manual trigger (Actions page) | Build only, with an optional UPX compression switch |
+| Pull request | Builds and runs the smoke tests to confirm CI is intact |
 
 Builds run on the Actions page, and the binaries produced by a run can be downloaded
-straight from that run's page.
+directly from that run's page.
 
-**About the size**: roughly nine-tenths of that ~10 MB is the **CPython interpreter
-itself** (libpython is about 240 MB before stripping); the actual application code is
-only ~600 KB. The levers that matter are therefore `--strip` (drop the symbol table)
-and `--optimize 2` (drop docstrings and asserts) — together they take 68 MB down to
-9.8 MB. Excluding unused standard-library modules saves only another few dozen KB.
-Going smaller is possible with UPX (another 20–30 %, via `--upx-dir`), at the price of
-false positives from some antivirus tools.
+**About binary size**: approximately nine-tenths of the ~10 MB is the **CPython interpreter
+itself** (libpython is about 240 MB before stripping); the application code accounts for only
+~600 KB. The effective reduction levers are therefore `--strip` (remove the symbol table)
+and `--optimize 2` (remove docstrings and asserts); together they reduce 68 MB to 9.8 MB.
+Excluding unused standard-library modules saves only a few dozen KB more. Further reduction
+is possible with UPX (another 20–30 %, via `--upx-dir`), at the cost of false positives from
+some antivirus products.
 
 ---
 
@@ -247,13 +248,13 @@ Type `help` inside the interface for a command overview; type `help <command>` f
 | `seek <+sec｜-sec｜sec｜mm:ss｜percent>` | Seek within the track |
 | `vol <0-100｜+N｜-N>` | Adjust the volume |
 | `mode <list｜one｜seq｜shuffle>` | Repeat all / repeat one / sequential / shuffle |
-| `list` | Show **every song** in the play queue (▶ marks the current track; it switches to full-screen browsing when the list is longer than the window) |
-| `list clear` | Clear the play queue and stop playback in one go |
+| `list` | Show **every song** in the play queue (▶ marks the current track; switches to full-screen browsing when the list is longer than the window) |
+| `list clear` | Clear the play queue and stop playback |
 | `retry` | Reload the current track (new source / new quality) |
 
 #### Search types
 
-`search` only looks for songs unless another type is requested explicitly:
+`search` searches songs only unless another type is specified explicitly:
 
 | Syntax | Result |
 | ---- | ---- |
@@ -263,18 +264,18 @@ Type `help` inside the interface for a command overview; type `help <command>` f
 | `search 纯音乐 -t playlist` | Playlists |
 | `search 周杰伦 -t lyric` | Songs matched by lyric text |
 | `search 周杰伦 --artist` | Shortcut switch, equivalent to `-t artist` |
-| `search 周杰伦 -t artist -p 2` | Pick a page (`-p` / `--page`) |
+| `search 周杰伦 -t artist -p 2` | Select a page (`-p` / `--page`) |
 
 > Allowed values: `song` (default) / `artist` / `album` / `playlist` / `lyric`;
 > `-t` also accepts the Chinese words (单曲 / 歌手 / 专辑 / 歌单 / 歌词).
-> Numbers and type words inside the keyword are **never** mistaken for options — `search 50`, `search 歌手` and `search 1989` are all treated as keywords.
+> Numbers and type words inside the keyword are **never** interpreted as options — `search 50`, `search 歌手` and `search 1989` are all treated as keywords.
 
-What to do with the results: songs → `play <index>`, artists → `artist <index>`, albums → `album <index>`, playlists → `pl <index>`.
+Subsequent operations on results: songs → `play <index>`, artists → `artist <index>`, albums → `album <index>`, playlists → `pl <index>`.
 
 ### Download
 | Command | Description |
 | ---- | ---- |
-| `download` (`dl`) | **Download the currently playing song** into the download directory (already-downloaded files are skipped) |
+| `download` (`dl`) | **Download the currently playing song** into the download directory (existing files are skipped) |
 | `download <index>` | Download the Nth song of the current search results / playlist / play queue |
 | `download <song ID>` / `download <keyword>` | Download a single song by ID / keyword |
 | `download all` | **Download every song in the current playlist / search results / play queue** |
@@ -283,7 +284,7 @@ What to do with the results: songs → `play <index>`, artists → `artist <inde
 | `download dir [path]` | Show / change the download directory; `download dir default` restores the default |
 | `-q, --quality <quality>` | Quality for this download (defaults to the `quality` setting) |
 | `-l, --lyric` | Also download the lyrics (off by default) |
-| `--no-cover` | Do not download the cover art (it is downloaded by default) |
+| `--no-cover` | Do not download the cover art (downloaded by default) |
 
 > Options may appear before or after the target, e.g. `download all -q lossless`, `download -l 3`.
 
@@ -297,18 +298,18 @@ The cover is **downloaded by default** and embedded into the audio file whenever
 | `flac` | Written as a `METADATA_BLOCK_PICTURE` block (type=6) |
 | `m4a` / `aac` / `ogg` / `wav` | Embedding is not supported, so a sidecar `.jpg` with the same name is written instead |
 
-The album art returned by the API is preferred; the cover embedded in the NCM container is used as a fallback.
-A failed cover download only produces a warning — the song itself is still saved.
+Album art from the API is preferred; when unavailable, the cover embedded in the NCM container is
+used as a fallback. Cover acquisition failures produce only a warning and do not affect the song download.
 
 #### Lyrics
 
-Lyrics are only downloaded with `-l` (or `--lyric`); they are **off by default**. Lyric files are written alongside the audio:
+Lyrics are downloaded only with `-l` (or `--lyric`); they are **off by default**. Lyric files are written alongside the audio:
 
 | File | Contents |
 | ---- | ---- |
 | `<name>.lrc` | Original lyrics |
-| `<name>.trans.lrc` | Translation (only when the server provides one) |
-| `<name>.rom.lrc` | Romanisation (only when the server provides one) |
+| `<name>.trans.lrc` | Translation (generated when the server provides one) |
+| `<name>.rom.lrc` | Romanisation (generated when the server provides one) |
 
 #### Quality
 
@@ -317,7 +318,7 @@ Without `-q` the preference set with `quality` is used. Quality is only a prefer
 
 #### Directory layout for playlists and albums
 
-When downloading a playlist or an album, every song lands in a `download/<playlist-or-album name>/` subdirectory,
+When downloading a playlist or an album, every song is saved to a `download/<playlist-or-album name>/` subdirectory,
 and the **playlist / album cover** is stored there as `.jpg` / `.png`:
 
 ```
@@ -334,16 +335,17 @@ download/
 Subdirectory names are sanitised for **both NTFS and ext4**: `/ \ : * ? " < > |` and control characters are removed,
 reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are avoided, and the length is truncated by bytes (≤200 bytes).
 
-> Downloads go to **`download/` under the user data directory** by default
+> Downloads are saved to **`download/` under the user data directory** by default
 > (`~/.local/share/sharkwave/download`), with file names like `Artist - Title.mp3`.
-> If the server hands out NetEase's proprietary **NCM encrypted container**, the player decrypts it first and writes the
-> real `.mp3` / `.flac` file; lossless tracks stay lossless and are never re-encoded.
+> If the server returns NetEase's proprietary **NCM encrypted container**, the player decrypts it
+> before writing and outputs the actual format as `.mp3` / `.flac`; lossless tracks remain FLAC
+> and are never re-encoded.
 
 ### Discovering music
 | Command | Description |
 | ---- | ---- |
 | `top [index]` | The chart list / open a chart directly |
-| `pl <index｜playlist ID> [play]` | Open a playlist (results of `top` / `rec` / `mine` can be referenced by index) |
+| `pl <index｜playlist ID> [play]` | Open a playlist (results of `top` / `rec` / `mine` may be referenced by index) |
 | `artist <index｜artist ID>`, `album <index｜album ID>` | An artist's popular songs / an album's tracks |
 | `daily [pl]` | Daily recommended songs (default) or recommended playlists |
 | `fm` (`fm trash`) | Private FM (`trash` drops the current track) |
@@ -353,13 +355,13 @@ reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are 
 
 #### add: adding a song to a playlist
 
-`add` first picks the song by index (or song ID), then lists all of your playlists.
-**This step does not return to the main screen** — you simply type the playlist number right below to finish:
+`add` first selects the song by index (or song ID), then lists all playlists.
+**This step does not return to the main screen**; type the playlist number on the input line to complete the operation:
 
 ```text
-search 海阔天空     # the current list becomes the search results; 《海阔天空》 is the first one
-add 1               # pick the 1st song and list "my playlists"
-                    # ↓ "Playlist number:" appears on the input line — type it here
+search 海阔天空     # the current list becomes the search results; 《海阔天空》 is the first entry
+add 1               # select the 1st song and list "my playlists"
+                    # ↓ the input line shows "Playlist number:"
 1                   # 1 = the 1st playlist in the list (named "Old Songs")
 ✓ Added "海阔天空" to playlist "Old Songs", 12 tracks now
 ```
@@ -371,7 +373,7 @@ add 1               # pick the 1st song and list "my playlists"
 | Input | A playlist number matching the order of the `mine` list; an empty input or Esc cancels |
 
 * Login is required, and only playlists **you created** can be modified.
-* You are told when the song is already in the playlist, and when the song is no longer available.
+* A duplicate is reported when the song is already in the playlist; an explicit message is also shown when the song is no longer available.
 
 ### Lyrics and information
 | Command | Description |
@@ -379,39 +381,40 @@ add 1               # pick the 1st song and list "my playlists"
 | `info` | Details of the current song (album / ID / backend / volume / mode / progress / copyright) |
 | `lyric` | Print the lyric context around the current line |
 | `lyric on/off` `lyric trans` `lyric roman` | Toggle translation / Romanisation |
-| `lyric offset <±sec>` | Shift the lyric timeline |
+| `lyric offset <±sec>` | Adjust the lyric timeline |
 | `comment` (`cm`) | **Full-screen comment page**: browse all comments (hot ones first), press `i` to post one (login required) |
 
-> To store lyrics on disk use `download -l`, not `lyric`.
+> To store lyrics locally, use `download -l`, not `lyric`.
 
 ### Account
 | Command | Description |
 | ---- | ---- |
-| `login qr` | **QR-code login**: opens a **full-screen QR view** (it owns the whole screen and is never cut off by the output pane); `q` returns while polling continues in the background, and running `login qr` again reopens it; when the terminal is too small or colour is disabled a login link is printed instead |
-| `login pass <phone>` | Phone-number login (the password is masked; the whole command line never enters the history) |
-| `login email <email>` | E-mail login (same: a command line carrying the address never enters the history) |
-| `login sms <phone> [code]` | **In-app SMS code login**: without a code it sends one first, then you type the code inside the player (international numbers such as `+852` are supported) |
-| `login cookie <MUSIC_U>` | Import a **session cookie from your browser** (copy `MUSIC_U` with F12; the whole string may be pasted) so the player is logged in |
+| `login qr` | **QR-code login**: opens a **full-screen QR view** (it occupies the entire screen and is never truncated by the output pane); pressing `q` returns while polling continues in the background, and running `login qr` again reopens it; when the terminal is too small or colour is disabled, a login link is printed instead |
+| `login pass <phone>` | Phone-number login (password input is masked; the entire command line is excluded from history) |
+| `login email <email>` | E-mail login (same: a command line carrying the address is excluded from history) |
+| `login sms <phone> [code]` | **In-app SMS code login**: if no code is supplied, one is sent first; the code is then entered inside the player (international numbers such as `+852` are supported) |
+| `login cookie <MUSIC_U>` | Import a **session cookie from the browser** (copy `MUSIC_U` via developer tools; the full string can be pasted) to log the player in |
 | `me` / `logout` | Account information / sign out |
 
-> **Neither credentials nor personal details end up in the history.** Commands such as
+> **Neither credentials nor personal details are written to history.** Commands such as
 > `login cookie` are never written to disk at all, and masked input is not echoed.
-> In a script, prefer the environment variable `NCM_MUSIC_U='...'` or feed the
-> credential in with `login cookie -` — neither writes to your shell history.
+> In a script, use the environment variable `NCM_MUSIC_U='...'` or feed the
+> credential in with `login cookie -`; neither writes to the shell history file.
 >
 > Phone numbers, e-mail addresses and SMS codes are treated the same way: a command
 > line that carries them (e.g. `login pass 13800138000`) is never written to
-> `history.txt`, and plain-text ones left behind by older versions are cleaned up
-> on the first run after upgrading. Without arguments (`login pass`, `login sms`)
-> the line holds nothing personal, so it is kept as usual.
+> `history.txt`, and plain-text records left by older versions are cleaned up
+> automatically after upgrading. Without arguments (`login pass`, `login sms`)
+> the line contains nothing personal, so it is recorded normally.
 
 ### Interface and miscellaneous
 `clear`, `view`, `theme color|mono`, `backend auto|mpv|ffmpeg|mpg123|sim`,
-`quality lower|standard|higher|exhigh|hires|lossless`, `about`, `quit`
+`provider [name]` (show / switch music provider), `quality lower|standard|higher|exhigh|hires|lossless`,
+`about`, `quit`
 
 ### Command syntax conventions
 
-Every command follows the same rules, so nothing is ambiguous:
+Every command follows the same rules to avoid ambiguity:
 
 | Convention | Meaning |
 | ---- | ---- |
@@ -429,27 +432,27 @@ Validation is uniform as well:
 * an invalid subcommand or enum value prints "unknown xxx: <value>" and lists the allowed values;
 * a command that needs an argument prints its usage and an example when it is missing.
 
-> Bare `help` shows only a compact overview; use `help <command>` for the details.
-> Aliases work too — `help dl` is the same as `help download`.
+> Running `help` alone shows only a compact command overview; use `help <command>` for details.
+> Aliases also work — `help dl` is the same as `help download`.
 
 ---
 
 ## 3. Interface Details
 
 * **Adaptive layout**: at ≥96 columns the left side shows "now playing + queue" and the right side the lyrics;
-  between 64 and 95 columns the panels are stacked; narrower terminals degrade to a two-line status plus a lyric line. Panels are compressed automatically when the height is too small.
-  The terminal size is detected with a "SIGWINCH + per-frame ioctl poll" belt-and-braces approach — it keeps working in
+  between 64 and 95 columns the panels are stacked; narrower terminals degrade to a two-line status plus a lyric line. Panels are compressed automatically when the height is insufficient.
+  Terminal size is detected using both SIGWINCH and a per-frame ioctl poll, so resizing also works in
   terminal multiplexers and containers that do not deliver SIGWINCH.
 * **Output buffering and paging**: list-style commands (`list` / `search` / `likes` / `top` / `pl` / `daily` / …)
-  always print **every entry**; as soon as the output is taller than the window the player **switches to full-screen browsing**
+  always print **every entry**; when the output exceeds the window height the player **switches to full-screen browsing**
   and positions itself at the start of that output — `j/k` scrolls by line, `PgUp/PgDn/Space` pages, `g/G` jumps to the ends,
-  `q` returns. You can also enter browsing manually at any time with `PgUp` / `Ctrl-B` (or the `view` command);
+  `q` returns. Browsing can also be entered manually at any time with `PgUp` / `Ctrl-B` (or the `view` command);
   `Ctrl-L` redraws.
 * **Shortcuts**: `↑↓` history, `Tab` completion, `Ctrl-A/E` start/end of line, `Ctrl-U` clear the line,
   `Ctrl-W` delete a word, `Ctrl-C` clear the input, `Ctrl-D` quit, `quit/exit/q` quit.
 * **Wide characters**: CJK text is counted as 2 columns, so tables, progress bars and panel borders stay aligned in mixed Chinese/English output.
-* **In-place selection**: after `add` lists your playlists it **does not return to the main screen** — the input line turns into
-  "Playlist number:" instead; confirming returns to the main screen. An empty input or `Esc` cancels.
+* **In-place selection**: after `add` lists the playlists it **does not return to the main screen** — the input line changes to
+  "Playlist number:"; confirming returns to the main screen. An empty input or `Esc` cancels.
 
 ---
 
@@ -463,11 +466,11 @@ The configuration directory is created automatically, in this order of preferenc
 4. `~/.config/ncm-player`
 5. `.ncm-player` next to the program (portable mode)
 
-> There is **no temporary directory** in that chain. It used to be the last
-> candidate, and once the system cleaned it up the configuration, cookies and
-> device id vanished — all the user saw was "suddenly logged out, everything
-> is gone", with nowhere to look. If no candidate is writable the program now
-> fails with a clear message asking you to set `NCM_CONFIG_DIR`.
+> The candidate chain **does not include a temporary directory**: when the system cleans up
+> temporary directories, the configuration, cookies and device identifier are lost together,
+> manifesting as an unexpected logout and lost settings. If none of the candidates is writable,
+> the program fails with an explicit error and suggests setting `NCM_CONFIG_DIR`, rather than
+> silently relocating.
 
 | File | Contents |
 | ---- | ---- |
@@ -481,17 +484,17 @@ The configuration directory is created automatically, in this order of preferenc
 > codename; they are unrelated to the display name SharkWave and will not be renamed.
 
 The download directory defaults to **`download/` under the user data directory**
-(Linux / macOS: `~/.local/share/sharkwave/download`, override the base with `XDG_DATA_HOME`;
+(Linux / macOS: `~/.local/share/sharkwave/download`, with `XDG_DATA_HOME` overriding the base;
 Windows: `%LOCALAPPDATA%\sharkwave\download`) and can be
 changed with `download dir <path>` (stored as `download_dir` in `config.json`; the directory
-is listed in `.gitignore`). The program directory may be read-only — and in a single-file
-build it is a temporary extraction directory — so downloads would not survive there.
+is listed in `.gitignore`). The program directory may be read-only, and in a single-file
+build it is a temporary extraction directory, so storing downloads there is not reliable.
 
-Environment variables: `NCM_CONFIG_DIR` (override the configuration directory — handy for portable deployments and test isolation),
+Environment variables: `NCM_CONFIG_DIR` (override the configuration directory; useful for portable deployments and test isolation),
 `NO_COLOR` (disable colour), `COLUMNS`/`LINES` (layout in pipe mode),
 `NCM_DEBUG` (print stack traces on command errors and resize debug output),
 `NCM_LANG` (force the interface language, equivalent to `--lang`),
-`NCM_MUSIC_U` (login credential — read from here it **never** enters your shell history),
+`NCM_MUSIC_U` (login credential — read from here it **never** enters the shell history),
 `NCM_CRYPTO_BACKEND` (crypto backend: `auto` / `python` / `cryptography` / `pycryptodome`),
 `NCM_DECRYPT_MODE` (where NCM decryption runs: `auto` / `process` / `inline`),
 `NCM_DECRYPT_MIN_BYTES` (minimum file size that triggers decryption in a subprocess, 8 MB by default),
@@ -511,12 +514,12 @@ Environment variables: `NCM_CONFIG_DIR` (override the configuration directory �
 | Configuration files | `config.json` / `cookies.txt` / `device.json` / `history.txt` | same |
 
 > On Windows `%APPDATA%` is usually `C:\Users\<name>\AppData\Roaming` and `%LOCALAPPDATA%`
-> is `C:\Users\<name>\AppData\Local`. The configuration lives on the roaming profile (it
-> follows you to another machine); the data lives on the local disk (large downloads do not).
+> is `C:\Users\<name>\AppData\Local`. The configuration lives in the roaming profile (it
+> follows you to another machine); the data lives on the local disk (large files do not roam).
 >
 > All three environment variables override the defaults: `NCM_CONFIG_DIR` sets the
 > configuration directory, `XDG_CONFIG_HOME` / `XDG_DATA_HOME` set the XDG-style roots.
-> `NCM_CONFIG_DIR` always wins, on every platform.
+> `NCM_CONFIG_DIR` always takes precedence, on every platform.
 
 ## 4.1 Interface Language
 
@@ -525,7 +528,7 @@ At startup the player reads the terminal's locale environment variables to decid
 
 `cmd.exe` and PowerShell do not set those variables by default, so on Windows the player asks the
 system for the user's default locale (`GetUserDefaultLocaleName`) and falls back to the ANSI code
-page — normally you do **not** need to set `LANG` manually on Windows.
+page — normally, setting `LANG` manually on Windows is **not** required.
 
 | locale | Language |
 | ------ | ---- |
@@ -534,7 +537,7 @@ page — normally you do **not** need to set `LANG` manually on Windows.
 | `en` / `en_*` | English |
 | anything else | falls back to English |
 
-You can also force a language with `--lang` or the `NCM_LANG` environment variable:
+A language can also be forced with `--lang` or the `NCM_LANG` environment variable:
 
 ```bash
 python3 main.py --lang en
@@ -543,7 +546,7 @@ python3 main.py --lang zh_CN.UTF-8      # a locale with an encoding suffix works
 NCM_LANG=en python3 main.py --plain -c "help download"
 ```
 
-List every available language (then exit — handy for scripts):
+List every available language (then exit — useful for scripts):
 
 ```bash
 python3 main.py --list-languages
@@ -569,13 +572,13 @@ Available languages:
 The implementation lives in `ncm_player/i18n.py` and `ncm_player/locale/`:
 
 * Languages are **registered explicitly** through `LOCALE_TO_LANG` and `CATALOG_MODULE`;
-  there is no hard-coded "if it is not Chinese then English" branch — an unrecognised locale
+  there is no hard-coded 「Chinese, otherwise English」 branch — an unrecognised locale
   always falls back to `DEFAULT_LANG` (English).
 * A message key *is* the Simplified Chinese source string, so Simplified Chinese needs no catalogue;
   every other language has its own `locale/<language>.py` (`en.py`, `zh_TW.py`).
 * Lookup order: the current language catalogue → the default language (English) catalogue → the key itself,
-  so untranslated entries automatically show English when a new language is added.
-* Adding a language takes three steps: register it in `i18n.LANGUAGES` / `LOCALE_TO_LANG` / `CATALOG_MODULE`,
+  so untranslated entries automatically display English when a new language is added.
+* Adding a language requires three steps: register it in `i18n.LANGUAGES` / `LOCALE_TO_LANG` / `CATALOG_MODULE`,
   then provide a `locale/<language>.py`.
 * Command aliases are **language-independent lowercase literals**: Chinese aliases (`下载`, `播放列表`,
   `排行榜` …) work in every interface language, and English aliases (`dl`, `playlist`, `charts`,
@@ -585,8 +588,7 @@ The implementation lives in `ncm_player/i18n.py` and `ncm_player/locale/`:
 
 ## 5. FAQ
 
-**No sound?**
-Look at the "playback backend" line printed at startup. Install any one of these:
+**No audio output**: check the playback backend reported at startup, and install any one of the following:
 
 ```bash
 sudo apt install mpv        # recommended
@@ -594,100 +596,105 @@ sudo apt install ffmpeg     # provides ffplay
 sudo apt install mpg123
 ```
 
-**Wrong interface language on Windows / always English?**
-New builds read the Windows system locale directly (no `LANG` / `LC_ALL` required), so a Simplified
-Chinese system shows Simplified Chinese and a Traditional system shows Traditional Chinese. If it is
-still wrong, check the preferred language under *Settings → Time & language → Language & region*, or
-force it with `--lang zh_CN` / `NCM_LANG=zh_CN`.
+**Incorrect interface language on Windows (always English)**: current builds read the Windows
+system locale directly (no `LANG` / `LC_ALL` required); a Simplified Chinese system shows Simplified
+Chinese and a Traditional Chinese system shows Traditional Chinese. If the language is still
+incorrect, check the preferred language under *Settings → Time & language → Language & region*,
+or force it with `--lang zh_CN` / `NCM_LANG=zh_CN`.
 
-**List or lyrics pane misaligned on Windows / lyrics border disappears?**
-This happened because CJK consoles render box-drawing characters (`│─╭`), the progress bar (`█`) and
-other East_Asian_Width=A characters in **two columns**. New builds adapt automatically to the console
-code page. If you enabled `experimental.rendering.forceAmbiguousWidth` in Windows Terminal, set
-`NCM_AMBIGUOUS_WIDTH=2` (or `1`) to match your terminal.
+**List or lyrics pane misaligned on Windows / lyrics border disappears**: the cause is CJK consoles
+rendering box-drawing characters (`│─╭`), the progress bar (`█`) and other East_Asian_Width=A
+characters in **two columns**. Current builds adapt automatically to the console code page. If
+`experimental.rendering.forceAmbiguousWidth` is enabled in Windows Terminal, set
+`NCM_AMBIGUOUS_WIDTH=2` (or `1`) to specify the character width explicitly.
 
-**"Cannot play / no rights / VIP-only"?**
-Some songs are restricted by copyright or membership. Use `quality standard` to drop to 128k and then `retry`;
-if it still fails, that account/region genuinely has no rights to the track.
+**"Cannot play / no rights / VIP-only"**: some songs are restricted by copyright or membership.
+Use `quality standard` to drop to 128k and then `retry`; if it still fails, the account or region
+does not have playback rights for the track.
 
-**The progress bar stops after 30 seconds?**
-The song is a **VIP preview** for your account (the API only hands out a 30-second excerpt), and the player shows the
-real audible length; log in and subscribe to play the full track (`login qr`).
+**The progress bar stops at 30 seconds**: the track is a **VIP preview** for the current account
+(the API returns only a 30-second excerpt); the player displays the actual audible length. Log in
+with a subscription to play the full track (`login qr`).
 
-**"Direct playback failed, downloading locally instead"?**
-That is the normal fallback: the audio is fetched into the cache directory and played from there. The log shows
+**"Direct playback failed, downloading locally instead"**: this is the normal fallback — the audio
+is fetched into the cache directory and played from there. The log shows
 `使用本地缓存播放：xxxx.mp3`.
 
-**What format do the downloads have — could they be encrypted NCM?**
-The ordinary download endpoints return mp3 / flac directly. If the server returns an NCM encrypted container instead,
-the player recognises the `CTENFDAM` file header, decrypts it with the built-in pure-standard-library AES-128-ECB
-and saves it according to its real content as `.mp3` / `.flac` (lossless is not re-encoded). So the download directory
-only ever contains files you can play directly — no `.ncm` containers are left behind.
+**What format do downloads have — are they encrypted NCM files?** Ordinary download endpoints
+return mp3 / flac directly. If the server returns an NCM encrypted container, the player recognises
+the `CTENFDAM` header, decrypts it with the built-in pure-standard-library AES-128-ECB, and saves it
+with the actual audio format as `.mp3` / `.flac` (lossless tracks are not re-encoded). The download
+directory therefore contains only directly playable files; no `.ncm` containers remain.
 Use `download dir` to show the directory and `download dir <path>` to change it.
 
-**Downloads are slow / how do I grab a whole playlist?**
-`download` runs as a background task and does not block playback or the interface (in script mode it waits for the
-download to finish before exiting). Open a playlist with `pl <index>` and then run `download all`, or go straight to
-`download pl <playlist ID>`; for albums use `album <index>` followed by `download all`, or `download al <album ID>`.
-Songs that were already downloaded are skipped.
+**Slow downloads / downloading a complete playlist**: `download` runs as a background task and does
+not block playback or the interface (in script mode it waits for the download to finish before
+exiting). Open a playlist with `pl <index>` and then run `download all`, or go straight to
+`download pl <playlist ID>`; for albums, use `album <index>` followed by `download all`, or
+`download al <album ID>`. Songs that were already downloaded are skipped.
 
-**Why was the cover not written into the audio file?**
-Only `mp3` (ID3v2 `APIC`) and `flac` (`METADATA_BLOCK_PICTURE`) support embedded covers.
-`m4a` / `aac` / `ogg` / `wav` do not, so a sidecar `.jpg` with the same name is written next to the audio instead.
-When the song has no cover art at all you get a warning and the audio file is still saved.
-Pass `--no-cover` if you do not want covers at all.
+**Why the cover was not embedded in the audio file**: only `mp3` (ID3v2 `APIC`) and `flac`
+(`METADATA_BLOCK_PICTURE`) support embedded covers. `m4a` / `aac` / `ogg` / `wav` do not, so a
+sidecar `.jpg` with the same name is written next to the audio instead. When the song has no cover
+art at all, a warning is printed and the audio file is still saved. Pass `--no-cover` to disable
+cover downloads.
 
-**How do I store the lyrics on disk?**
-Use `download -l` (or `--lyric`); lyrics are not downloaded by default.
-That produces `<name>.lrc`, plus `<name>.trans.lrc` and `<name>.rom.lrc` when a translation or Romanisation exists.
-The `lyric` command only displays them — it never writes files.
+**Storing lyrics locally**: use `download -l` (or `--lyric`); lyrics are not downloaded by default.
+This produces `<name>.lrc`, plus `<name>.trans.lrc` and `<name>.rom.lrc` when a translation or
+Romanisation exists. The `lyric` command only displays lyrics — it never writes files.
 
-**I only want a different quality for this one download?**
-Use `download -q <quality>`; the values are identical to the `quality` command.
-Without `-q` the preference set with `quality` is used.
+**Using a different quality for a single download**: use `download -q <quality>`; the values are
+identical to the `quality` command. Without `-q` the preference set with `quality` is used.
 
-**Why does a downloaded playlist / album get its own subdirectory?**
-Playlists and albums land in `download/<playlist-or-album name>/`, and the playlist / album cover is stored there too.
-Directory names are sanitised for NTFS and ext4 (illegal characters removed, reserved names such as `CON` / `PRN` / `COM1` avoided, length limited).
-Single songs — by index, song ID or keyword — are still stored flat in `download/`.
+**Why a downloaded playlist / album is placed in a subdirectory**: playlists and albums are saved
+to `download/<playlist-or-album name>/`, and the playlist / album cover is stored there too.
+Directory names are sanitised for NTFS and ext4 (illegal characters removed, reserved names such as
+`CON` / `PRN` / `COM1` avoided, length limited). Single songs — by index, song ID or keyword — are
+still stored flat in `download/`.
 
-**How do I write the `search` type argument?**
-Songs are searched by default. To search artists / albums / playlists / lyrics, use `-t <type>` or the shortcut switches:
+**Specifying the `search` type argument**: songs are searched by default. To search artists /
+albums / playlists / lyrics, use `-t <type>` or the shortcut switches:
 `search 周杰伦 -t artist`, `search 稻香 --album`, `search 纯音乐 -t playlist -p 2`.
-Numbers and type words inside the keyword are never mistaken for options — `search 50` and `search 歌手` are keywords.
+Numbers and type words inside the keyword are never interpreted as options — `search 50` and
+`search 歌手` are treated as keywords.
 
-**What is the difference between `help` and `help <command>`?**
-`help` is the compact command overview; `help <command>` prints the detailed help
-(aliases, usage, subcommands, parameters, notes, examples, caveats, related commands). Aliases work here as well.
+**Difference between `help` and `help <command>`**: `help` displays the compact command overview;
+`help <command>` prints the detailed help (aliases, usage, subcommands, parameters, notes, examples,
+caveats, related commands). Aliases work here as well.
 
-**"The operation was too frequent and was blocked by risk control"?**
-Bursts of requests get rate limited — wait a moment and try again; the player already retries with exponential backoff.
+**API returns "operation too frequent, blocked by risk control"**: bursts of requests are
+rate-limited; retry after a short wait. The player already retries with exponential backoff.
 
-**The QR login will not open?** Prefer scanning with the NetEase Cloud Music app (the bottom of the view shows the
-waiting / scanned / success state live). The QR code is shown together with a link
+**QR login view does not open**: prefer scanning with the NetEase Cloud Music app (the bottom of the
+view shows the waiting / scanned / success state live). The QR code is shown together with a link
 `https://music.163.com/login?codekey=…`: opening it **on the phone** completes the sign-in;
-opening it in a **desktop browser** signs in to the web version (the session stays in the browser), so if you want the
-player itself to be logged in, run `login cookie <MUSIC_U>` to import the browser's credentials.
+opening it in a **desktop browser** signs in to the web version (the session stays in the browser),
+so to log the player itself in, run `login cookie <MUSIC_U>` to import the browser's credentials.
 
-**How does the comment page work?** Type `cm` (or `comment`) to open the full-screen comment page:
-`j/k` scrolls by line, `PgUp/PgDn/Space` pages, `g/G` jumps to the ends, `l` loads the next page, `r` refreshes,
-`q` returns; press `i` to write a comment and Enter to post it (you must be logged in first with `login qr` / `login sms` /
-`login cookie`, otherwise the player says so), `Esc` cancels the input. Hot comments are listed first.
+**Using the comment page**: type `cm` (or `comment`) to open the full-screen comment page:
+`j/k` scrolls by line, `PgUp/PgDn/Space` pages, `g/G` jumps to the ends, `l` loads the next page,
+`r` refreshes, `q` returns; press `i` to write a comment and Enter to post it (log in first with
+`login qr` / `login sms` / `login cookie`, otherwise a message is shown), `Esc` cancels the input.
+Hot comments are listed first.
 
-**The SMS code never arrives / the login is rejected?** The usual causes are sending too often or triggering risk control:
-retry after a short wait; if the server asks for a CAPTCHA (awkward in a terminal) the message will explain it and you
-can switch to `login qr` or `login cookie`. Use the form `login sms +852xxxxxxxx` for international numbers.
+**SMS code not received / login rejected**: the usual causes are sending too often or triggering
+risk control; retry after a short wait. If the server requires a CAPTCHA (impractical in a
+terminal), the message explains this and you can switch to `login qr` or `login cookie`.
+Use the form `login sms +852xxxxxxxx` for international numbers.
 
-**Can I reopen the QR view after closing it?** Yes: running `login qr` generates a new QR code and replaces the
-outstanding one (the previous polling stops); you can also press `q` to return while the scan continues in the background.
+**Reopening the QR view**: yes. Running `login qr` generates a new QR code and replaces the
+outstanding one (the previous polling stops); pressing `q` returns while the scan continues in the
+background.
 
-**The terminal is too narrow / too short for the QR code?** The QR code needs about 45 columns × 22 rows; if it does
-not fit, the player says so clearly and prints a login link you can open directly — enlarge the terminal and run
-`login qr` again. Note that the code relies on black and white backgrounds to distinguish light from dark: with
-`NO_COLOR=1`, `--mono` or the `mono` theme it cannot be rendered and the login link is used instead (the message says why).
+**Terminal too small for the QR code**: the QR code requires about 45 columns × 22 rows; if it does
+not fit, the player prints an explicit message and a login link that can be opened directly — enlarge
+the terminal and run `login qr` again. The code relies on black and white backgrounds to distinguish
+light from dark: with `NO_COLOR=1`, `--mono` or the `mono` theme it cannot be rendered and the login
+link is used instead (the message states the reason).
 
-**Can I leave the QR view?** Press `q`/`Esc` to return to the prompt line while the scan continues in the background;
-the result is printed as usual, and a successful scan closes the view and saves the credentials automatically.
+**Leaving the QR view**: press `q` / `Esc` to return to the prompt line while the scan continues in
+the background; the result is printed as usual, and a successful scan closes the view and saves the
+credentials automatically.
 
 ---
 
@@ -741,19 +748,24 @@ The dependency direction is strictly bottom-up and there are no circular imports
 
 | Module | Responsibility |
 | ---- | ---- |
-| `constants` | Application name / version / API host / shared request headers / fixed weapi parameters / quality ladder / `APP_ROOT` |
+| `constants` | Application name / API host / shared request headers / fixed weapi parameters / quality ladder / `APP_ROOT` (version forwarded from `version`) |
+| `version` | The **single source** of the version number (`__version__`); `constants` and `pyproject.toml` both read from it |
+| `cli` | Command-line argument parsing + `main()` (used by `main.py` and `python -m ncm_player`) |
 | `textwidth` | Wide-character width, display-width truncation / padding / centring, time and size formatting, control-character sanitising |
 | `theme` | Colour themes (colour / mono) and ANSI colour wrappers |
-| `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / configuration-directory resolution |
-| `crypto` | Pure-standard-library AES-128-CBC / ECB, RSA modular exponentiation, weapi encryption |
+| `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / configuration-directory resolution / user data directory |
+| `crypto` | AES-128-CBC / ECB (T-table implementation), RSA modular exponentiation, weapi encryption + optional C acceleration backend |
+| `decryptor` | Process isolation for NCM decryption: computed in a subprocess, keeping the main process's GIL free |
+| `security` | Credential protection: sensitive-command detection, history cleanup, masked input, credential parsing |
+| `providers/` | Music-provider abstraction: `base` defines the `MusicProvider` interface, `netease` is the NetEase implementation, plus the registry and factory |
 | `audio` | NCM (`CTENFDAM`) decryption, audio format detection, file and directory name sanitising, quality fallback ladder |
 | `cover` | Image format detection; mp3 ID3v2 `APIC` writing, flac `METADATA_BLOCK_PICTURE` writing |
 | `client` | HTTP client: cookie handling + api / weapi channels, risk-control backoff retries |
 | `models` | `Song` / `Playlist` / `Artist` / `Album` / `ResultSet` / `LyricSheet` |
-| `api` | compatibility shim: `api.NcmApi` now points at `NeteaseProvider` |
+| `api` | Compatibility shim: `api.NcmApi` now points at `NeteaseProvider` (existing scripts can still import it) |
 | `backends/` | Playback backends: the `base` abstraction and the `mpv` / `ffplay` / `mpg123` / `sim` implementations |
 | `config` | Persistent configuration (`config.json`) |
-| `engine` | Playback engine: queue / play modes / lyrics / progress / prefetching / degradation |
+| `engine/` | Playback engine (split from the former 594-line `engine.py`): `queue` / `lyrics` / `cache` / `backends` / `player` orchestration |
 | `ansi` | Width measurement, truncation, padding and wrapping that understand ANSI sequences |
 | `render` | Render components: playback panel, lyric panel, progress bar, bordered boxes, adaptive layout |
 | `app` | Application core: message buffer, event queue, background tasks, command dispatch |
@@ -794,7 +806,7 @@ Interface previews:
 
 Implementation notes:
 
-* **weapi encryption**: a pure-standard-library AES-128-CBC (the S-box is built from the finite field and comes with
+* **weapi encryption**: a pure-standard-library AES-128-CBC (the S-box is constructed from the finite field and comes with
   NIST test vectors for self-verification) plus RSA modular exponentiation, so encrypted endpoints such as login,
   daily recommendations and private FM can be called directly.
 * **Playback engine**: queue / four play modes / URL caching with quality fallback / prefetching of the next track /
@@ -804,9 +816,9 @@ Implementation notes:
   scrolling highlight that follows the playback position; with `download -l` the original text / translation /
   Romanisation are written as sidecar `.lrc` / `.trans.lrc` / `.rom.lrc` files.
 * **Downloads**: `download` covers the current song / an index / a song ID / a keyword / search results / a playlist / an album;
-  it ships a pure-standard-library AES-128-ECB implementation and NCM (`CTENFDAM`) decryption, writes the real file
-  header's format (`.mp3` / `.flac` and friends) so the result is directly playable; `-q` selects a one-off quality;
-  playlists and albums land in a subdirectory of the same name together with their cover; downloads run as background tasks.
+  it includes a pure-standard-library AES-128-ECB implementation and NCM (`CTENFDAM`) decryption, writes the format implied by
+  the real file header (`.mp3` / `.flac` and friends) so the result is directly playable; `-q` selects a one-off quality;
+  playlists and albums are saved to a subdirectory of the same name together with their cover; downloads run as background tasks.
 * **Cover art**, implemented with the standard library only — for mp3 the ID3v2 tag is parsed and rebuilt with an
   added `APIC` frame (both the v2.3 big-endian frame length and the v2.4 syncsafe variant are handled, existing frames
   are preserved, and rewriting replaces rather than appends); for flac the metadata blocks are parsed and a
@@ -816,7 +828,7 @@ Implementation notes:
 * **Directory name sanitising**: playlist and album subdirectory names work on both NTFS and ext4 — illegal and
   control characters are filtered out, reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are
   avoided, and the length is truncated by bytes.
-* **Adding to a playlist**: `add <index|song ID>` picks the song, lists "my playlists", and lets you type the playlist
+* **Adding to a playlist**: `add <index|song ID>` selects the song, lists "my playlists", and lets you type the playlist
   number on the input line to finish (without returning to the main screen). Under the hood it calls
   `/api/playlist/manipulate/tracks` over the weapi channel; `trackIds` must be a JSON array string, and the server
   distinguishes "song already present" / "no permission" / "song delisted" with 502 / 404 / 400.
@@ -835,13 +847,13 @@ This project is **licensed per resource**: different kinds of files fall under d
 | Resource | Scope | Licence | Full text |
 | ---- | ---- | ---- | ---- |
 | **Source code** | `main.py` / `ncm_player/` / `tools/` | **GPL-3.0** | [LICENSE](LICENSE) |
-| **Documentation and previews** | `README*.md` and friends, plus `screenshots/preview-*.png` | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
+| **Documentation and previews** | `README*.md` and related files, plus `screenshots/preview-*.png` | **CC BY-NC-SA 4.0** | [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt) |
 | **Application icon** | `icon.png` | see [LICENSES/ICON-NOTICE.txt](LICENSES/ICON-NOTICE.txt) | same |
 | **Third-party components** | the bundled `python-qrcode` | BSD-3-Clause | [LICENSES/python-qrcode-BSD-3-Clause.txt](LICENSES/python-qrcode-BSD-3-Clause.txt) |
 
 The `LICENSE` file at the repository root covers **the source code only**.
-The documentation, the preview images and the icon are governed by their own terms —
-do not read `LICENSE` as a blanket licence for the whole repository. See [NOTICE](NOTICE)
+The documentation, preview images and icon are governed by their own terms —
+`LICENSE` is not a blanket licence for the entire repository. See [NOTICE](NOTICE)
 for the summary.
 
 > The `tui-*.txt` / `tui-*.html` files under `screenshots/` are test output. They are not
@@ -857,22 +869,22 @@ for the summary.
 
 The source code is released under the **GNU General Public License v3.0**.
 
-| | Meaning |
+| Term | Meaning |
 | ---- | ---- |
-| ✅ Allowed | Free use, copying, modification and redistribution, **commercial use included** |
-| ✅ Allowed | Releasing your derivative under the same terms (GPL-3.0) — **ShareAlike** |
-| ⚠️ Required | **Must** ship this repository's `LICENSE` and the copyright notice, and name the original author |
-| ❌ Not allowed | Integrating the code into a closed-source proprietary product and distributing that product as a whole (using it as a separate library under GPL is fine) |
-| ❌ Not allowed | Claiming original authorship, or removing the copyright and licence notices |
+| Allowed | Free use, copying, modification and redistribution, **commercial use included** |
+| Allowed | Releasing a derivative under the same terms (GPL-3.0) — **ShareAlike** |
+| Required | **Must** ship this repository's `LICENSE` and the copyright notice, and name the original author |
+| Not allowed | Integrating the code into a closed-source proprietary product and distributing that product as a whole (using it as a separate library under GPL is fine) |
+| Not allowed | Claiming original authorship, or removing the copyright and licence notices |
 
-A suggested attribution (adjust as you like):
+A suggested attribution (adjust as needed):
 
 > Based on SharkWave.
 > Original author: SharkeyWafu, released under the GPL-3.0 licence.
 
-> GPL's **copyleft** means a modified version must also be released under GPL-3.0 — it cannot
-> be closed-sourced. Unlike CC, however, **GPL does not forbid commercial use**: you may sell it
-> or bundle it into a commercial product, as long as your own modifications stay open.
+GPL's **copyleft** means a modified version must also be released under GPL-3.0 — it cannot
+be closed-sourced. Unlike CC, however, **GPL does not forbid commercial use**: you may sell it
+or bundle it into a commercial product, provided your own modifications remain open.
 
 The full legal text is in [LICENSE](LICENSE).
 
@@ -884,13 +896,13 @@ are released under **CC BY-NC-SA 4.0** (Creative Commons Attribution-NonCommerci
 4.0 International) — the full legal text is in
 [LICENSES/CC-BY-NC-SA-4.0.txt](LICENSES/CC-BY-NC-SA-4.0.txt).
 
-| | Meaning |
+| Term | Meaning |
 | ---- | ---- |
-| ✅ Allowed | Free use, copying, modification and redistribution for **non-commercial** purposes such as personal study and research |
-| ✅ Allowed | Releasing your derivative under the same terms (CC BY-NC-SA 4.0) |
-| ❌ Not allowed | Any commercial use (selling it, paid courses or services, bundling it into commercial products, …) |
-| ❌ Not allowed | Releasing a modified version under terms incompatible with the original (especially proprietary or commercial ones) |
-| ⚠️ Required | **Attribution** when redistributing: keep the copyright information and name the original author |
+| Allowed | Free use, copying, modification and redistribution for **non-commercial** purposes such as personal study and research |
+| Allowed | Releasing a derivative under the same terms (CC BY-NC-SA 4.0) |
+| Not allowed | Any commercial use (selling it, paid courses or services, bundling it into commercial products, …) |
+| Not allowed | Releasing a modified version under terms incompatible with the original (especially proprietary or commercial ones) |
+| Required | **Attribution** when redistributing: keep the copyright information and name the original author |
 
 > The CC licences are not OSI-approved open-source licences, because they restrict commercial use.
 
@@ -901,10 +913,10 @@ are released under **CC BY-NC-SA 4.0** (Creative Commons Attribution-NonCommerci
 
 * Allowed: use the icon freely to refer to or identify this project, including shipping it
   with a derivative work of this project;
-* Please do not: modify the icon (crop it, add text, composite it, …) and then use it for
-  another product, service or commercial purpose.
+* Not allowed: modifying the icon (cropping, adding text, compositing, …) and then using it
+  for another product, service or commercial purpose.
 
-For any other use, please contact the author through the GitHub repository page.
+For any other use, contact the author through the GitHub repository page.
 
 ### Third-party components
 
@@ -922,7 +934,7 @@ For any other use, please contact the author through the GitHub repository page.
   violate those terms.
 * The project is provided "as is", without any express or implied warranty; any consequences of using it
   (including account risk control, bans and data loss) are borne by the user.
-* Login credentials (`cookies.txt` and friends) are confidential account data — never share them or ship them with the code.
+* Login credentials (`cookies.txt` and related files) are confidential account data — never share them or ship them with the code.
 * The application icon was AI-generated and may resemble existing artwork or trademarks; users
   should assess its usability themselves.
 * Logging in requires pasting your account credential (the `MUSIC_U` cookie); a leaked credential
@@ -930,6 +942,6 @@ For any other use, please contact the author through the GitHub repository page.
 
 ---
 
->Developed by SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
+> Developer: SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
 
->My GitHub profile: https://github.com/chbilixxq
+> GitHub: https://github.com/chbilixxq
