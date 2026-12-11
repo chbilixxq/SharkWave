@@ -42,6 +42,7 @@ _ANSI_BY_SCANCODE = {
 
 # msvcrt 的模式常量（不在 msvcrt 里定义，得自己写）
 _O_BINARY = 0o00020
+_ENABLE_PROCESSED_INPUT = 0x0001
 _ENABLE_LINE_INPUT = 0x0002
 _ENABLE_ECHO_INPUT = 0x0008
 _ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
@@ -73,9 +74,12 @@ class WinConsole:
             self._fd = 0
             self._orig_mode = msvcrt.getmode(self._fd)
             # 关掉行缓冲(ENABLE_LINE_INPUT)与回显(ENABLE_ECHO_INPUT)：
-            # 否则按一个键要等回车才被读到
+            # 否则按一个键要等回车才被读到。
+            # 再关掉 ENABLE_PROCESSED_INPUT：否则 Ctrl-C 由系统截获成
+            # CTRL_C_EVENT，不会进输入缓冲区，也就读不成一个按键 ——
+            # POSIX 的 raw 模式同样清了 ISIG，两边行为保持一致。
             msvcrt.setmode(self._fd, self._orig_mode & ~_ENABLE_LINE_INPUT
-                           & ~_ENABLE_ECHO_INPUT)
+                           & ~_ENABLE_ECHO_INPUT & ~_ENABLE_PROCESSED_INPUT)
             self._raw = True
         except Exception:
             self._raw = False
@@ -145,8 +149,9 @@ class WinConsole:
                     break
                 out.append(_ANSI_BY_SCANCODE.get(code, ""))
                 continue
-            if ch == "\x03":                      # Ctrl-C
-                raise KeyboardInterrupt
+            if ch == "\x03":                      # Ctrl-C：当成普通按键交给上层
+                out.append("\x03")
+                continue
             if ch in ("\r", "\n"):
                 out.append("\r")
                 continue

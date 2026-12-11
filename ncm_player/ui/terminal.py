@@ -21,6 +21,13 @@ except ImportError:            # Windows / 无 termios 的环境
     termios = None            # type: ignore[assignment]
     tty = None                # type: ignore[assignment]
 
+# select 在 Windows 上只能用于 socket，不能拿来等标准输入；
+# 那边靠 winconsole 的轮询实现等价逻辑（见 _reader_windows）。
+try:
+    import select
+except ImportError:            # 理论上没有 select 的平台
+    select = None             # type: ignore[assignment]
+
 # SIGWINCH 同样是 POSIX 专有（Windows 上没有窗口尺寸变化信号），
 # 尺寸变化靠下面每帧轮询 os.get_terminal_size() 兜底。
 _HAS_SIGWINCH = hasattr(signal, "SIGWINCH")
@@ -30,7 +37,7 @@ from ..commands.comment import comment_page_lines, load_comments, send_comment
 from ..commands.registry import ALIASES, COMMANDS
 from ..constants import APP_NAME
 from ..i18n import list_sep, t
-from ..keys import KeyEvent, parse_input
+from ..keys import ESC_TIMEOUT, KeyEvent, flush_esc, parse_input
 from ..render import (
     adaptive_layout,
     progress_bar,
@@ -150,7 +157,36 @@ class TerminalUI:
             events, self._pending = parse_input(self._pending + data)
             if events:
                 self.key_queue.put(events)
+            if self._pending == b"\x1b":
+                # 挂着一个孤立 ESC：再等一小会儿，看它是 Esc 键还是序列前缀
+                extra = self._read_more(ESC_TIMEOUT)
+                if extra:
+                    events, self._pending = parse_input(self._pending + extra)
+                    if events:
+                        self.key_queue.put(events)
+                else:
+                    events, self._pending = flush_esc(self._pending)
+                    if events:
+                        self.key_queue.put(events)
         self.app.running = False
+
+    def _read_more(self, timeout: float) -> bytes:
+        """在 ``timeout`` 秒内再读一点输入；超时或出错返回空串。
+
+        只在 POSIX 上用（Windows 的标准输入不走 select，见 _reader_windows）。
+        """
+        if select is None:
+            return b""
+        try:
+            ready, _, _ = select.select([0], [], [], timeout)
+        except (OSError, ValueError):
+            return b""
+        if not ready:
+            return b""
+        try:
+            return os.read(0, 4096)
+        except (OSError, ValueError):
+            return b""
 
     def _reader_windows(self) -> None:
         """Windows 上用 msvcrt 读键：os.read(0) 在控制台上不可靠。"""
@@ -163,6 +199,13 @@ class TerminalUI:
             events, self._pending = parse_input(self._pending + data)
             if events:
                 self.key_queue.put(events)
+            if self._pending == b"\x1b":
+                # Windows 控制台发不出半个序列：方向键是按扫描码合成出来的
+                # 完整 ANSI 串，getwch() 返回的孤立 '\x1b' 只可能是 Esc 键，
+                # 所以这里不用等超时，直接判定。
+                events, self._pending = flush_esc(self._pending)
+                if events:
+                    self.key_queue.put(events)
         self.app.running = False
 
     # -- 历史记录 ------------------------------------------------------

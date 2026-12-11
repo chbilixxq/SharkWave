@@ -11,7 +11,7 @@ from typing import List, Tuple
 
 @dataclass
 class KeyEvent:
-    kind: str                 # char / key
+    kind: str                 # kind_char / key
     char: str = ""
     name: str = ""
 
@@ -28,9 +28,24 @@ _CTRL_KEYS = {
     14: "ctrl-n", 16: "ctrl-p", 21: "ctrl-u", 23: "ctrl-w",
 }
 
+#: 孤立 ESC 的判定超时（秒）。
+#:
+#: ESC 既是一个独立按键，也是 CSI 序列（方向键、功能键）的前缀。终端把
+#: 方向键发成 ``\x1b[A`` 这样的一串字节，**通常**是一次写出去的，读取时
+#: 不会从中间断开；但「用户按了 Esc 键」发过来的就只有一个字节。
+#: 两者在字节层面无法区分，所以约定：缓冲区末尾剩下的孤立 ESC 先挂起，
+#: 由调用方等 :data:`ESC_TIMEOUT` 秒；这段时间内没有后续字节就判定成
+#: Esc 键（见 :func:`flush_esc`），有后续字节就说明它是某个序列的前缀。
+ESC_TIMEOUT = 0.05
+
 
 def parse_input(buffer: bytes) -> Tuple[List[KeyEvent], bytes]:
-    """把原始字节流解析成按键事件，返回 (事件, 未消费的字节)。"""
+    """把原始字节流解析成按键事件，返回 (事件, 未消费的字节)。
+
+    未消费的字节有两种：**没收全的序列**（半个 CSI、多字节 UTF-8 字符）
+    和**末尾孤立的 ESC**（见 :data:`ESC_TIMEOUT`）。调用方要把它们攒起来
+    跟下一批数据一起再解析一次。
+    """
     events: List[KeyEvent] = []
     i = 0
     n = len(buffer)
@@ -50,7 +65,11 @@ def parse_input(buffer: bytes) -> Tuple[List[KeyEvent], bytes]:
                 if name:
                     events.append(KeyEvent("key", name=name))
                 continue
-            i += 1                                    # 单独 ESC / Alt 组合：忽略
+            if i + 1 >= n:
+                # 缓冲区末尾的孤立 ESC：先挂起，等调用方按 ESC_TIMEOUT 判定
+                # 它到底是 Esc 键还是某个序列的前缀（不要在这里丢掉）。
+                return events, buffer[i:]
+            i += 1                                    # Alt 组合：忽略 ESC，后面的字节照常解析
             continue
         if b in (13, 10):
             events.append(KeyEvent("key", name="enter"))
@@ -94,3 +113,17 @@ def parse_input(buffer: bytes) -> Tuple[List[KeyEvent], bytes]:
         events.append(KeyEvent("kind_char", char=ch))
         i += need
     return events, b""
+
+
+def flush_esc(buffer: bytes) -> Tuple[List[KeyEvent], bytes]:
+    """把挂起的孤立 ESC 判定成 Esc 键。
+
+    调用方应当在「等 :data:`ESC_TIMEOUT` 秒之后没有新的字节到达」时调用
+    本函数 —— 那就说明这个 ESC 不是某个 CSI 序列的前缀，而是用户按下的
+    Esc 键。
+
+    ``buffer`` 不是孤立 ESC 时原样返回，不做任何事。
+    """
+    if buffer != b"\x1b":
+        return [], buffer
+    return [KeyEvent("key", name="esc")], b""
