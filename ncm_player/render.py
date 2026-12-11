@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Tuple
 from .ansi import ansi_width, fit_line
 from .constants import PLAY_MODE_NAMES
 from .i18n import t
-from .textwidth import disp_width, fmt_time, slice_disp
+from .textwidth import char_width, disp_width, fmt_time, repeat_disp, slice_disp
 from .util import clamp
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
@@ -35,7 +35,8 @@ def build_box(title: str, content: List[str], width: int, theme: "Theme",
             lines = lines[:height]
         return lines
 
-    inner = width - 4
+    border_w = char_width("│")      # 盒绘字符在 CJK Windows 上占 2 列
+    inner = width - 2 * border_w - 2
     if height:
         while len(content) < height - 2:
             content.append("")
@@ -45,28 +46,30 @@ def build_box(title: str, content: List[str], width: int, theme: "Theme",
     if title:
         t = theme.paint(f" {title} ", style, "bold")
         t_w = ansi_width(t)
-        # 总宽 = 1(╭) + t_w + dash + 1(╮) → dash = width - 2 - t_w
-        dash = max(0, width - 2 - t_w)
-        out.append(theme.paint("╭", style) + t + theme.paint("─" * dash + "╮", style))
+        # 总宽 = border_w(╭) + t_w + dash + border_w(╮)
+        dash = max(0, width - 2 * border_w - t_w)
+        out.append(theme.paint("╭", style) + t
+                   + theme.paint(repeat_disp("─", dash) + "╮", style))
     else:
-        out.append(theme.paint("╭" + "─" * (width - 2) + "╮", style))
+        out.append(theme.paint("╭" + repeat_disp("─", width - 2 * border_w) + "╮", style))
     for row in content:
         body = fit_line(row, inner)
         out.append(theme.paint("│ ", style) + body + theme.paint(" │", style))
-    out.append(theme.paint("╰" + "─" * (width - 2) + "╯", style))
+    out.append(theme.paint("╰" + repeat_disp("─", width - 2 * border_w) + "╯", style))
     return out
 
 
 def progress_bar(ratio: float, width: int, theme: "Theme",
                  style: str = "green") -> str:
-    """[████░░░░] 形式的进度条（宽度含方括号）。"""
+    """[████░░░░] 形式的进度条（宽度含方括号，按显示列数换算）。"""
     width = max(3, width)
-    inner = width - 2
+    inner_cols = max(0, width - 2)
     ratio = clamp(ratio, 0.0, 1.0)
-    filled = int(round(inner * ratio))
-    filled = min(inner, max(0, filled))
-    bar = theme.paint("█" * filled, style) + theme.paint("░" * (inner - filled), "gray")
-    return f"[{bar}]"
+    filled_cols = min(inner_cols, max(0, int(round(inner_cols * ratio))))
+    # █ 是歧义宽度（CJK Windows 上 2 列），░ 是窄字符，两边分别按列数重复
+    filled = repeat_disp("█", filled_cols)
+    empty = repeat_disp("░", inner_cols - disp_width(filled))
+    return "[" + theme.paint(filled, style) + theme.paint(empty, "gray") + "]"
 
 
 def render_player_panel(engine: PlayerEngine, width: int, height: int,
@@ -112,7 +115,7 @@ def render_player_panel(engine: PlayerEngine, width: int, height: int,
     # 接下来
     upcoming = engine.upcoming(4 if height >= 14 else 2)
     if upcoming and height >= 10:
-        content.append(theme.paint("─" * max(0, width), "gray"))
+        content.append(theme.paint(repeat_disp("─", max(0, width)), "gray"))
         for idx, item in upcoming:
             num = theme.paint(f"{idx + 1:>3}.", "gray")
             txt = slice_disp(item.name, max(4, width - disp_width(f"{idx + 1:>3}. ")
@@ -131,7 +134,7 @@ def render_lyric_panel(engine: PlayerEngine, width: int, height: int,
     """歌词面板。"""
     sheet = engine.lyric
     content: List[str] = []
-    inner = width - 4 if width >= 10 else width
+    inner = (width - 2 * char_width("│") - 2) if width >= 10 else width
     if sheet is None or sheet.empty():
         content.append(theme.paint(t('（暂无歌词）'), "gray"))
         if engine.lyric_loading:

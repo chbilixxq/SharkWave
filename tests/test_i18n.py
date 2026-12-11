@@ -66,6 +66,56 @@ def test_normalize_locale():
     assert i18n.normalize_locale("") == ""
 
 
+@pytest.mark.parametrize("locale,expected", [
+    ("zh_SG", "zh_CN"),
+    ("zh-Hans-CN", "zh_CN"),
+    ("zh-Hans-SG", "zh_CN"),
+    ("zh-Hant-TW", "zh_TW"),
+    ("zh-Hant-HK", "zh_HK"),
+    ("zh-MO", "zh_HK"),
+])
+def test_resolve_language_chinese_variants(locale, expected):
+    """简体 / 繁体的其它写法（Windows 的 BCP-47 标签等）也要能识别。"""
+    assert i18n.resolve_language(locale) == expected
+
+
+# --------------------------------------------------------------------------
+# Windows 语言探测
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("code_page,expected", [
+    (936, "zh_CN"),        # 简体中文 GBK
+    (54936, "zh_CN"),      # GB18030
+    (950, "zh_TW"),        # 繁体中文 Big5
+    (1252, ""),            # 西欧：没有对应目录，回退默认语言
+    (0, ""),
+])
+def test_acp_locale_mapping(code_page, expected):
+    assert i18n._acp_locale(code_page) == expected
+
+
+def test_windows_locale_returns_empty_on_posix(monkeypatch):
+    monkeypatch.setattr(i18n.sys, "platform", "linux")
+    assert i18n._windows_locale() == ""
+
+
+def test_detect_locale_uses_windows_probe(monkeypatch):
+    """Windows 上没有 POSIX 环境变量时，走系统 API 探测。"""
+    for name in i18n.LOCALE_ENV_VARS + (i18n.OVERRIDE_ENV,):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(i18n.sys, "platform", "win32")
+    monkeypatch.setattr(i18n, "_windows_locale", lambda: "zh-Hant-TW")
+    assert i18n.detect_locale() == "zh-Hant-TW"
+    assert i18n.resolve_language(i18n.detect_locale()) == "zh_TW"
+
+
+def test_detect_locale_env_beats_windows_probe(monkeypatch):
+    monkeypatch.setenv("NCM_LANG", "en")
+    monkeypatch.setattr(i18n.sys, "platform", "win32")
+    monkeypatch.setattr(i18n, "_windows_locale", lambda: "zh-CN")
+    assert i18n.detect_locale() == "en"
+
+
 # --------------------------------------------------------------------------
 # 语言登记表
 # --------------------------------------------------------------------------

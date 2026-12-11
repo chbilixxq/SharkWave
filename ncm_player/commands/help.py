@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Callable, List, Sequence
 
 from ..constants import API_HOST, APP_NAME, APP_VERSION
 from ..i18n import list_sep, t
-from ..textwidth import disp_width
+from ..textwidth import disp_width, repeat_disp
 from .helpers import out_width, reject_extra_args
 from .registry import ALIASES, COMMANDS, command
 
@@ -16,7 +16,8 @@ if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
 # -- 帮助 ---------------------------------------------------------------
 
 def _help_section(app: Application, title: str) -> None:
-    app.println(f"── {title} " + "─" * max(0, out_width(app) - 4 - disp_width(title)),
+    head = f"── {title} "
+    app.println(head + repeat_disp("─", max(0, out_width(app) - disp_width(head))),
                 "gray")
 
 
@@ -125,7 +126,7 @@ def _help_one(app: Application, name: str, fn: Callable[..., None]) -> None:
 
 
 @command("help", t('显示帮助'), t('help [命令]'),
-         aliases=("h", "?", t('帮助')),
+         aliases=("h", "?", "帮助"),
          params=[(t('[命令]'), t('省略则显示命令一览；给出命令名则显示该命令的详细帮助'))],
          detail=[t('不带参数时按功能分组列出全部命令及一句话简介。'),
                  t('带命令名时输出该命令的用法、参数、说明、示例与注意事项。'),
@@ -163,7 +164,8 @@ def cmd_help(app: Application, args: List[str], raw: str) -> None:
     app.heading(t('{APP_NAME} v{APP_VERSION} · 命令一览', APP_NAME=APP_NAME, APP_VERSION=APP_VERSION))
     seen = set()
     for title, names in groups:
-        app.println(f"── {title} " + "─" * max(0, out_width(app) - 4 - disp_width(title)),
+        head = f"── {title} "
+        app.println(head + repeat_disp("─", max(0, out_width(app) - disp_width(head))),
                     "gray")
         for name in names:
             fn = COMMANDS.get(name)
