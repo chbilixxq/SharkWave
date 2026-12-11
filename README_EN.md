@@ -1,7 +1,9 @@
 > ⚠️ This project was developed with AI assistance. The code and documentation may contain inaccuracies — please verify before use.
 > Music obtained through this project remains the property of its original copyright holders; do not redistribute it or use it commercially.
 
-> ⚠️ **Windows users**: the current build does not guarantee Windows support; Windows support will remain experimental for the foreseeable future. Pre-built Windows binaries are not recommended.
+> ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published** (reading the arrow keys
+> from a Windows console is still being verified on real hardware); please run from source
+> (`git clone`, then `python main.py`). Windows support will remain experimental for the foreseeable future.
 
 # SharkWave
 
@@ -21,7 +23,7 @@ and it switches automatically between a *wide two-column*, *stacked* and *minima
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.3.2 (v1.0.4 Pre-Release 2) **
+**Current version: v1.0.4**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -153,7 +155,6 @@ If you prefer not to install Python, download a pre-built binary (**no Python re
 | Linux x86_64 | `sharkwave-linux-x86_64` | single file, ~10 MB |
 | macOS (Apple Silicon) | `sharkwave-macos-arm64` | single file, ~10 MB |
 | macOS (Intel) | `sharkwave-macos-x86_64` | single file, ~10 MB |
-| Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**, ~30 MB once extracted |
 
 Download from the [Releases](https://github.com/chbilixxq/SharkWave/releases) page. The three Unix
 assets are **single executable files**; make the file executable and run it:
@@ -163,13 +164,20 @@ chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
-The Windows asset is a **zip**. Extract it, then run `sharkwave.exe` from the root of the extracted folder:
-
-```powershell
-Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
-.\sharkwave\sharkwave.exe
-```
-
+> **No pre-built Windows binary is published as of v1.0.4**: reading the arrow keys (up / down) from
+> a Windows console is still being verified on real hardware, so nothing is released for Windows for
+> now — nobody should get a package whose arrow keys do not work. **Running from source on Windows
+> is unaffected** and offers exactly the same features:
+>
+> ```bash
+> git clone https://github.com/chbilixxq/SharkWave.git
+> cd SharkWave
+> python main.py
+> ```
+>
+> The Windows notes below apply to running from source as well (and to the pre-built package once
+> it comes back):
+>
 > **Why the Windows build ships as a zip rather than a single exe**: the Windows build uses
 > **one-directory mode**. A single-file build extracts the entire bundle into `%TEMP%\_MEIxxxxxx`
 > on every run; because that directory name differs each time, Windows Defender cannot cache scan
@@ -177,11 +185,6 @@ Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
 > trigger for antivirus heuristics, so an unsigned single-file binary is significantly more likely
 > to be flagged as `Trojan:Win32/Wacatac` than a one-directory build. One-directory mode additionally
 > avoids appending the installer as a PE custom section, so the Windows build does not require binutils.
->
-> **Antivirus false positives on Windows**: the binary is **not code-signed**, so some antivirus
-> products (Defender / Huorong / 360) may flag `sharkwave.exe` as `Trojan:Win32/Wacatac`. This is a
-> signature match against the PyInstaller bootloader and is unrelated to the application code. If
-> this occurs, allow-list the file or run from source.
 >
 > **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirection
 > to a file or pipe never fails due to encoding errors, matching the behaviour on Linux and macOS.
@@ -666,6 +669,20 @@ caveats, related commands). Aliases work here as well.
 **API returns "operation too frequent, blocked by risk control"**: bursts of requests are
 rate-limited; retry after a short wait. The player already retries with exponential backoff.
 
+**"SSL certificate verification failed" when logging in with the Linux build**: the pre-built binary
+carries the `libcrypto` of the build container, which looks for root certificates in a path that is
+baked in at compile time and therefore misses on some distributions — not a single root certificate
+gets loaded. Since v1.0.4 the program explicitly loads the CA bundle that really exists on the
+system (`/etc/ssl/certs/ca-certificates.crt` and other common paths), so usually nothing has to be
+done; if it still fails, point it at a CA bundle with an environment variable and retry:
+
+```bash
+SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
+```
+
+> The program **never** disables certificate or hostname verification — that would hand your login
+> credentials to a man-in-the-middle.
+
 **QR login view does not open**: prefer scanning with the NetEase Cloud Music app (the bottom of the
 view shows the waiting / scanned / success state live). The QR code is shown together with a link
 `https://music.163.com/login?codekey=…`: opening it **on the phone** completes the sign-in;
@@ -704,7 +721,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (391 checks)
+tests/                   # pytest suite (401 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -783,7 +800,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (391 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (401 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)

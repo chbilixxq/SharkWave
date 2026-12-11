@@ -1,5 +1,99 @@
 # 更新日志
 
+## v1.0.4
+
+> v1.0.4 Pre-Release 1 / 2 的内容全部并入本节。
+
+### 修复
+
+- **Windows 上上下键仍然找不回历史命令 —— 方向键的扫描码被读键线程丢掉了**：
+  v1.0.3.1 修的是「全屏浏览把上下键吃掉」（那是所有平台都有的问题），
+  但 Windows 上症状依旧：上下键按下去毫无反应。
+  根因在 Windows 特有的按键读取路径：MSVCRT 读方向键时**先**返回 `'\x00'`
+  或 `'\xe0'`，**扫描码由下一次 `getwch()` 给出** —— 而扫描码是缓存在
+  MSVCRT **内部**的，并不排在控制台输入队列里，所以 `msvcrt.kbhit()`
+  根本看不到它。原来的读法在拿到前缀字节之后，又用 `kbhit()` 判断
+  「还有没有下一个字符」，判定没有就 `break` —— 扫描码连同整个方向键
+  被丢掉，按键事件压根到不了上层，上下键自然什么也不会发生。
+  现在：
+  - 拿到前缀字节后**无条件**把扫描码读出来（MSVCRT 契约保证下一个
+    `getwch()` 立刻返回，不会阻塞）；
+  - 判断「输入缓冲区里还有没有键」不再用 `msvcrt.kbhit()`，改成自己
+    `Peek` 控制台输入记录：只要还有 `KEY_EVENT`（`bKeyDown`）就算有键 ——
+    有 CRT 实现的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的
+    `UnicodeChar` 是 0，会被整条漏掉；
+  - 没收录的扫描码不再塞空串（空串等于静默吞键，排障时看不到任何线索），
+    改成 `NCM_DEBUG=1` 时打印出来；
+  - 顺带修掉 `GetStdHandle` 没有设置 `restype` 的问题（64 位下句柄会被
+    截断，`ENABLE_VIRTUAL_TERMINAL_PROCESSING` 可能开不起来）。
+  Windows 源码运行与打包运行走的是同一条读键路径，两边同时修好。
+
+- **Linux 打包版登录报 SSL 证书校验失败（源码版正常）**：
+  现象是打包出来的 Linux 程序一登录就报
+  `CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain`，
+  而同一台机器上源码运行完全正常。
+  根因在打包：PyInstaller 会把**构建容器里的 libcrypto** 一起打进产物，
+  而 libcrypto 找根证书靠的是**编译期写死**的默认路径（Debian 是
+  `/usr/lib/ssl/certs`）加上同一份 `openssl.cnf` —— 这两样打包时都不会
+  被带上。到了用户机器上（发行版不同：Fedora 是 `/etc/pki/tls/certs`、
+  Arch 只有 `/etc/ssl/certs`）默认路径落空，一个根证书都加载不到，
+  证书校验必然失败；源码版用的是系统 libcrypto，所以没事。
+  现在：
+  - 新增 `client.build_ssl_context()`：在标准默认上下文
+    （`ssl.create_default_context()`，会读 `SSL_CERT_FILE` / `SSL_CERT_DIR`）
+    之外，把常见发行版的 CA 证书包路径**显式再加载一遍**，
+    让打包版和源码版信任同一份根证书；
+  - `opener` 改用 `HTTPSHandler(context=...)` 带上这个上下文；
+  - **证书校验与主机名校验一律保持开启** —— 绝不降级成「不校验」，
+    那等于把登录凭证送给中间人；
+  - 证书校验失败时不再无谓重试（重试没有意义），直接给出可操作的提示：
+    若系统缺少受信任的根证书，可用环境变量 `SSL_CERT_FILE` 指定
+    CA 证书包路径后重试。
+
+### 变更
+
+- **Windows 构建暂时下线**（v1.0.4 起 `release.yml` 不再构建/发布
+  Windows 产物）：方向键的修复尚未在 Windows 真机上验证，
+  先不发布，免得用户拿到一个「上下键不能用」的包。
+  **Windows 相关的代码与脚本全部保留**：
+  - `ncm_player/ui/winconsole.py`（Windows 控制台适配）照常维护；
+  - `tools/build_exe.py`（打包脚本）不动；
+  - `release.yml` 里 Windows 那一档矩阵与三个 Windows 步骤
+    **以注释原样保留**，恢复构建时去掉注释即可。
+
+  Windows 用户暂时改用源码运行（`git clone` 后 `python main.py`），
+  功能与源码版一致。
+
+### 测试
+
+- **新增 `tests/test_client.py`（5 项）**：钉住 SSL 上下文 ——
+  把 `SSL_CERT_FILE` / `SSL_CERT_DIR` 指到不存在的路径来模拟打包版的处境，
+  此时 `ssl.create_default_context()` 一张根证书都加载不到，
+  而 `build_ssl_context()` 仍能从系统路径加载到根证书；
+  另外钉住「证书校验与主机名校验必须都是开的」、
+  「客户端必须使用显式构造的 SSL 上下文」、
+  「证书校验失败要给出含 `SSL_CERT_FILE` 的可操作提示且不重试」。
+- **`tests/test_keys.py` 新增 5 项**：钉住 Windows 方向键 ——
+  用一个「扫描码缓存在 CRT 内部、`kbhit()` 看不到」的假 msvcrt
+  模拟真实 MSVCRT，断言上/下方向键分别还原成 `up` / `down` 按键事件；
+  另外钉住「未收录的扫描码被丢弃而不是塞空串」与「普通字符不受影响」，
+  以及 `INPUT_RECORD` / `KEY_EVENT_RECORD` 的内存布局必须与 Windows SDK
+  一致（字段用定宽 ctypes 类型，不能用 `wintypes.BOOL` / `DWORD` ——
+  它们在 LP64 平台上宽度不同，偏移会对不上）。
+  pytest 用例总数从 391 增加到 **401**（无加速后端时 397 passed + 4 skipped）。
+
+### 文档
+
+- **CHANGELOG 与两个 README 同步本轮改动**：README.md / README_EN.md 的
+  版本号改为 `v1.0.4`，下载表里去掉 Windows 预编译包并说明
+  「Windows 暂时只提供源码运行」，另外补充打包版遇到 SSL 证书校验失败时
+  可以用 `SSL_CERT_FILE` 指定 CA 证书包。
+- **`release.yml` 的 Release 页面模板同步**：下载表去掉 Windows 一行、
+  删掉 Windows 解压运行小节、系统要求里去掉 Windows 那条，
+  改为一句「Windows 预编译包暂时不再发布，请用源码运行」的说明。
+- **AGENTS.md 用例数与 i18n 条目数同步**：测试用例 391 → 400，
+  i18n 消息条目 888 → 889（新增一条 SSL 错误提示）。
+
 ## v1.0.3.2
 >本节即「v1.0.4 Pre-Release 2」一节
 

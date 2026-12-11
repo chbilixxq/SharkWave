@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 15600 行（实测 15620 行 / 62 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 15 个文件 + `tools/` 13 个脚本 |
+| 代码规模 | `ncm_player/` 约 15600 行（实测 15620 行 / 62 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 18 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 391 项（`tests/` 17 个文件；无加速后端时 387 passed + 4 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 401 项（`tests/` 18 个文件；无加速后端时 397 passed + 4 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -97,11 +97,11 @@ SharkWave/
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，905 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，889 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（391 项，CI 每次都跑）
+├── tests/                   # pytest 套件（401 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_backends.py     # 播放后端契约（可用性探测 / 能力降级 / 回退链）
@@ -118,6 +118,7 @@ SharkWave/
 │   ├── test_cli.py          # 参数解析 + 三种入口 + 版本号单一来源
 │   ├── test_selftest.py     # 内置自检的 pytest 包装
 │   ├── test_compat.py       # 3.8 源码降级 + stdout/stderr 编码归一化
+│   ├── test_client.py      # SSL 上下文（打包版根证书回退）+ 证书失败的提示
 │   └── test_legacy_tools.py # 把 tools/*_test.py 接进 pytest
 ├── tools/                   # 开发工具（不进运行时）
 │   ├── download_test.py     # 28 项：download 命令离线测试
@@ -785,12 +786,12 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 391 项
+python3 -m pytest -v                # 401 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 391 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **387 passed + 4 skipped**，跳过的 4 项是需联网/真实播放内核的
+> 401 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **397 passed + 4 skipped**，跳过的 4 项是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
@@ -809,6 +810,7 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_selftest.py` | 内置自检的 pytest 包装 |
 | `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest（2 个离线工具 CI 必跑，4 个联网/重工具默认 skip） |
 | `tests/test_compat.py` | 内嵌二维码源码的 3.8 降级、stdout/stderr 编码归一化 |
+| `tests/test_client.py` | SSL 上下文：OpenSSL 默认路径失效时仍能从系统加载根证书（打包版的处境）、证书与主机名校验必须开启、客户端必须用显式上下文、证书失败要给出含 `SSL_CERT_FILE` 的提示且不重试 |
 | `tests/test_textwidth.py` | 歧义宽度判定（1/2 列切换、Windows 代码页探测）、边框与进度条按列排版 |
 | `tests/test_render.py` | 盒子 / 实况面板每行的显示列数一致、内容不被截断、歌词文字左对齐、双栏不溢出、列表行等宽且时长列对齐（1/2 列两种歧义宽度各跑一遍） |
 | `tests/test_history.py` | 上/下键找回历史命令；**浏览视图里的上下键退出浏览并回填历史**；`j`/`k`/`g`/`G` 仍能翻行；手输字符后历史位置清零 |
@@ -900,6 +902,8 @@ python3 -m pytest tests/test_crypto.py -v
 | `.pytest-cache` 不在 gitignore | `tests/test_legacy_tools.py` 在 `NCM_CONFIG_DIR` 未设时会把配置目录指向仓库内的 `.pytest-cache/`；仓库 `.gitignore` **没有**这一条（`.mypy_cache` / `.ruff_cache` 是靠工具自带的内部 `.gitignore` 才被忽略的）。正常跑 pytest 时 `conftest.py` 会设 `NCM_CONFIG_DIR` 到临时目录，所以平时不触发 |
 | ESC 是两义的 | `ESC` 既是独立按键也是 CSI 序列的前缀，字节层面分不出来。`parse_input` **不能**把末尾的孤立 ESC 直接丢掉 —— 必须留着，由读键线程按 `keys.ESC_TIMEOUT` 判定（见 §8.3）。丢掉了就等于「按 Esc 取消」永远不生效 |
 | Windows 上别在读键线程里抛异常 | 读键线程抛 `KeyboardInterrupt` 会让线程直接死掉，表现为「按 Ctrl-C 整个程序退出」。要中断就转成 `ctrl-c` 按键事件交给上层。Windows 控制台的 Ctrl-C 要靠清掉 `ENABLE_PROCESSED_INPUT` 才会进输入缓冲区（POSIX 的 raw 模式同样清了 `ISIG`） |
+| Windows 方向键的扫描码 `kbhit()` 看不到 | MSVCRT 读特殊键时**先**返回 `'\x00'` / `'\xe0'`，扫描码由**下一次** `getwch()` 给出，而它缓存在 CRT **内部**、并不排在控制台输入队列里 —— `msvcrt.kbhit()` 看不到。取到前缀后**必须无条件**把扫描码读出来，用 `kbhit()` 判断「还有没有下一个字符」会把整个方向键丢掉（症状：Windows 上上下键找不回历史命令）。另外部分 CRT 的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的 `UnicodeChar` 是 0，会被整条漏掉 —— 判断「有没有键」要自己 `PeekConsoleInput` 数 `KEY_EVENT(bKeyDown)` |
+| 打包版可能找不到根证书 | PyInstaller 把**构建容器里的 libcrypto** 一起打进产物，它找根证书靠的是**编译期写死**的默认路径 + 同一份 `openssl.cnf`，这俩都不会被打包 → 用户机器上落到空信任库 → 登录报 `CERTIFICATE_VERIFY_FAILED`。`client.build_ssl_context()` 显式再加载一遍常见发行版的 CA 包路径；**绝不能**改成不校验证书（等于把登录凭证送给中间人） |
 
 ---
 
@@ -914,7 +918,12 @@ python3 tools/build_exe.py --upx-dir /path/to/upx   # 再压 20-30%
 ```
 
 CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux、
-macOS(arm64 + x86_64) 与 Windows(x86_64) 四个产物 → 自动发 Release。
+macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
+
+> **Windows 档自 v1.0.4 起暂时下线**（方向键修复尚未在 Windows 真机上验证）。
+> `release.yml` 里 Windows 那一档矩阵与三个 Windows 步骤**以注释原样保留**，
+> 恢复构建时去掉注释即可；`ncm_player/ui/winconsole.py` 与
+> `tools/build_exe.py` 照常维护，不要因为下线就删代码。
 
 > **Linux 档在 Docker 里构建**（`python:3.12-slim-bookworm`），不是直接在
 > runner 上装 Python。原因见 §12.5「CPU 指令集兼容性」——这是 v1.0.1 的关键修复。

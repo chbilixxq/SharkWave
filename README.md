@@ -1,7 +1,9 @@
 > ⚠️ 本项目在 AI 辅助下开发，代码与文档可能存在不准确之处，使用前请自行核对。
 > 通过本项目获取的音乐内容，版权归原版权方所有，请勿传播或用于商业用途。
 
-> ⚠️ **Windows 用户注意**：当前构建产物不保证对 Windows 的可用性；Windows 支持在可预见的未来仍将保持实验性，不建议 Windows 用户使用预编译版本。
+> ⚠️ **Windows 用户注意**：从 v1.0.4 起**不再发布 Windows 预编译包**（方向键在
+> Windows 控制台里读不出来的问题尚待真机验证）；Windows 用户请改用源码运行
+> （`git clone` 后 `python main.py`）。Windows 支持在可预见的未来仍将保持实验性。
 
 # SharkWave
 
@@ -21,7 +23,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.3.2 (v1.0.4 Pre-Release 2)**
+**当前版本：v1.0.4**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
@@ -148,7 +150,6 @@ backend auto                               # 自动探测（默认）
 | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，~10 MB |
 | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，~10 MB |
 | macOS (Intel) | `sharkwave-macos-x86_64` | 单文件，~10 MB |
-| Windows x86_64 | `sharkwave-windows-x86_64.zip` | **zip**，解压后约 30 MB |
 
 从 [Releases](https://github.com/chbilixxq/SharkWave/releases) 页面下载。
 三个 Unix 平台的产物均为**单个可执行文件**，赋予执行权限后直接运行：
@@ -158,23 +159,24 @@ chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
-Windows 产物为 **zip** 包，解压后根目录即为 `sharkwave.exe`，可双击或通过命令行运行：
-
-```powershell
-Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
-.\sharkwave\sharkwave.exe
-```
-
-> **Windows 产物采用 zip 而非单个 exe 的原因**：Windows 构建使用**目录模式**打包。
+> **Windows 预编译包从 v1.0.4 起暂时不再发布**：Windows 控制台里方向键
+> （上下键）的读取问题尚未在真机上验证修复，先不发布，免得用户拿到一个
+> 「上下键不能用」的包。**Windows 的源码运行不受影响**，功能完全一致：
+>
+> ```bash
+> git clone https://github.com/chbilixxq/SharkWave.git
+> cd SharkWave
+> python main.py
+> ```
+>
+> 下面的 Windows 说明同样适用于源码运行（预编译包恢复发布后也适用）：
+>
+> **Windows 构建曾采用 zip 而非单个 exe 的原因**：Windows 构建使用**目录模式**打包。
 > 单文件模式每次运行都会把整个包解压到 `%TEMP%\_MEIxxxxxx`，且目录名每次不同，
 > 导致 Windows Defender 无法缓存扫描结果、只能全量重扫；同时「自解压到临时目录」
 > 是杀毒软件启发式规则的重点匹配行为，未签名的单文件产物被误报为
 > `Trojan:Win32/Wacatac` 的概率显著高于目录模式。目录模式也无需将安装包作为
 > PE 自定义 section 附加，因此 Windows 构建不需要 binutils。
->
-> **Windows 杀毒软件误报**：产物**未做代码签名**，部分杀毒软件（Defender / 火绒 / 360）
-> 可能将 `sharkwave.exe` 误报为 `Trojan:Win32/Wacatac`。这是对 PyInstaller 引导程序
-> 的特征匹配，与程序代码无关。如遇误报，请将文件加入白名单，或改用源码运行。
 >
 > **输出编码**：程序启动时将 stdout 与 stderr 统一归一化为 UTF-8，
 > 重定向到文件或管道时不会因编码问题中断，行为与 Linux / macOS 一致。
@@ -638,6 +640,18 @@ NTFS / ext4 兼容处理（移除非法字符、规避 `CON` / `PRN` / `COM1` �
 **接口返回「操作过于频繁，被风控拦截」**：短时间内大量请求会触发限流，请稍后重试；
 程序已内置指数退避重试。
 
+**Linux 打包版登录报「SSL 证书校验失败」**：打包版自带的是构建容器里的
+`libcrypto`，它查找根证书靠的是**编译期写死**的默认路径，在部分发行版上会落空，
+于是一个根证书都加载不到。v1.0.4 起程序会显式加载系统里真实存在的 CA 证书包
+（`/etc/ssl/certs/ca-certificates.crt` 等常见路径），一般无需处理；
+若仍报错，可用环境变量指定 CA 证书包后重试：
+
+```bash
+SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
+```
+
+> 程序**不会**关闭证书校验或主机名校验 —— 关掉等于把登录凭证送给中间人。
+
 **扫码登录无法打开**：优先使用网易云音乐 App 扫码（视图底部实时显示
 等待 / 已扫码 / 成功状态）。二维码同时提供链接
 `https://music.163.com/login?codekey=…`：在**手机**上打开可完成确认；
@@ -671,7 +685,7 @@ NTFS / ext4 兼容处理（移除非法字符、规避 `CON` / `PRN` / `COM1` �
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（391 项）
+tests/                   # pytest 测试套件（401 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -750,7 +764,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（391 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（401 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）
