@@ -7,6 +7,7 @@ import http.cookiejar
 import json
 import os
 import random
+import ssl
 import threading
 import time
 import urllib.error
@@ -30,6 +31,67 @@ class ApiError(Exception):
         super().__init__(message)
         self.message = message
         self.code = code
+
+
+# --------------------------------------------------------------------------
+# SSL 上下文
+# --------------------------------------------------------------------------
+#
+# 为什么不能直接用默认的 opener
+# ----------------------
+# PyInstaller 打出来的 Linux 单文件程序会把**构建容器里的** libcrypto 一起
+# 打进去。libcrypto 找根证书靠的是**编译期写死**的默认路径（Debian 是
+# ``/usr/lib/ssl/certs``）+ 同一份 ``openssl.cnf``，而这两样打包时都不会被
+# 带上：用户机器上的发行版路径不一样（Fedora 是 ``/etc/pki/tls/certs``、
+# Arch 只有 ``/etc/ssl/certs``），默认路径落空 → 一个根证书都加载不到 →
+# 登录时直接报 ``CERTIFICATE_VERIFY_FAILED: self-signed certificate in
+# certificate chain``。源码版用的是系统 libcrypto，所以完全正常 ——
+# 这就是"源码能登录、打包版不能"的原因。
+#
+# 修法：显式构造 SSL 上下文，把系统里真实存在的 CA 包**再加载一遍**，
+# 让打包版和源码版信任同一份根证书。
+# ``SSL_CERT_FILE`` / ``SSL_CERT_DIR`` 由 ``create_default_context()`` 自己
+# 处理（``set_default_verify_paths()`` 会读这两个环境变量），用户想指定
+# 别的 CA 包时不用改代码。
+#
+# 根证书包路径（按常见发行版排列，找到就停）::
+
+#     /etc/ssl/certs/ca-certificates.crt   Debian / Ubuntu / Alpine / Arch
+#     /etc/pki/tls/certs/ca-bundle.crt      RHEL / Fedora / CentOS
+#     /etc/ssl/ca-bundle.pem                openSUSE
+#     /etc/pki/tls/cacert.pem               一些 RHEL 变体
+#     /etc/ssl/cert.pem                     通用
+#     /usr/local/share/certs/ca-root-nss.crt FreeBSD
+#     /etc/ssl/certs                        CApath 目录形式
+_CA_BUNDLE_PATHS = (
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/tls/cacert.pem",
+    "/etc/ssl/cert.pem",
+    "/usr/local/share/certs/ca-root-nss.crt",
+    "/etc/ssl/certs",
+)
+
+
+def build_ssl_context() -> ssl.SSLContext:
+    """构造信任系统根证书的 SSL 上下文。
+
+    先用标准库的默认上下文（尊重 ``SSL_CERT_FILE`` / ``SSL_CERT_DIR``），
+    再把上面那些常见路径显式加载一遍 —— 这一步是给 PyInstaller 构建版
+    兜底的：它自带的 libcrypto 找不到系统根证书。
+    """
+    ctx = ssl.create_default_context()
+    for path in _CA_BUNDLE_PATHS:
+        try:
+            if os.path.isdir(path):
+                ctx.load_verify_locations(capath=path)
+            elif os.path.isfile(path):
+                ctx.load_verify_locations(cafile=path)
+        except OSError:
+            # 文件坏了 / 权限不足：跳过，继续试下一个
+            continue
+    return ctx
 
 
 _CODE_HINTS = {
@@ -69,7 +131,8 @@ class NetEaseClient:
         self._load_cookies()
         self.device: Dict[str, str] = self._load_device()
         self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(self.jar)
+            urllib.request.HTTPCookieProcessor(self.jar),
+            urllib.request.HTTPSHandler(context=build_ssl_context()),
         )
         self.anon_registered = False
         self._lock = threading.Lock()
@@ -213,7 +276,18 @@ class NetEaseClient:
                 code = info.get("code")
                 if exc.code in (405, 406) or code in (405, 406):
                     raise ApiError(friendly_code_message(code or exc.code), code) from exc
-            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+            except urllib.error.URLError as exc:
+                # 证书校验失败重试没有意义，直接告诉用户怎么办
+                reason = getattr(exc, "reason", None)
+                if isinstance(reason, ssl.SSLCertVerificationError):
+                    raise ApiError(
+                        t('SSL 证书校验失败：{reason}。若系统缺少受信任的根证书，'
+                          '可用环境变量 SSL_CERT_FILE 指定 CA 证书包路径后重试。',
+                          reason=reason),
+                        None,
+                    ) from exc
+                last_err = exc
+            except (TimeoutError, ConnectionError, OSError) as exc:
                 last_err = exc
             if attempt < retries:
                 time.sleep(0.6 * (attempt + 1))

@@ -73,6 +73,7 @@ MESSAGES: Dict[str, str] = {
     'NCM 解密结果与原音频不一致': 'NCM decryption result differs from the original audio',
     'QR 尺寸异常：{size}': 'QR size out of range: {size}',
     'QR 矩阵应为方阵': 'QR matrix must be square',
+    'SSL 证书校验失败：{reason}。若系统缺少受信任的根证书，可用环境变量 SSL_CERT_FILE 指定 CA 证书包路径后重试。': 'SSL certificate verification failed: {reason}. If the system has no trusted root certificates, set the SSL_CERT_FILE environment variable to a CA bundle path and retry.',
     'SharkWave': 'SharkWave',
     'VIP 试听片段按真实可听长度计算，超出部分会被截到末尾。': 'VIP preview clips use their real playable length; anything beyond is clamped to the end.',
     '[{i}/{total}] 下载失败：{_song_display__}（{_exc_message}）': '[{i}/{total}] download failed: {_song_display__} ({_exc_message})',

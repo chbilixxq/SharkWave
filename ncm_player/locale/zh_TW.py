@@ -74,6 +74,7 @@ MESSAGES: Dict[str, str] = {
     'NCM 解密结果与原音频不一致': 'NCM 解密結果與原音頻不一致',
     'QR 尺寸异常：{size}': 'QR 尺寸異常：{size}',
     'QR 矩阵应为方阵': 'QR 矩陣應為方陣',
+    'SSL 证书校验失败：{reason}。若系统缺少受信任的根证书，可用环境变量 SSL_CERT_FILE 指定 CA 证书包路径后重试。': 'SSL 憑證驗證失敗：{reason}。若系統缺少受信任的根憑證，可用環境變數 SSL_CERT_FILE 指定 CA 憑證包路徑後重試。',
     'SharkWave': 'SharkWave',
     'VIP 试听片段按真实可听长度计算，超出部分会被截到末尾。': 'VIP 試聽片段按真實可聽長度計算，超出部分會被截到末尾。',
     '[{i}/{total}] 下载失败：{_song_display__}（{_exc_message}）': '[{i}/{total}] 下載失敗：{_song_display__}（{_exc_message}）',
