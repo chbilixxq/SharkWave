@@ -61,12 +61,24 @@ jobs:
           # Windows 用目录模式（--onedir）打包，产物压缩成 zip 发布。
           # 不加 --strip：Windows 没有 strip.exe；目录模式也不需要 objcopy
           # 附加 PKG section，所以这一档完全用不到 binutils（Linux 档必须要）。
-          - os: windows-latest
-            name: Windows x86_64
-            artifact: sharkwave-windows-x86_64.zip
-            binary: sharkwave.exe
-            python: "3.12"
-            compiler: "setup-python"
+          #
+          # 【暂时下线】Windows 构建目前不参与发布（v1.0.4 起）。
+          # 原因：Windows 版的方向键（上下键）在控制台里读不出来，
+          # 详见 CHANGELOG v1.0.4；修好之前先不发布，免得用户拿到
+          # 一个「上下键不能用」的包。
+          #
+          # Windows 相关的**代码与脚本都保留**：
+          #   * ncm_player/ui/winconsole.py（Windows 控制台适配）
+          #   * tools/build_exe.py（打包脚本）
+          # 下面这一档连同后面三个 Windows 步骤原样留着，
+          # 修好后把注释去掉即可恢复构建。
+          #
+          # - os: windows-latest
+          #   name: Windows x86_64
+          #   artifact: sharkwave-windows-x86_64.zip
+          #   binary: sharkwave.exe
+          #   python: "3.12"
+          #   compiler: "setup-python"
 
     steps:
       - name: 检出代码
@@ -291,91 +303,95 @@ jobs:
       #
       # 代价：分发的是目录而不是单文件 → 压缩成 zip 发布。
       # ------------------------------------------------------------------
-      - name: 打包（Windows）
-        if: runner.os == 'Windows'
-        run: |
-          python -m venv .build-venv
-          .build-venv\Scripts\python.exe -m pip install --upgrade pip
-          .build-venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
-          $pyArgs = @(
-            '--noconfirm'
-            '--clean'
-            '--onedir'
-            '--optimize'
-            '2'
-            '--name'
-            'sharkwave'
-            '--distpath'
-            'dist'
-            '--workpath'
-            'build'
-            '--specpath'
-            'build'
-            '--hidden-import'
-            'ncm_player.locale.en'
-            '--hidden-import'
-            'ncm_player.locale.zh_TW'
-          )
-          foreach ($m in @('tkinter', 'unittest', 'pydoc_data', 'test',
-                           'xml', 'xmlrpc', 'ftplib', 'telnetlib',
-                           'smtpd', 'imaplib', 'poplib', 'asyncio',
-                           'multiprocessing', 'curses', 'sqlite3',
-                           'turtle', 'wsgiref', 'pdb', 'cProfile',
-                           'profile', 'pstats', 'trace', 'timeit',
-                           'cgitb', 'doctest', 'distutils', 'setuptools',
-                           'pip', 'ensurepip', 'venv', 'site')) {
-            $pyArgs += '--exclude-module'
-            $pyArgs += $m
-          }
-          & .build-venv\Scripts\python.exe -m PyInstaller @pyArgs main.py
-          # 目录模式产物压成 zip：解压后根目录直接是 sharkwave.exe
-          Compress-Archive -Path dist\sharkwave\* `
-            -DestinationPath dist\sharkwave-windows-x86_64.zip
-          Get-ChildItem dist | Format-Table | Out-String
+      # 【暂时下线】Windows 构建 v1.0.4 起不参与发布；
+      # 修好方向键后去掉下面这些注释即可恢复。
+      #       - name: 打包（Windows）
+      #         if: runner.os == 'Windows'
+      #         run: |
+      #           python -m venv .build-venv
+      #           .build-venv\Scripts\python.exe -m pip install --upgrade pip
+      #           .build-venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
+      #           $pyArgs = @(
+      #             '--noconfirm'
+      #             '--clean'
+      #             '--onedir'
+      #             '--optimize'
+      #             '2'
+      #             '--name'
+      #             'sharkwave'
+      #             '--distpath'
+      #             'dist'
+      #             '--workpath'
+      #             'build'
+      #             '--specpath'
+      #             'build'
+      #             '--hidden-import'
+      #             'ncm_player.locale.en'
+      #             '--hidden-import'
+      #             'ncm_player.locale.zh_TW'
+      #           )
+      #           foreach ($m in @('tkinter', 'unittest', 'pydoc_data', 'test',
+      #                            'xml', 'xmlrpc', 'ftplib', 'telnetlib',
+      #                            'smtpd', 'imaplib', 'poplib', 'asyncio',
+      #                            'multiprocessing', 'curses', 'sqlite3',
+      #                            'turtle', 'wsgiref', 'pdb', 'cProfile',
+      #                            'profile', 'pstats', 'trace', 'timeit',
+      #                            'cgitb', 'doctest', 'distutils', 'setuptools',
+      #                            'pip', 'ensurepip', 'venv', 'site')) {
+      #             $pyArgs += '--exclude-module'
+      #             $pyArgs += $m
+      #           }
+      #           & .build-venv\Scripts\python.exe -m PyInstaller @pyArgs main.py
+      #           # 目录模式产物压成 zip：解压后根目录直接是 sharkwave.exe
+      #           Compress-Archive -Path dist\sharkwave\* `
+      #             -DestinationPath dist\sharkwave-windows-x86_64.zip
+      #           Get-ChildItem dist | Format-Table | Out-String
 
-      # 冒烟测试：确认打出来的包真能跑，且三语言都在。
-      #
-      # 编码：程序内部已把 stdout/stderr 统一成 UTF-8（见 cli._force_utf8_stdio），
-      # 这里再显式声明一次 —— 冒烟测试要覆盖的是「重定向到管道」这条路径，
-      # Windows runner 的默认代码页是 cp1252，编不了中文。
-      - name: 冒烟测试（Windows）
-        if: runner.os == 'Windows'
-        run: |
-          $env:PYTHONIOENCODING = "utf-8"
-          & .\dist\sharkwave\sharkwave.exe --version
-          & .\dist\sharkwave\sharkwave.exe --selftest
-          # 用 ascii 编码的临时文件喂 stdin：避免 PowerShell 管道的
-          # UTF-16/BOM 把第一条命令变成乱码。
-          Set-Content -Path run.txt -Value "about`nquit" -Encoding ascii
-          foreach ($L in @('zh_CN', 'zh_TW', 'en')) {
-            $env:NCM_LANG = $L
-            Get-Content -Path run.txt -Raw |
-              & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
-              Select-Object -First 3
-          }
-          # 退出码检查单独做一遍：上面的 Select-Object -First 3 会提前
-          # 关掉管道，被中断的进程退出码不可靠，所以这里让输出跑完。
-          # PowerShell 不会因为上一条命令非零退出而中断脚本，
-          # 必须显式检查 —— 否则冒烟测试等于没测。
-          foreach ($L in @('zh_CN', 'zh_TW', 'en')) {
-            $env:NCM_LANG = $L
-            Get-Content -Path run.txt -Raw |
-              & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
-              Out-Null
-            if ($LASTEXITCODE -ne 0) {
-              throw "语言 $L 下 plain 模式退出码为 $LASTEXITCODE"
-            }
-          }
+      #       # 冒烟测试：确认打出来的包真能跑，且三语言都在。
+      #       #
+      #       # 编码：程序内部已把 stdout/stderr 统一成 UTF-8（见 cli._force_utf8_stdio），
+      #       # 这里再显式声明一次 —— 冒烟测试要覆盖的是「重定向到管道」这条路径，
+      #       # Windows runner 的默认代码页是 cp1252，编不了中文。
+      # 【暂时下线】Windows 构建 v1.0.4 起不参与发布；
+      # 修好方向键后去掉下面这些注释即可恢复。
+      #       - name: 冒烟测试（Windows）
+      #         if: runner.os == 'Windows'
+      #         run: |
+      #           $env:PYTHONIOENCODING = "utf-8"
+      #           & .\dist\sharkwave\sharkwave.exe --version
+      #           & .\dist\sharkwave\sharkwave.exe --selftest
+      #           # 用 ascii 编码的临时文件喂 stdin：避免 PowerShell 管道的
+      #           # UTF-16/BOM 把第一条命令变成乱码。
+      #           Set-Content -Path run.txt -Value "about`nquit" -Encoding ascii
+      #           foreach ($L in @('zh_CN', 'zh_TW', 'en')) {
+      #             $env:NCM_LANG = $L
+      #             Get-Content -Path run.txt -Raw |
+      #               & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
+      #               Select-Object -First 3
+      #           }
+      #           # 退出码检查单独做一遍：上面的 Select-Object -First 3 会提前
+      #           # 关掉管道，被中断的进程退出码不可靠，所以这里让输出跑完。
+      #           # PowerShell 不会因为上一条命令非零退出而中断脚本，
+      #           # 必须显式检查 —— 否则冒烟测试等于没测。
+      #           foreach ($L in @('zh_CN', 'zh_TW', 'en')) {
+      #             $env:NCM_LANG = $L
+      #             Get-Content -Path run.txt -Raw |
+      #               & .\dist\sharkwave\sharkwave.exe --plain --backend sim |
+      #               Out-Null
+      #             if ($LASTEXITCODE -ne 0) {
+      #               throw "语言 $L 下 plain 模式退出码为 $LASTEXITCODE"
+      #             }
+      #           }
 
-      # 各平台产物都叫 sharkwave，先改成带平台名的文件名，
-      # 这样多个 artifact 合并下载时不会互相覆盖。
-      #
-      # 注意：这里**不能**再 chmod —— Linux 档的产物是容器以 root 写出的，
-      # 宿主 runner 用户对它 chmod 会 EPERM（属主不是自己）。
-      # 权限已在各自平台的打包步骤里设好了（容器内 chmod 755）。
-      #
-      # Windows 档跳过：产物在打包步骤里已经直接压成
-      # sharkwave-windows-x86_64.zip，不需要再改名。
+      #       # 各平台产物都叫 sharkwave，先改成带平台名的文件名，
+      #       # 这样多个 artifact 合并下载时不会互相覆盖。
+      #       #
+      #       # 注意：这里**不能**再 chmod —— Linux 档的产物是容器以 root 写出的，
+      #       # 宿主 runner 用户对它 chmod 会 EPERM（属主不是自己）。
+      #       # 权限已在各自平台的打包步骤里设好了（容器内 chmod 755）。
+      #       #
+      #       # Windows 档跳过：产物在打包步骤里已经直接压成
+      #       # sharkwave-windows-x86_64.zip，不需要再改名。
       - name: 重命名产物
         if: runner.os != 'Windows'
         run: |
@@ -395,21 +411,23 @@ jobs:
           echo "### 产物体积（${{ matrix.name }}）" >> $GITHUB_STEP_SUMMARY
           ls -la dist/ | grep -i sharkwave >> $GITHUB_STEP_SUMMARY
 
-      - name: 记录体积（Windows）
-        if: runner.os == 'Windows'
-        run: |
-          "### 产物体积（${{ matrix.name }}）" |
-            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-          Get-ChildItem dist | Where-Object { $_.Name -like '*sharkwave*' } |
-            Format-Table Name, Length | Out-String |
-            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+      # 【暂时下线】Windows 构建 v1.0.4 起不参与发布；
+      # 修好方向键后去掉下面这些注释即可恢复。
+      #       - name: 记录体积（Windows）
+      #         if: runner.os == 'Windows'
+      #         run: |
+      #           "### 产物体积（${{ matrix.name }}）" |
+      #             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+      #           Get-ChildItem dist | Where-Object { $_.Name -like '*sharkwave*' } |
+      #             Format-Table Name, Length | Out-String |
+      #             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
-  release:
-    name: 发布 Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
+      #   release:
+      #     name: 发布 Release
+      #     needs: build
+      #     if: startsWith(github.ref, 'refs/tags/v')
+      #     runs-on: ubuntu-latest
+      #     steps:
       - name: 下载全部产物
         uses: actions/download-artifact@v4
         with:
@@ -420,11 +438,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: SharkWave ${{ github.ref_name }}
+          # 【暂时下线】Windows 产物 v1.0.4 起不再发布；
+          # 恢复 Windows 构建后，把 artifacts/sharkwave-windows-x86_64.zip
+          # 加回下面的列表即可。
           files: |
             artifacts/sharkwave-linux-x86_64
             artifacts/sharkwave-macos-arm64
             artifacts/sharkwave-macos-x86_64
-            artifacts/sharkwave-windows-x86_64.zip
           # body 是「下载 / 系统要求 / 运行说明」的稳定模板；
           # GitHub 会把自动生成的提交与 PR 变更列表追加在 body 之后。
           # 两者职责不重叠：更新日志的真值在 CHANGELOG.md，body 里不要手写一份。
@@ -441,20 +461,17 @@ jobs:
             | Linux x86_64 | `sharkwave-linux-x86_64` | 单文件，`chmod +x` 后直接运行 |
             | macOS (Apple Silicon) | `sharkwave-macos-arm64` | 单文件，首次运行需在「隐私与安全性」里放行 |
             | macOS (Intel) | `sharkwave-macos-x86_64` | 同上 |
-            | Windows x86_64 | `sharkwave-windows-x86_64.zip` | zip，解压后运行根目录的 `sharkwave.exe` |
+
+            > Windows 预编译包从 v1.0.4 起暂时不再发布（方向键在 Windows
+            > 控制台里读不出来的问题待修）。Windows 用户请用源码运行：
+            > `git clone` 后 `python main.py`，详见
+            > <https://github.com/chbilixxq/SharkWave#readme>。
 
             ### Linux / macOS
 
             ```bash
             chmod +x sharkwave-linux-x86_64
             ./sharkwave-linux-x86_64
-            ```
-
-            ### Windows
-
-            ```powershell
-            Expand-Archive sharkwave-windows-x86_64.zip -DestinationPath sharkwave
-            .\sharkwave\sharkwave.exe
             ```
 
             ## 系统要求
@@ -464,9 +481,6 @@ jobs:
               2013 年前后的老机器同样可以运行。
             - **macOS**：未做代码签名，首次运行可能提示「无法验证开发者」，
               到「系统设置 → 隐私与安全性」点「仍要打开」即可。
-            - **Windows**：未做代码签名，个别杀毒软件可能误报
-              `Trojan:Win32/Wacatac`（PyInstaller 引导程序的特征匹配，与程序代码无关），
-              加入白名单即可。程序会自动读取系统语言，并适配 CJK 控制台的字符宽度。
 
             ## 运行说明
 
