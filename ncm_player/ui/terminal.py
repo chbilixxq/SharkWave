@@ -503,7 +503,13 @@ class TerminalUI:
                                       0, max(0, total - 1)))
 
     def _handle_browse_event(self, ev: KeyEvent) -> None:
-        """浏览模式按键：j/k 翻行、PgUp/PgDn/空格 翻页、g/G 首尾、q 返回。"""
+        """浏览模式按键：j/k 翻行、PgUp/PgDn/空格 翻页、g/G 首尾、q 返回。
+
+        上下键**不**用来翻页 —— 它们在所有界面里都只做一件事：找回历史命令。
+        长输出会自动切入浏览（以前浏览视图把上下键吃掉，用户就再也翻不了
+        历史命令了）；这里让上下键退出浏览并回填历史命令，翻页仍然用
+        j/k、PgUp/PgDn、空格。
+        """
         app = self.app
         total = len(app.messages)
         if ev.kind == "kind_char":
@@ -526,16 +532,16 @@ class TerminalUI:
         name = ev.name
         if name in ("q", "esc", "ctrl-b", "ctrl-c", "enter", "backspace"):
             self._close_browse()
+        elif name in ("up", "ctrl-p"):
+            self._close_browse()
+            self._history_move(-1)
+        elif name in ("down", "ctrl-n"):
+            self._close_browse()
+            self._history_move(+1)
         elif name == "pgdn":
             self._browse_page(+1)
         elif name == "pgup":
             self._browse_page(-1)
-        elif name == "down":
-            app.browse_offset = int(clamp(
-                (app.browse_offset or 0) + 1, 0, max(0, total - 1)))
-        elif name == "up":
-            app.browse_offset = int(clamp(
-                (app.browse_offset or 0) - 1, 0, max(0, total - 1)))
         elif name == "home":
             app.browse_offset = 0
         elif name == "end":
@@ -681,6 +687,8 @@ class TerminalUI:
             self.input_text = (self.input_text[:self.cursor] + char
                                + self.input_text[self.cursor:])
             self.cursor += len(char)
+            # 手输过内容后，上箭头重新从最新一条历史开始（和 shell 一致）
+            self.hist_pos = None
 
     def _complete(self) -> None:
         """Tab 补全：命令名 / 常用子命令。"""
@@ -811,7 +819,7 @@ class TerminalUI:
             self.theme.paint(t(' 浏览 '), "bold", "bmagenta")
             + self.theme.paint(t('{first}-{last}/{total} 行', first=first, last=last, total=total), "bold")
             + self.theme.paint(
-                t('  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回'), "gray")
+                t('  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · Up/Down 历史 · q 返回'), "gray")
         )
         frame[rows - 1] = fit_line(status, cols)
         return frame
@@ -839,10 +847,15 @@ class TerminalUI:
             li = i + n - (live_h - 3) // 2 if i >= 0 else n
             if 0 <= li < len(sheet.lines):
                 cur = (li == i)
-                text = slice_disp(sheet.lines[li].main or "…", cols - 2)
+                # 「›」是歧义宽度字符（CJK Windows 上占 2 列）：当前行与普通行
+                # 的前缀必须占同样的列数，否则歌词会一行深一行浅。
+                marker = "›"
+                marker_w = disp_width(marker)
+                text = slice_disp(sheet.lines[li].main or "…",
+                                  max(4, cols - marker_w - 1))
                 if cur:
-                    return self.theme.paint(f"›{text}", "byellow", "bold")
-                return self.theme.paint(f" {text}", "gray")
+                    return self.theme.paint(marker + " " + text, "byellow", "bold")
+                return self.theme.paint(" " * marker_w + " " + text, "gray")
         return ""
 
     def _prompt_line(self, cols: int) -> str:

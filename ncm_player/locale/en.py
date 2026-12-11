@@ -22,7 +22,7 @@ MESSAGES: Dict[str, str] = {
     '    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录': '    Press Enter to confirm; the input is not echoed and is never written to history',
     '    详情见 help login': '    See help login for details',
     '    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie（按提示掩码粘贴 MUSIC_U）': '    Note: opening the link in a desktop browser logs in the web version (the session stays in the browser); to log in here too, run login cookie (it prompts for a masked paste of MUSIC_U)',
-    '  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回': '  j/k scroll lines · PgUp/PgDn/Space page · g/G jump to ends · q back',
+    '  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · Up/Down 历史 · q 返回': '  j/k scroll lines · PgUp/PgDn/Space page · g/G jump to ends · Up/Down history · q back',
     '  例：search 海阔天空 → play 2 → lyric → list': '  e.g. search 海阔天空 → play 2 → lyric → list',
     '  细节：help <命令>；补全：Tab；PgUp/Ctrl-B 全屏回看输出（q 返回）；退出：quit': '  Details: help <command>; completion: Tab; PgUp/Ctrl-B full-screen scrollback (q back); quit to exit',
     ' i 发表评论 · j/k 翻行 · PgUp/PgDn/空格 翻页 · l 加载更多 · r 刷新 · q 返回': ' i post a comment · j/k scroll lines · PgUp/PgDn/Space page · l load more · r refresh · q back',

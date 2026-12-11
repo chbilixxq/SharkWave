@@ -23,7 +23,7 @@ MESSAGES: Dict[str, str] = {
     '    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录': '    貼上後按 Enter 確認；輸入過程不會顯示，也不會寫入歷史紀錄',
     '    详情见 help login': '    詳細資料見 help login',
     '    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie（按提示掩码粘贴 MUSIC_U）': '    說明：在電腦瀏覽器開啟連結登入的是網頁版（登入態留在瀏覽器）；想讓程式內也登入，可執行 login cookie（按提示掩碼貼上 MUSIC_U）',
-    '  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回': '  j/k 翻行 · PgUp/PgDn/空格 翻頁 · g/G 首尾 · q 返回',
+    '  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · Up/Down 历史 · q 返回': '  j/k 翻行 · PgUp/PgDn/空格 翻頁 · g/G 首尾 · Up/Down 歷史 · q 返回',
     '  例：search 海阔天空 → play 2 → lyric → list': '  例：search 海闊天空 → play 2 → lyric → list',
     '  细节：help <命令>；补全：Tab；PgUp/Ctrl-B 全屏回看输出（q 返回）；退出：quit': '  細節：help <命令>；自動完成：Tab；PgUp/Ctrl-B 全螢幕回看輸出（q 返回）；結束：quit',
     ' i 发表评论 · j/k 翻行 · PgUp/PgDn/空格 翻页 · l 加载更多 · r 刷新 · q 返回': ' i 發表評論 · j/k 翻行 · PgUp/PgDn/空格 翻頁 · l 載入更多 · r 重新整理 · q 返回',
