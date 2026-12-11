@@ -14,7 +14,7 @@
 """
 from __future__ import annotations
 
-__version__ = "1.0.4.pre1"
+__version__ = "1.0.3.1"
 
 #: 供 ``from .version import APP_VERSION`` 使用的别名
 APP_VERSION = __version__
