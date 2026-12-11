@@ -3,7 +3,7 @@
 
 > ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published**; please run from source
 > (`git clone`, then `python main.py`). Ffmpeg and python need to be present in the environment variables. Windows support will remain experimental for the foreseeable future.
-> (The arrow-key and layout fixes were verified on real Windows hardware on 2026-12-11; the blocker for the pre-built Windows binary is gone and the build can be restored at any time.)
+> (The arrow-key, layout and language-detection fixes were verified on real Windows hardware on 2026-12-11; the blocker for the pre-built Windows binary is gone and the build can be restored at any time.)
 
 # SharkWave
 
@@ -167,8 +167,9 @@ chmod +x sharkwave-linux-x86_64
 > **No pre-built Windows binary is published as of v1.0.4**: at release time, reading the arrow
 > keys (up / down) from a Windows console had not yet been verified on real hardware, so nothing was
 > released for Windows — nobody should get a package whose arrow keys do not work. That fix has since
-> been verified on real Windows hardware (arrow keys and layout both work), so **the blocker is gone and
-> the pre-built Windows binary can be restored at any time**. **Running from source on Windows
+> been verified on real Windows hardware (arrow keys, layout and language detection all work), so **the
+> blocker is gone and the pre-built Windows binary can be restored at any time**.
+> **Running from source on Windows
 > is unaffected** and offers exactly the same features:
 >
 > ```bash

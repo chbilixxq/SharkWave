@@ -921,7 +921,8 @@ CI 侧见 `.github/workflows/release.yml`：推 `v*` tag → 构建 Linux、
 macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
 
 > **Windows 档自 v1.0.4 起暂时下线**（v1.0.4 发版时方向键修复尚未在 Windows
-> 真机上验证）。该修复已于 2026-12-11 在 Windows 真机验证通过（方向键与排版均正常），
+> 真机上验证）。这些修复已于 2026-12-11 在 Windows 真机验证通过
+> （方向键、排版与语言识别均正常），
 > **下线的前置条件已消除，Windows 档可随时恢复构建**。
 > `release.yml` 里 Windows 那一档矩阵与三个 Windows 步骤**以注释原样保留**，
 > 恢复构建时去掉注释即可；`ncm_player/ui/winconsole.py` 与
