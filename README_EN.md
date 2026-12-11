@@ -21,7 +21,7 @@ and it switches automatically between a *wide two-column*, *stacked* and *minima
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.3 Release & v1.0.4 Pre-Release**
+**Current version: v1.0.3.1 Release**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -447,7 +447,8 @@ Validation is uniform as well:
   always print **every entry**; when the output exceeds the window height the player **switches to full-screen browsing**
   and positions itself at the start of that output — `j/k` scrolls by line, `PgUp/PgDn/Space` pages, `g/G` jumps to the ends,
   `q` returns. Browsing can also be entered manually at any time with `PgUp` / `Ctrl-B` (or the `view` command);
-  `Ctrl-L` redraws.
+  `Ctrl-L` redraws. Pressing `↑` / `↓` inside the full-screen browser **leaves the browser and recalls a history
+  command** — the arrow keys only ever recall history, in every screen.
 * **Shortcuts**: `↑↓` history, `Tab` completion, `Ctrl-A/E` start/end of line, `Ctrl-U` clear the line,
   `Ctrl-W` delete a word, `Ctrl-C` clear the input, `Ctrl-D` quit, `quit/exit/q` quit.
 * **Wide characters**: CJK text is counted as 2 columns, so tables, progress bars and panel borders stay aligned in mixed Chinese/English output.
@@ -703,7 +704,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (361 checks)
+tests/                   # pytest suite (391 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -782,7 +783,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (361 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (391 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)

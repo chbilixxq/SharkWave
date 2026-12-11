@@ -19,7 +19,7 @@
 | 代码规模 | `ncm_player/` 约 15600 行（实测 15620 行 / 62 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 15 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 361 项（`tests/` 15 个文件；无加速后端时 356 passed + 5 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 391 项（`tests/` 17 个文件；无加速后端时 387 passed + 4 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -101,7 +101,7 @@ SharkWave/
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（361 项，CI 每次都跑）
+├── tests/                   # pytest 套件（391 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_backends.py     # 播放后端契约（可用性探测 / 能力降级 / 回退链）
@@ -111,6 +111,8 @@ SharkWave/
 │   ├── test_i18n.py         # locale 解析 + 消息目录零缺口
 │   ├── test_keys.py         # 按键解析 + ESC 两义性 + 评论页输入态能退出
 │   ├── test_textwidth.py    # 歧义宽度判定 + 边框/进度条按列排版
+│   ├── test_render.py       # 面板排版：盒子/面板每行等宽 + 歌词文字对齐 + 列表行等宽
+│   ├── test_history.py      # 上下键找回历史命令（含浏览视图里不被吞掉）
 │   ├── test_engine.py       # 队列 / 歌词 / 缓存 / 编排层的公开 API
 │   ├── test_providers.py    # 音源注册表 / 工厂 / 抽象接口
 │   ├── test_cli.py          # 参数解析 + 三种入口 + 版本号单一来源
@@ -783,13 +785,13 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 361 项
+python3 -m pytest -v                # 391 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 361 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **356 passed + 5 skipped**，跳过的 5 项是
-> 1 项 crypto 的加速后端参数集 + 4 项需联网/真实播放内核的 `tools/*_test.py`。
+> 391 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **387 passed + 4 skipped**，跳过的 4 项是需联网/真实播放内核的
+> `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
 | 文件 | 覆盖 |
@@ -808,6 +810,8 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest（2 个离线工具 CI 必跑，4 个联网/重工具默认 skip） |
 | `tests/test_compat.py` | 内嵌二维码源码的 3.8 降级、stdout/stderr 编码归一化 |
 | `tests/test_textwidth.py` | 歧义宽度判定（1/2 列切换、Windows 代码页探测）、边框与进度条按列排版 |
+| `tests/test_render.py` | 盒子 / 实况面板每行的显示列数一致、内容不被截断、歌词文字左对齐、双栏不溢出、列表行等宽且时长列对齐（1/2 列两种歧义宽度各跑一遍） |
+| `tests/test_history.py` | 上/下键找回历史命令；**浏览视图里的上下键退出浏览并回填历史**；`j`/`k`/`g`/`G` 仍能翻行；手输字符后历史位置清零 |
 
 `tests/conftest.py` 里的 `isolated_config` fixture 负责把
 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录、固定语言为 `zh_CN`、

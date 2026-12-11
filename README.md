@@ -21,7 +21,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.3 Release & v1.0.4 Pre-Release**
+**当前版本：v1.0.3.1 Release**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
@@ -432,7 +432,8 @@ add 1               # 选中第 1 首，列出「我的歌单」
   一律**完整列出所有条目**；输出超过窗口高度时，会**自动进入全屏浏览**
   并定位到本次输出的开头，`j/k` 翻行、`PgUp/PgDn/空格` 翻页、`g/G` 首尾、
   `q` 返回。任何时候也可以手动 `PgUp` / `Ctrl-B`（或命令 `view`）进入浏览，
-  `Ctrl-L` 重绘。
+  `Ctrl-L` 重绘。浏览视图里按 `↑` / `↓` 会**退出浏览并回填历史命令** ——
+  上下键在任何界面下都只做「找回历史命令」这一件事。
 * **快捷键**：`↑↓` 历史、`Tab` 补全、`Ctrl-A/E` 行首行尾、`Ctrl-U` 清空、
   `Ctrl-W` 删词、`Ctrl-C` 清空输入、`Ctrl-D` 退出、`quit/exit/q` 退出。
 * **全角宽度**：中文 / 日文按 2 列计算，表格、进度条、面板边框在中英混排下保持对齐。
@@ -670,7 +671,7 @@ NTFS / ext4 兼容处理（移除非法字符、规避 `CON` / `PRN` / `COM1` �
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（361 项）
+tests/                   # pytest 测试套件（391 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -749,7 +750,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（361 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（391 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）
