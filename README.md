@@ -3,6 +3,7 @@
 
 > ⚠️ **Windows 用户注意**：从 v1.0.4 起**不再发布 Windows 预编译包**；Windows 用户请改用源码运行
 > （`git clone` 后 `python main.py`）。需要在环境变量中存在ffmpeg和python。Windows 支持在可预见的未来仍将保持实验性。
+> （方向键与排版修复已于 2026-12-11 在 Windows 真机验证通过，Windows 预编译包的下线前置条件已消除，可随时恢复构建。）
 
 # SharkWave
 
@@ -158,9 +159,11 @@ chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
-> **Windows 预编译包从 v1.0.4 起暂时不再发布**：Windows 控制台里方向键
-> （上下键）的读取问题尚未在真机上验证修复，先不发布，免得用户拿到一个
-> 「上下键不能用」的包。**Windows 的源码运行不受影响**，功能完全一致：
+> **Windows 预编译包从 v1.0.4 起暂时不再发布**：v1.0.4 发版时 Windows 控制台里
+> 方向键（上下键）的读取修复尚未在真机上验证，先不发布，免得用户拿到一个
+> 「上下键不能用」的包。该修复已于 2026-12-11 在 Windows 真机验证通过
+> （方向键与排版均正常），**下线的前置条件已消除，Windows 预编译包可随时恢复构建**。
+> **Windows 的源码运行不受影响**，功能完全一致：
 >
 > ```bash
 > git clone https://github.com/chbilixxq/SharkWave.git
@@ -642,7 +645,8 @@ NTFS / ext4 兼容处理（移除非法字符、规避 `CON` / `PRN` / `COM1` �
 **Linux 打包版登录报「SSL 证书校验失败」**：打包版自带的是构建容器里的
 `libcrypto`，它查找根证书靠的是**编译期写死**的默认路径，在部分发行版上会落空，
 于是一个根证书都加载不到。v1.0.4 起程序会显式加载系统里真实存在的 CA 证书包
-（`/etc/ssl/certs/ca-certificates.crt` 等常见路径），一般无需处理；
+（`/etc/ssl/certs/ca-certificates.crt` 等常见路径），一般无需处理
+（v1.0.4 的 Linux 打包产物已在真实发行版上验证登录正常）；
 若仍报错，可用环境变量指定 CA 证书包后重试：
 
 ```bash

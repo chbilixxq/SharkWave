@@ -3,6 +3,7 @@
 
 > ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published**; please run from source
 > (`git clone`, then `python main.py`). Ffmpeg and python need to be present in the environment variables. Windows support will remain experimental for the foreseeable future.
+> (The arrow-key and layout fixes were verified on real Windows hardware on 2026-12-11; the blocker for the pre-built Windows binary is gone and the build can be restored at any time.)
 
 # SharkWave
 
@@ -163,9 +164,11 @@ chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
-> **No pre-built Windows binary is published as of v1.0.4**: reading the arrow keys (up / down) from
-> a Windows console is still being verified on real hardware, so nothing is released for Windows for
-> now — nobody should get a package whose arrow keys do not work. **Running from source on Windows
+> **No pre-built Windows binary is published as of v1.0.4**: at release time, reading the arrow
+> keys (up / down) from a Windows console had not yet been verified on real hardware, so nothing was
+> released for Windows — nobody should get a package whose arrow keys do not work. That fix has since
+> been verified on real Windows hardware (arrow keys and layout both work), so **the blocker is gone and
+> the pre-built Windows binary can be restored at any time**. **Running from source on Windows
 > is unaffected** and offers exactly the same features:
 >
 > ```bash
@@ -673,7 +676,8 @@ carries the `libcrypto` of the build container, which looks for root certificate
 baked in at compile time and therefore misses on some distributions — not a single root certificate
 gets loaded. Since v1.0.4 the program explicitly loads the CA bundle that really exists on the
 system (`/etc/ssl/certs/ca-certificates.crt` and other common paths), so usually nothing has to be
-done; if it still fails, point it at a CA bundle with an environment variable and retry:
+done (the v1.0.4 Linux build has been verified to log in normally on a real distribution);
+if it still fails, point it at a CA bundle with an environment variable and retry:
 
 ```bash
 SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
