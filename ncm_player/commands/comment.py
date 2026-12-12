@@ -45,7 +45,7 @@ def print_comments_plain(app: Application, song: Song) -> None:
              (t('<序号>'), t('打开当前列表中第 N 首的评论页')),
          ],
          detail=[t('进入全屏评论页：热评置顶，其余按时间翻页加载。'),
-                 t('页内按键：j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · l 加载下一页 · r 刷新 · q 返回。'),
+                 t('页内按键：j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · l 加载下一页 · r 刷新 · q 返回。'),
                  t('按 i 进入输入框，回车发表，Esc 取消；未登录会提示。'),
                  t('管道 / 无 TTY 模式下改为直接打印评论文本。')],
          examples=["cm", "cm 3"],

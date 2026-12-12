@@ -15,7 +15,7 @@ if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
 
 @command("view", t('全屏浏览输出历史（翻页）'), "view", aliases=("pager", "浏览", "browse"),
          detail=[t('进入全屏浏览视图，回看之前的输出内容。'),
-                 t('按键：j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回。'),
+                 t('按键：j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · q 返回。'),
                  t('列表类命令输出超过窗口高度时会自动切入浏览，无需手动执行。')],
          examples=["view"],
          notes=[t('管道 / 无 TTY 模式不支持，改用重定向把输出存成文件。'),

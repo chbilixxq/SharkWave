@@ -74,7 +74,7 @@ class Application:
         self.secret_buf = ""
         self.secret_mask = True            # False=明文回显（如短信验证码）
         self.secret_cb: Optional[Callable[[str], None]] = None
-        # 全屏浏览模式（PgUp / Ctrl-B 进入，j/k 翻行、q 返回）
+        # 全屏浏览模式（PgUp / Ctrl-B 进入，j/k/Up/Down 翻行、q 返回）
         self.supports_browse = False       # TUI 才开启
         self.browse_pending: Optional[int] = None   # 长输出自动切入浏览
         self.browse = False

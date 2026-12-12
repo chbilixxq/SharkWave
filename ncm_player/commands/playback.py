@@ -288,7 +288,7 @@ def cmd_mode(app: Application, args: List[str], raw: str) -> None:
              ("clear", t('清空播放队列并停止播放')),
          ],
          detail=[t('表头显示歌曲数、当前播放模式与队列来源。'),
-                 t('输出超过窗口高度时会自动切入全屏浏览，j/k 翻行、PgUp/PgDn 翻页、q 返回。'),
+                 t('输出超过窗口高度时会自动切入全屏浏览，j/k/Up/Down 翻行、PgUp/PgDn/空格 翻页、q 返回。'),
                  t('list clear 会同时清空播放历史；只是暂停请用 pause。')],
          examples=["list", "list clear"],
          notes=[t('队列为空时给出提示。')],

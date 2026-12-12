@@ -354,7 +354,10 @@ class TerminalUI:
         return max(1, self.rows - 3)
 
     def _handle_cm_event(self, ev: KeyEvent) -> None:
-        """评论页按键：浏览 j/k/PgUp/PgDn、l 加载更多、i 发表、q 返回。"""
+        """评论页按键：浏览 j/k/Up/Down/PgUp/PgDn、l 加载更多、i 发表、q 返回。
+
+        上下键与 j/k 一样是**上下翻一行**（翻页用 PgUp / PgDn / 空格）。
+        """
         app = self.app
         if app.cm_composing:                     # 正在写评论
             if ev.kind == "kind_char":
@@ -472,7 +475,7 @@ class TerminalUI:
                                        if ansi_width(compose) >= cols else compose,
                                        cols)
         else:
-            hint = (t(' i 发表评论 · j/k 翻行 · PgUp/PgDn/空格 翻页 · l 加载更多 · r 刷新 · q 返回'))
+            hint = (t(' i 发表评论 · j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · l 加载更多 · r 刷新 · q 返回'))
             frame[rows - 1] = fit_line(theme.paint(hint, "gray"), cols)
         return frame
 
@@ -505,13 +508,22 @@ class TerminalUI:
         app.browse_offset = int(clamp(base + delta_pages * page,
                                       0, max(0, total - 1)))
 
-    def _handle_browse_event(self, ev: KeyEvent) -> None:
-        """浏览模式按键：j/k 翻行、PgUp/PgDn/空格 翻页、g/G 首尾、q 返回。
+    def _browse_move(self, delta: int) -> None:
+        """浏览视图里上下移动**一行**（j/k 与方向键共用）。"""
+        app = self.app
+        total = len(app.messages)
+        app.browse_offset = int(clamp(
+            (app.browse_offset or 0) + delta, 0, max(0, total - 1)))
 
-        上下键**不**用来翻页 —— 它们在所有界面里都只做一件事：找回历史命令。
-        长输出会自动切入浏览（以前浏览视图把上下键吃掉，用户就再也翻不了
-        历史命令了）；这里让上下键退出浏览并回填历史命令，翻页仍然用
-        j/k、PgUp/PgDn、空格。
+    def _handle_browse_event(self, ev: KeyEvent) -> None:
+        """浏览模式按键：j/k/Up/Down 翻行、PgUp/PgDn/空格 翻页、g/G 首尾、q 返回。
+
+        **上下键在浏览视图里用来上下翻一行**（和 j/k 一样）——
+        进来看输出时最顺手的就是逐行滚动；翻页仍然用 PgUp / PgDn / 空格。
+        找回历史命令在浏览视图里改用 Ctrl-P / Ctrl-N —— 这两个键在任何
+        界面下都只做这一件事，不会被浏览视图吃掉（v1.0.3.1 的那条修复
+        依然成立：浏览视图里也能直接回填历史命令）。
+        提示符下（不在浏览视图里）上下键照旧是找回历史命令。
         """
         app = self.app
         total = len(app.messages)
@@ -520,11 +532,9 @@ class TerminalUI:
             if ch in ("q", "Q"):
                 self._close_browse()
             elif ch == "j":
-                app.browse_offset = int(clamp(
-                    (app.browse_offset or 0) + 1, 0, max(0, total - 1)))
+                self._browse_move(+1)
             elif ch == "k":
-                app.browse_offset = int(clamp(
-                    (app.browse_offset or 0) - 1, 0, max(0, total - 1)))
+                self._browse_move(-1)
             elif ch == " ":
                 self._browse_page(+1)
             elif ch == "g":
@@ -535,10 +545,14 @@ class TerminalUI:
         name = ev.name
         if name in ("q", "esc", "ctrl-b", "ctrl-c", "enter", "backspace"):
             self._close_browse()
-        elif name in ("up", "ctrl-p"):
+        elif name == "up":
+            self._browse_move(-1)
+        elif name == "down":
+            self._browse_move(+1)
+        elif name == "ctrl-p":
             self._close_browse()
             self._history_move(-1)
-        elif name in ("down", "ctrl-n"):
+        elif name == "ctrl-n":
             self._close_browse()
             self._history_move(+1)
         elif name == "pgdn":
@@ -838,7 +852,7 @@ class TerminalUI:
             self.theme.paint(t(' 浏览 '), "bold", "bmagenta")
             + self.theme.paint(t('{first}-{last}/{total} 行', first=first, last=last, total=total), "bold")
             + self.theme.paint(
-                t('  j/k 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · Up/Down 历史 · q 返回'), "gray")
+                t('  j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · Ctrl-P/Ctrl-N 历史 · q 返回'), "gray")
         )
         frame[rows - 1] = fit_line(status, cols)
         return frame

@@ -424,6 +424,22 @@ def test_other_fullscreen_views_accept_esc(name):
     assert app.secret_buf == ""
 
 
+def test_comment_page_arrow_keys_scroll_one_line():
+    """评论页的上下键与 j/k 一样是**滚一行**（翻页用 PgUp / PgDn）。"""
+    app, ui = _make_ui()
+    app.cm_active = True
+    app.cm_comments = [
+        {"content": "第一条评论", "user": {"nickname": "甲"}, "likedCount": 0},
+        {"content": "第二条评论", "user": {"nickname": "乙"}, "likedCount": 0},
+    ]
+    app.cm_offset = 0
+
+    ui.handle_events([KeyEvent("key", name="down")])
+    assert app.cm_offset == 1, "下键应当往下滚一行"
+    ui.handle_events([KeyEvent("key", name="up")])
+    assert app.cm_offset == 0, "上键应当往上滚一行"
+
+
 # -- Ctrl-B：UI 层那四处处理终于进得去了 ---------------------------------
 
 def test_ctrl_b_opens_browse_from_normal_view():
