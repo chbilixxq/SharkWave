@@ -76,7 +76,11 @@ def cmd_pl(app: Application, args: List[str], raw: str) -> None:
 
 def _open_playlist(app: Application, pid: int, extra: List[str]) -> None:
     app.busy = t('读取歌单…')
-    meta, songs = app.api.playlist_tracks(pid)
+    try:
+        meta, songs = app.api.playlist_tracks(pid)
+    finally:
+        # 读完（成功或抛异常）都要把“正在…”提示收掉（P2-9）
+        app.busy = ""
     name = str(meta.get("name") or t('歌单 {pid}', pid=pid))
     app.results = ResultSet(kind="tracks", items=songs, total=len(songs),
                             query=name)

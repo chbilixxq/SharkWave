@@ -17,8 +17,11 @@ if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
 def print_comments_plain(app: Application, song: Song) -> None:
     """纯文本模式：直接打印若干条评论。"""
     app.busy = t('加载评论…')
-    data = app.api.comments(song.id, limit=15)
-    app.busy = ""
+    try:
+        data = app.api.comments(song.id, limit=15)
+    finally:
+        # 加载结束（成功或抛异常）都要把“正在…”提示收掉（P2-9）
+        app.busy = ""
     items = list(data.get("hotComments") or []) + list(data.get("comments") or [])
     total = data.get("total", 0)
     app.heading(t('《{_song_name} - {_song_artist}》评论（共 {total} 条）', _song_name=song.name, _song_artist=song.artist, total=total))

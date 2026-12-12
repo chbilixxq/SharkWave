@@ -58,6 +58,8 @@ if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
 
 class TerminalUI:
     TICK = 0.28                      # 刷新周期（秒）
+    BUSY_ICON = "⟳ "                 # “正在…”提示前缀（EAW=N，恒占 1 列）
+    BUSY_MIN_COLS = 8                # 提示至少要占的列数（太窄就不显示）
 
     def __init__(self, app: Application):
         self.app = app
@@ -78,6 +80,8 @@ class TerminalUI:
         self.cols, self.rows = self._terminal_size()
         self.app.supports_secret = True      # TUI 支持“● 掩码”安全输入
         self.app.supports_browse = True      # TUI 支持全屏回看输出
+        # “正在…”提示一变就重画（P2-9）
+        self.app.set_busy_listener(self._on_busy_changed)
 
     # -- 终端管理 ------------------------------------------------------
     def _terminal_size(self) -> Tuple[int, int]:
@@ -715,6 +719,25 @@ class TerminalUI:
             elif cands:
                 self.app.info(t('可补全：') + list_sep().join(cands[:8]))
 
+    # -- 「正在…」提示（P2-9）-----------------------------------------
+    def _on_busy_changed(self, text: str) -> None:
+        """``app.busy`` 变化时的回调（界面层唯一的 busy 读入口）。
+
+        * **主线程**（同步命令里写 busy）：立刻重画 —— 命令接下来就要去
+          阻塞式请求网络，这一帧是用户在等待期间唯一能看到的反馈。
+        * **其它线程**（后台任务 / 下载进度）：不能直接重画 —— 那会和主
+          线程的输出交错，把终端画面写花。交给主循环的下一次重画即可
+          （``TICK`` 0.28 秒一次）。
+        """
+        if threading.current_thread() is not threading.main_thread():
+            return
+        try:
+            # allow_browse_pending=False：这条路径只补一帧“正在…”提示，
+            # 不该顺手把“输出过长自动进全屏浏览”提前触发
+            self.render(allow_browse_pending=False)
+        except Exception:                  # noqa: BLE001 —— 界面出错不许带崩命令
+            pass
+
     # -- 渲染 ----------------------------------------------------------
     def build_frame(self) -> List[str]:
         app, engine, cfg = self.app, self.app.engine, self.app.cfg
@@ -862,16 +885,41 @@ class TerminalUI:
             else:
                 echo = self.app.secret_buf
             line = self.theme.paint(label, "byellow") + echo
-            return ansi_cut(line, cols - 1) if ansi_width(line) >= cols else line
-        prompt = self.theme.paint("> ", "bgreen", "bold")
-        text = self.input_text
-        before, at, after = text[:self.cursor], text[self.cursor:self.cursor + 1], text[self.cursor + 1:]
-        body = before + (self.theme.paint(at, "reverse") if at else "") + after
-        line = prompt + body
+        else:
+            prompt = self.theme.paint("> ", "bgreen", "bold")
+            text = self.input_text
+            before, at, after = text[:self.cursor], text[self.cursor:self.cursor + 1], text[self.cursor + 1:]
+            body = before + (self.theme.paint(at, "reverse") if at else "") + after
+            line = prompt + body
+        # 右端贴“正在…”提示（P2-9）：用户终于看得到程序在忙什么
+        line = self._with_busy(line, cols)
         # 保留行末一个空格，避免光标换行
         if ansi_width(line) >= cols:
             line = ansi_cut(line, cols - 1)
         return line
+
+    def _with_busy(self, line: str, cols: int) -> str:
+        """把“正在…”提示贴到命令行右端（放不下就不贴）。
+
+        提示用 ``slice_disp`` 按**显示列宽**截断，不能用 ``str`` 切片 ——
+        中文是全角字符，按字符数截会溢出（CJK Windows 上更糟）。
+        """
+        busy = self.app.busy
+        if not busy:
+            return line
+        used = ansi_width(line)
+        # 至少留 1 列空隙 + 行末 1 列（避免光标换行）
+        avail = cols - used - 2
+        if avail < self.BUSY_MIN_COLS:
+            return line                     # 太窄就别贴，把命令行让给用户
+        # “⟳”是 East_Asian_Width=N 的字符，任何终端都占 1 列
+        prefix = self.BUSY_ICON
+        text = slice_disp(busy, avail - disp_width(prefix))
+        badge = self.theme.paint(prefix + text, "byellow")
+        gap = cols - 1 - used - ansi_width(badge)
+        if gap < 1:
+            return line
+        return line + " " * gap + badge
 
     def _cursor_col(self) -> int:
         if self.app.secret_active:
@@ -880,12 +928,12 @@ class TerminalUI:
         base = 2 + disp_width(self.input_text[:self.cursor])
         return min(self.cols, base + 1)
 
-    def render(self, force: bool = False) -> None:
+    def render(self, force: bool = False, allow_browse_pending: bool = True) -> None:
         if not self.app.running:
             return
         app = self.app
-        if (app.browse_pending is not None and not app.qr_active
-                and not app.cm_active):
+        if allow_browse_pending and (app.browse_pending is not None
+                                     and not app.qr_active and not app.cm_active):
             # 有超长输出待展示：进入全屏浏览并定位到该次输出的开头
             offset = int(clamp(app.browse_pending or 0, 0,
                                max(0, len(app.messages) - 1)))

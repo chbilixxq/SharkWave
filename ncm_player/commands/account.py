@@ -33,15 +33,16 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
     try:
         key = app.api.qr_key()
     except ApiError as exc:
-        app.busy = ""
         app.error(t('获取二维码失败：{_exc_message}', _exc_message=exc.message))
         return
     except Exception as exc:      # noqa: BLE001
-        app.busy = ""
         app.error(t('获取二维码失败：{exc}', exc=exc))
         return
-    if app.qr_poll_id != poll_id:
+    finally:
+        # 取到 key（或失败退出）都要把“正在…”提示收掉 ——
+        # 后面渲染二维码是本地活儿，不用占着提示（P2-9）
         app.busy = ""
+    if app.qr_poll_id != poll_id:
         return                     # 已被更新的 login qr 取代
     url = NeteaseProvider.qr_url(key)
     lines = qr_terminal_lines(url, app)
@@ -84,7 +85,6 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
             reason = t('终端行数不足（需约 {need} 行，当前 {_app_screen_rows} 行）', need=need, _app_screen_rows=app.screen_rows)
         app.info(t('二维码未显示：{reason}。请放大终端后重试 login qr，或用手机打开上面的链接完成确认', reason=reason))
         app.println(t('    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie（按提示掩码粘贴 MUSIC_U）'), "gray")
-    app.busy = ""
 
     def poll() -> None:
         deadline = time.time() + 180

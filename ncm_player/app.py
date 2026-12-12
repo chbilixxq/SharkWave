@@ -59,7 +59,12 @@ class Application:
         self.results: Optional[ResultSet] = None
         self.user: Dict[str, Any] = {}
         self.running: bool = True
-        self.busy: str = ""             # 状态栏上的“正在…”提示
+        # 状态栏上的“正在…”提示（P2-9）：
+        #   写入口有二十多处（命令层 + 后台任务线程），读入口只有界面一处。
+        #   统一收进 property：加锁 + 值变化时通知界面，界面才画得出来。
+        self._busy: str = ""
+        self._busy_lock = threading.Lock()
+        self._busy_listener: Optional[Callable[[str], None]] = None
         self.output_width = int(os.environ.get("COLUMNS") or 100)
         self.output_height = int(os.environ.get("LINES") or 30)
         # 安全输入（密码）交互：TUI 会在命令行上以 ● 回显
@@ -166,6 +171,41 @@ class Application:
         if footer:
             self.println(footer, "gray")
 
+    # -- 「正在…」提示（P2-9）-----------------------------------------
+    @property
+    def busy(self) -> str:
+        """状态栏上的“正在…”提示。
+
+        写入口散落在命令层（同步命令）与后台任务线程里，读入口只有界面一处。
+        统一收进 property：加锁保证跨线程读写一致，值变化时通知界面，
+        用户才看得到程序“正在做什么”（P2-9：以前写了二十多处，没人读）。
+        """
+        with self._busy_lock:
+            return self._busy
+
+    @busy.setter
+    def busy(self, value: str) -> None:
+        text = str(value or "")
+        with self._busy_lock:
+            if text == self._busy:
+                return                      # 没变就不通知：界面不必重画
+            self._busy = text
+        # 通知放在锁外：监听器可能会反过来读 app.busy（Lock 不可重入）
+        listener = self._busy_listener
+        if listener is not None:
+            try:
+                listener(text)
+            except Exception:              # noqa: BLE001 —— 界面出错不许带崩命令
+                pass
+
+    def set_busy_listener(self, listener: Optional[Callable[[str], None]]) -> None:
+        """登记“正在…”提示的变化回调（界面层用，传 None 表示取消）。
+
+        回调在**写 busy 的那个线程**上被调用 —— 界面层要自己判断能不能直接
+        重画（后台任务线程里重画会和主线程的输出交错，把画面写花）。
+        """
+        self._busy_listener = listener
+
     # -- 后台任务 ------------------------------------------------------
     def run_job(self, name: str, fn: Callable[[], Any]) -> None:
         with self._jobs_lock:
@@ -188,7 +228,11 @@ class Application:
             finally:
                 with self._jobs_lock:
                     self._jobs_pending = max(0, self._jobs_pending - 1)
-                self.busy = ""
+                    more = self._jobs_pending > 0
+                # 队列里还排着别的任务时不要清空提示 —— 否则排队的那个任务的
+                # “正在…”提示会被上一个任务的收尾顺手清掉（提示会闪一下就没）
+                if not more:
+                    self.busy = ""
 
     # -- 事件泵 --------------------------------------------------------
     def pump_events(self) -> List[str]:

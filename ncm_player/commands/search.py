@@ -133,7 +133,12 @@ def cmd_search(app: Application, args: List[str], raw: str) -> None:
         return
     limit = int(app.cfg.get("page_size", 30))
     app.busy = t('搜索「{keyword}」…', keyword=keyword)
-    res = app.api.search(keyword, kind, limit=limit, offset=(page - 1) * limit)
+    try:
+        res = app.api.search(keyword, kind, limit=limit, offset=(page - 1) * limit)
+    finally:
+        # 搜索结束（成功或抛异常）都要把“正在…”提示收掉 ——
+        # 以前这里只写不清，提示会一直挂在界面上（P2-9）
+        app.busy = ""
     app.results = res
     if not res.items:
         app.warn(t('没有找到与「{keyword}」相关的内容', keyword=keyword))
