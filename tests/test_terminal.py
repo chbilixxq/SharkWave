@@ -229,3 +229,82 @@ def test_english_comment_hint_keeps_the_exit_key():
         i18n.set_language(old)
 
 
+# --------------------------------------------------------------------------
+# 窄屏极简模式：进度条**后面不许再挂数字**（P3-17）
+# --------------------------------------------------------------------------
+#
+# 极简模式那一行长这样：
+#
+#     00:00/00:00 [████░░░░░░░░░░░░░░░░░░] 80%
+#                                 ^^^^^^^^^ 这里是**音量**
+#
+# 音量是播放期间**恒定不变**的常量，又紧跟在进度条后面，
+# 看着就像「进度一直卡在 100%」—— 用户报的正是这条。
+
+
+class _FakeEngine:
+    """够用的假播放引擎（只给极简模式用）。"""
+
+    def __init__(self, volume: int = 100):
+        from ncm_player.models import Song
+
+        self.current = Song(id=1, name="稻香", artists=["周杰伦"],
+                            album="测试专辑", duration=200_000)
+        self.state = "playing"
+        self.volume = volume
+        self.duration = 200.0
+        self._pos = 60.0
+        self.lyric = None
+
+    def status_icon(self) -> str:
+        return "▶"
+
+    def position(self) -> float:
+        return self._pos
+
+    def progress(self) -> float:
+        return self._pos / self.duration
+
+
+def _mini_progress_line(cols: int, volume: int = 100) -> str:
+    """极简模式的那一行（时间 + 进度条）。"""
+    app, ui = _make_ui()
+    app.engine = _FakeEngine(volume)
+    return ui._mini_line(1, cols, 4)
+
+
+def test_mini_progress_line_has_no_number_after_the_bar():
+    """进度条后面不许再挂数字（P3-17）。"""
+    line = strip_ansi(_mini_progress_line(60))
+    assert "%" not in line, "进度条后面不该再有数字：%r" % line
+    assert "]" in line, "进度条本身不能少：%r" % line
+
+
+def test_mini_progress_line_still_shows_the_time_and_the_bar():
+    line = strip_ansi(_mini_progress_line(60))
+    assert line.strip().startswith("01:00/03:20"), "时间不能少：%r" % line
+    assert "[" in line and "]" in line, "进度条不能少：%r" % line
+
+
+@pytest.mark.parametrize("cols", (40, 60, 80, 100))
+def test_mini_progress_line_never_exceeds_the_terminal_width(cols):
+    line = _mini_progress_line(cols)
+    assert ansi_width(line) <= cols, "%d 列下超宽了：%r" % (cols, line)
+
+
+def test_mini_progress_bar_uses_the_space_freed_by_the_number():
+    """去掉数字腾出来的列数还给进度条 —— 极简模式每一列都金贵。"""
+    line = strip_ansi(_mini_progress_line(60))
+    inner = line[line.index("[") + 1:line.index("]")]
+    assert tw.disp_width(inner) > 60 - 20, (
+        "进度条应该比原来（宽度 cols - 20）更宽：%r" % line
+    )
+
+
+def test_mini_progress_line_is_unaffected_by_the_volume():
+    """音量改成多少都不该再冒到这一行上来。"""
+    a = strip_ansi(_mini_progress_line(60, volume=0))
+    b = strip_ansi(_mini_progress_line(60, volume=100))
+    assert a == b, "音量不该再显示在极简模式的这一行上：%r / %r" % (a, b)
+
+

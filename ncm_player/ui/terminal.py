@@ -903,10 +903,19 @@ class TerminalUI:
                     + slice_disp(song.artist, max(4, cols // 3)))
         if idx == 1:
             pos, dur = engine.position(), engine.duration
-            bar = progress_bar(engine.progress(), max(8, cols - 20), self.theme)
-            return (self.theme.paint(f"{fmt_time(pos)}/{fmt_time(dur)}", "yellow")
-                    + " " + bar
-                    + self.theme.paint(f" {engine.volume}%", "cyan"))
+            # 进度条**后面不挂数字**（P3-17）。
+            #
+            # 原来那里挂的是**音量**（`engine.volume`）—— 一个播放期间**恒定不变**
+            # 的常量，紧跟在进度条后面，看着就像「进度一直卡在 100%」。
+            # 用户要的是「进度后面别挂数字」，所以整段去掉；
+            # 音量在宽屏面板里本来就有（`♪ 音量 80%`），窄屏极简模式下省掉不亏。
+            #
+            # 进度条宽度改成**按实际时间文本算**，把腾出来的列数还给进度条 ——
+            # 极简模式每一列都金贵。（写死 `cols - 20` 是为了给那个数字留位。）
+            time_txt = f"{fmt_time(pos)}/{fmt_time(dur)}"
+            bar_w = max(8, cols - disp_width(time_txt) - 2)
+            bar = progress_bar(engine.progress(), bar_w, self.theme)
+            return (self.theme.paint(time_txt, "yellow") + " " + bar)
         sheet = engine.lyric
         n = idx - 2
         if sheet and not sheet.empty():
