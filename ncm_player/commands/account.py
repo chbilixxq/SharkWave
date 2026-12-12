@@ -13,9 +13,9 @@ from ..i18n import t
 from ..providers.netease import NeteaseProvider
 from ..qrcode.render import qr_terminal_lines
 from ..security import credential_from_env, read_credential_line
-from ..textwidth import slice_disp
+from ..textwidth import out_width, slice_disp
 from ..ui.prompt import prompt_secret
-from .helpers import out_width, reject_extra_args
+from .helpers import reject_extra_args
 from .registry import command
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入

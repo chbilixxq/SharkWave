@@ -22,6 +22,15 @@ _CJK_CODE_PAGES = frozenset((932, 936, 949, 950, 54936))
 _ambiguous_width: Optional[int] = None
 
 
+def out_width(app: Any) -> int:
+    """应用当前的输出区宽度（列）。
+
+    放在这里而不是 ``commands/helpers.py``：``qrcode/render.py`` 也要用，
+    而 ``ui/`` 与 ``qrcode/`` 不该反向依赖 ``commands/``（P2-13）。
+    """
+    return int(getattr(app, "output_width", 100) or 100)
+
+
 def ambiguous_width_from_code_page(cp: int,
                                    windows_terminal: bool = False) -> int:
     """按 Windows 控制台代码页判断歧义宽度字符占几列。

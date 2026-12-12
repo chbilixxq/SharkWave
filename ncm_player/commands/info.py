@@ -57,10 +57,10 @@ def cmd_info(app: Application, args: List[str], raw: str) -> None:
         rows.append(t('版权：fee={_song_fee}（{__VIP_专享__if_song_fee____1_else__付费_受限_}）', _song_fee=song.fee, __VIP_专享__if_song_fee____1_else__付费_受限_='VIP 专享' if song.fee == 1 else '付费/受限'))
     if song.alias:
         rows.append(t('别名：') + list_sep().join(song.alias))
-    cached = eng._url_cache.get(song.id)
+    cached = eng.cached_url(song.id)
     if cached and cached.get("br"):
         note = t('（试听片段）') if eng.duration and eng.duration + 1 < song.duration_s else ""
-        rows.append(t('播放音质：{_int_cached__br_______1000} kbps{___u3000缓存于本地__if_eng__file_fallback_else___}{note}', _int_cached__br_______1000=int(cached['br']) // 1000, ___u3000缓存于本地__if_eng__file_fallback_else___='\u3000缓存于本地' if eng._file_fallback else '', note=note))
+        rows.append(t('播放音质：{_int_cached__br_______1000} kbps{___u3000缓存于本地__if_eng_file_fallback_else___}{note}', _int_cached__br_______1000=int(cached['br']) // 1000, ___u3000缓存于本地__if_eng_file_fallback_else___='\u3000缓存于本地' if eng.file_fallback else '', note=note))
     app.table(rows)
     tr = eng.lyric
     if tr and not tr.empty():

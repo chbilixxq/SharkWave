@@ -6,15 +6,12 @@ from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
 from ..client import ApiError
 from ..i18n import list_sep, t
+from ..textwidth import out_width
 from .registry import SONG_KINDS
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
     from ..models import Playlist, Song
-
-def out_width(app: Application) -> int:
-    return int(getattr(app, "output_width", 100) or 100)
-
 
 def reject_extra_args(app: Application, args: Sequence[str],
                       usage: str = "") -> bool:

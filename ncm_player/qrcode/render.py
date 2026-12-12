@@ -8,8 +8,8 @@ import typing
 from typing import TYPE_CHECKING, Any, List, Optional
 
 from ..ansi import _CSI_RE
-from ..commands.helpers import out_width
 from ..i18n import t
+from ..textwidth import out_width
 from ._vendor import _QRCODE_SRC
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入

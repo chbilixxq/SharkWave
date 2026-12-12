@@ -539,6 +539,44 @@ class PlayerEngine:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    # -- 命令层可用的公开接口 ------------------------------------------
+    #
+    # 命令层以前直接拿引擎的下划线私有成员当公共 API 用
+    # （``_init_backend`` / ``_url_cache`` / ``_op_lock`` / ``_file_fallback``），
+    # 引擎一重构就断（P2-11）。这里把真正需要的几件事收成公开方法。
+
+    def reload_backend(self) -> None:
+        """重新初始化播放内核（切换内核、探测失败回退时用）。"""
+        self._init_backend()
+
+    def clear_url_cache(self) -> None:
+        """清空播放地址缓存（音质偏好变更后必须清）。"""
+        self._url_cache.clear()
+
+    def cached_url(self, song_id: int) -> Optional[Dict[str, Any]]:
+        """取某首歌已缓存的播放地址信息；没有缓存则 None。"""
+        return self._url_cache.get(song_id)
+
+    @property
+    def file_fallback(self) -> bool:
+        """当前曲目是否已降级为本地缓存播放。"""
+        return self._file_fallback
+
+    def clear_queue(self) -> int:
+        """清空播放队列与播放历史，返回被清掉的歌曲数（0 = 本来就是空的）。
+
+        队列、游标、历史必须在同一把锁里改 —— 命令层以前直接
+        ``with engine._op_lock:``（私有成员），引擎一重构就断（P2-11）。
+        """
+        with self._op_lock:
+            total = len(self.queue)
+            if total == 0:
+                return 0
+            self.queue = []
+            self.index = -1
+            self.history = []
+        return total
+
     # -- 播放内核（代理到 BackendManager） ------------------------------
     def _init_backend(self) -> None:
         self._backends.init()

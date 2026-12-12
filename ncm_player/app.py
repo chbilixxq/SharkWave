@@ -25,6 +25,13 @@ from .util import config_home, config_home_notice
 # 应用核心：消息缓冲 / 事件 / 任务队列
 # --------------------------------------------------------------------------
 
+#: 退出命令：这些词直接结束程序（它们**不是**注册命令，不进命令表）。
+#:
+#: **唯一真值来源** —— 以前 ``ui/terminal.py`` 里另抄了一份，两边内容还不一样
+#: （那边少了 ``bye``）。两份真相迟早分叉（P2-10）。
+EXIT_WORDS = ("quit", "exit", "q", "bye")
+
+
 class Application:
     """命令与状态的中枢（与具体终端形式解耦）。"""
 
@@ -47,6 +54,7 @@ class Application:
                                    backend=self.backend_override)
 
         self.messages: List[str] = []
+        self._dropped_lines: int = 0    # 累计被裁掉的旧输出行数（见 _trim_messages）
         self.scroll: int = 0            # 0=贴底；>0 向上翻的行数
         self.results: Optional[ResultSet] = None
         self.user: Dict[str, Any] = {}
@@ -95,7 +103,6 @@ class Application:
         self._jobs_lock = threading.Lock()
         self._job_thread = threading.Thread(target=self._job_worker, daemon=True)
         self._job_thread.start()
-        self._main_lock = threading.RLock()
         # 当前打开的歌单 / 专辑（id, name, 封面地址），供 download pl / al 使用
         self.pl_meta: Optional[Tuple[int, str, str]] = None
         self.al_meta: Optional[Tuple[int, str, str]] = None
@@ -112,9 +119,25 @@ class Application:
             if i == 0 and self.messages and self.messages[-1] == "" and not text:
                 continue
             self.messages.append(painted)
-        if len(self.messages) > self.MAX_MESSAGES:
-            del self.messages[:len(self.messages) - self.MAX_MESSAGES]
+        self._trim_messages()
         self.scroll = 0
+
+    def _trim_messages(self) -> None:
+        """裁掉超出上限的旧输出，并**同步浏览视口下标**。
+
+        ``browse_offset`` / ``browse_pending`` 是 ``messages`` 的**裸下标**：
+        前面被裁掉的行必须从这两个下标里扣掉，否则浏览视口会跳到错位置，
+        ``browse_pending`` 甚至可能指向已经被删掉的行号（P2-8）。
+        """
+        drop = len(self.messages) - self.MAX_MESSAGES
+        if drop <= 0:
+            return
+        del self.messages[:drop]
+        self._dropped_lines += drop
+        if self.browse_offset is not None:
+            self.browse_offset = max(0, self.browse_offset - drop)
+        if self.browse_pending is not None:
+            self.browse_pending = max(0, self.browse_pending - drop)
 
     def info(self, text: str) -> None:
         self.println(text, "bcyan")
@@ -204,19 +227,35 @@ class Application:
         return reasons
 
     # -- 命令分发 ------------------------------------------------------
+    def resolve_command(self, word: str) -> Optional[Callable[..., None]]:
+        """把用户输入的命令词解析成命令函数（认别名）；没有则返回 None。
+
+        UI 层要补全 / 判断命令是否存在时用这个 —— 这样 ``ui/`` 就不必
+        直接 import ``commands.registry``（P2-13）。
+        """
+        key = str(word or "").strip().lower()
+        fn = COMMANDS.get(key)
+        if fn is None:
+            alias = ALIASES.get(key)
+            fn = COMMANDS.get(alias) if alias else None
+        return fn
+
+    def command_candidates(self, prefix: str) -> List[str]:
+        """Tab 补全候选：命令名 + 别名，按前缀过滤（已排序）。"""
+        key = str(prefix or "").lower()
+        return sorted({c for c in list(COMMANDS) + list(ALIASES)
+                       if c.startswith(key)})
+
     def execute(self, line: str) -> None:
         line = line.strip()
         if not line:
             return
         parts = line.split()
         cmd, args = parts[0].lower(), parts[1:]
-        if cmd in ("quit", "exit", "q", t('退出'), "bye"):
+        if cmd in EXIT_WORDS or cmd == t('退出'):
             self.running = False
             return
-        handler = COMMANDS.get(cmd)
-        if handler is None:
-            alias = ALIASES.get(cmd)
-            handler = COMMANDS.get(alias) if alias else None
+        handler = self.resolve_command(cmd)
         if handler is None:
             self.error(t('未知命令：{cmd}（输入 help 查看帮助）', cmd=cmd))
             suggestion = [name for name in COMMANDS if name.startswith(cmd[:2])]
@@ -224,6 +263,7 @@ class Application:
                 self.info(t('你是不是想输入：') + list_sep().join(suggestion[:5]))
             return
         before = len(self.messages)
+        dropped_before = self._dropped_lines
         try:
             handler(self, args, line)
         except ApiError as exc:
@@ -235,10 +275,13 @@ class Application:
             if os.environ.get("NCM_DEBUG"):
                 import traceback
                 self.println(traceback.format_exc(), "gray")
-        emitted = len(self.messages) - before
+        # 本次输出行数 = 缓冲里多出来的 + 期间被裁掉的（裁掉的是本次输出也
+        # 算 —— 否则一条打印上千行的命令会被算成 600 行）
+        dropped = self._dropped_lines - dropped_before
+        emitted = (len(self.messages) - before) + dropped
         if self.supports_browse and emitted > max(8, (self.output_height or 20) - 2):
             # 输出比窗口高：自动切入全屏浏览，从本次输出的开头看起（q 返回）
-            self.browse_pending = before
+            self.browse_pending = max(0, before - dropped)
 
     # -- 启动流程 ------------------------------------------------------
     def startup(self) -> None:

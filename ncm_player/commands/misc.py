@@ -104,12 +104,12 @@ def cmd_backend(app: Application, args: List[str], raw: str) -> None:
     app.cfg.set("backend", name)
     # 命令行的 --backend 优先级更高：界面里改内核要先把它让开
     app.engine.set_backend_override("")
-    app.engine._init_backend()
+    app.engine.reload_backend()
     chosen = type(app.engine.backend)
     ok, reason = chosen.probe()
     if not ok and chosen.name != "sim":
         app.warn(t('探测失败：{reason}', reason=reason))
-        app.engine._init_backend()
+        app.engine.reload_backend()
     # 提示该内核适配的平台：这是静态说明，不检测当前系统
     platforms = backend_platforms(name)
     if platforms:
@@ -169,5 +169,5 @@ def cmd_quality(app: Application, args: List[str], raw: str) -> None:
     if not reject_unknown_value(app, val, tuple(names), t('音质')):
         return
     app.cfg.set("quality", val)
-    app.engine._url_cache.clear()
+    app.engine.clear_url_cache()
     app.ok(t('音质偏好：{val}（实际以账号权限与歌曲可用性为准）', val=val))

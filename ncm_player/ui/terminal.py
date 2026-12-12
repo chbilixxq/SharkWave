@@ -33,8 +33,6 @@ except ImportError:            # 理论上没有 select 的平台
 _HAS_SIGWINCH = hasattr(signal, "SIGWINCH")
 
 from ..ansi import ansi_cut, ansi_width, center_ansi, fit_line
-from ..commands.comment import comment_page_lines, load_comments, send_comment
-from ..commands.registry import ALIASES, COMMANDS
 from ..constants import APP_NAME
 from ..i18n import list_sep, t
 from ..keys import ESC_TIMEOUT, KeyEvent, flush_esc, parse_input
@@ -47,6 +45,7 @@ from ..render import (
 from ..security import is_sensitive_command, sanitize_history
 from ..textwidth import disp_width, fmt_time, slice_disp
 from ..util import clamp
+from .comment import comment_page_lines, load_comments, send_comment
 from .winconsole import IS_WINDOWS as _IS_WINDOWS
 from .winconsole import WinConsole
 
@@ -592,11 +591,10 @@ class TerminalUI:
             self.hist_pos = None
             self._save_history(line)
             self.render(force=True)          # 先回显命令行
-            if line.strip().lower() in ("quit", "exit", "q", t('退出')):
-                app.running = False
-                return False
+            # 退出词表只有一份（app.EXIT_WORDS），终端层不再另抄一份 ——
+            # 以前这里抄的那份少了 "bye"，两边迟早分叉（P2-10）。
             app.execute(line)
-            return True
+            return not app.running
         if name == "backspace":
             if self.cursor > 0:
                 self.input_text = (self.input_text[:self.cursor - 1]
@@ -698,16 +696,14 @@ class TerminalUI:
             prefix = parts[0].lower()
             if not prefix:
                 return
-            cands = sorted({c for c in list(COMMANDS) + list(ALIASES)
-                            if c.startswith(prefix)})
+            cands = self.app.command_candidates(prefix)
             if len(cands) == 1:
                 self.input_text = cands[0] + " "
                 self.cursor = len(self.input_text)
             elif cands:
                 self.app.info(t('可补全：') + list_sep().join(cands[:8]))
             return
-        cmd = COMMANDS.get(parts[0].lower()) or COMMANDS.get(
-            ALIASES.get(parts[0].lower(), ""))
+        cmd = self.app.resolve_command(parts[0])
         subcmds = getattr(cmd, "subcmds", None) if cmd else None
         if subcmds:
             prefix = parts[-1]

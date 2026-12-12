@@ -6,12 +6,11 @@ from typing import TYPE_CHECKING, List, Optional
 
 from ..i18n import t
 from ..models import ResultSet
-from ..textwidth import slice_disp
+from ..textwidth import out_width, slice_disp
 from ..ui.prompt import prompt_secret
 from .helpers import (
     _big_id,
     _parse_pos,
-    out_width,
     print_playlists,
     print_songs,
     reject_extra_args,

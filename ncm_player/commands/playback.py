@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING, List
 
 from ..constants import PLAY_MODE_NAMES, PLAY_MODES
 from ..i18n import t
+from ..textwidth import out_width
 from .helpers import (
     _big_id,
     _parse_pos,
-    out_width,
     print_songs,
     reject_extra_args,
     reject_unknown_value,
@@ -299,14 +299,10 @@ def cmd_list(app: Application, args: List[str], raw: str) -> None:
             app, args[0].lower(), ("clear", "c", t('清空')), t('子命令')):
         return
     if args and args[0].lower() in ("clear", "c", t('清空')):
-        with eng._op_lock:
-            total = len(eng.queue)
-            if total == 0:
-                app.warn(t('播放队列已经是空的'))
-                return
-            eng.queue = []
-            eng.index = -1
-            eng.history = []
+        total = eng.clear_queue()
+        if total == 0:
+            app.warn(t('播放队列已经是空的'))
+            return
         eng.stop()
         app.ok(t('已清空播放队列（原 {total} 首）并停止播放', total=total))
         return
