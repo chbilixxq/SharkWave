@@ -963,6 +963,6 @@ For any other use, contact the author through the GitHub repository page.
 
 ---
 
-> Developer: SharkeyWafu. Copyright (c) 2026 SharkWave contributors.
+> SharkWave Copyright (C) 2026 SharkWave contributors.
 
 > GitHub: https://github.com/chbilixxq

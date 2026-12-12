@@ -914,6 +914,6 @@ GPL 的**传染性**意味着：修改后的版本必须同样以 GPL-3.0 发布
 
 ---
 
-> 开发者：SharkeyWafu。Copyright (c) 2026 SharkWave contributors.
+> SharkWave Copyright (C) 2026 SharkWave contributors.
 
 > GitHub：https://github.com/chbilixxq
