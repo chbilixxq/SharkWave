@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.3 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.5 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 15600 行（实测 15620 行 / 62 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 18 个文件 + `tools/` 13 个脚本 |
+| 代码规模 | `ncm_player/` 约 16100 行（实测 16093 行 / 63 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 22 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 401 项（`tests/` 18 个文件；无加速后端时 397 passed + 4 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 449 项（`tests/` 22 个文件；无加速后端时 445 passed + 4 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -42,7 +42,7 @@ python3 -m ncm_player            # 等价入口（打包后依然可用）
 SharkWave/
 ├── main.py                  # 入口：转发到 ncm_player.cli:main
 ├── pyproject.toml           # 打包 + ruff / mypy / pytest 配置
-├── ncm_player/              # 实现全部在这里（62 个模块）
+├── ncm_player/              # 实现全部在这里（63 个模块）
 │   ├── __main__.py          # 支持 `python -m ncm_player`
 │   ├── cli.py               # 参数解析 + main()（真正的入口逻辑在这里）
 │   ├── version.py           # 版本号的**唯一来源**（__version__）
@@ -80,6 +80,7 @@ SharkWave/
 │   ├── keys.py              # 原始字节 → KeyEvent（CSI / Ctrl / UTF-8）
 │   ├── ui/
 │   │   ├── terminal.py      # TUI：宽屏双栏 / 中屏堆叠 / 窄屏极简 + 三个全屏视图
+│   │   ├── comment.py       # 评论页的三个函数（UI 层与命令层共用，P2-13）
 │   │   ├── plain.py         # PlainUI：管道友好
 │   │   ├── prompt.py        # prompt_secret：就地输入（密码掩码 / 明文回显）
 │   │   └── winconsole.py    # Windows 控制台适配（只在 Windows 上跑）
@@ -97,19 +98,23 @@ SharkWave/
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，889 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，890 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（401 项，CI 每次都跑）
+├── tests/                   # pytest 套件（449 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
+│   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
+│   ├── test_architecture.py # 依赖方向单向 + 命令层不许捅引擎私有成员
 │   ├── test_backends.py     # 播放后端契约（可用性探测 / 能力降级 / 回退链）
 │   ├── test_crypto.py       # AES NIST 向量 + 后端一致性 + weapi
 │   ├── test_security.py     # 凭证不进历史、脱敏、三条输入通道
 │   ├── test_paths.py        # 配置目录 / 数据目录 / 下载目录
+│   ├── test_help.py         # 裸 help 的分组表与注册表不许漂移
 │   ├── test_i18n.py         # locale 解析 + 消息目录零缺口
 │   ├── test_keys.py         # 按键解析 + ESC 两义性 + 评论页输入态能退出
+│   ├── test_repo_hygiene.py # 死代码清理 + 测试产物不许落进仓库
 │   ├── test_textwidth.py    # 歧义宽度判定 + 边框/进度条按列排版
 │   ├── test_render.py       # 面板排版：盒子/面板每行等宽 + 歌词文字对齐 + 列表行等宽
 │   ├── test_history.py      # 上下键找回历史命令（含浏览视图里不被吞掉）
@@ -161,12 +166,15 @@ main.py
 - **禁止** `commands/` 反向 import `app.py`；命令只通过传入的 `app` 参数使用应用。
   （现状：10 个命令模块都在 `TYPE_CHECKING` 块里 `from ..app import Application`，
   运行时无环。）
-- **原则上** `ui/` 不依赖 `commands/`；UI 只调用 `app.execute()`。
-  现状有 **3 处例外**（新增 UI 代码时不要照抄，也不要再多加）：
-  - `ui/terminal.py:29` → `from ..commands.comment import comment_page_lines, load_comments, send_comment`
-  - `ui/terminal.py:30` → `from ..commands.registry import ALIASES, COMMANDS`
-  - `qrcode/render.py:11` → `from ..commands.helpers import out_width`
-  （`ui/__init__.py` 只导出 `prompt_secret`，就是为了避开这个环。）
+- **禁止** `ui/` 依赖 `commands/`；UI 只调用 `app.execute()`。
+  （P2-13 已彻底解耦，**现在零例外**：
+  - 评论页的三个函数（`comment_page_lines` / `load_comments` / `send_comment`）在
+    `ui/comment.py`，`commands/comment.py` 与 `ui/terminal.py` 都从那里取；
+  - `out_width()` 在 `textwidth.py`（`commands/` 与 `qrcode/` 都能用）；
+  - Tab 补全需要的命令表通过 `Application.command_candidates()` /
+    `Application.resolve_command()` 拿 —— **UI 不许直接 import `commands.registry`**。
+
+  `tests/test_architecture.py` 用 AST 扫描盯着这条规矩，改代码时别把它破掉。）
 - `constants.py` 只依赖 `i18n.t`，不依赖任何业务模块。
 
 ---
@@ -737,7 +745,20 @@ app.pump_events()          # 取回后台结果
   仍写着旧的 `char / key`，以代码为准）
 - 特殊键名：`up` `down` `left` `right` `home` `end` `delete` `pgup` `pgdn` `insert`
   `shift-tab` `enter` `backspace` `tab` `esc` `eof`
-- Ctrl 键：`ctrl-a` `ctrl-c` `ctrl-d` `ctrl-e` `ctrl-l` `ctrl-n` `ctrl-p` `ctrl-u` `ctrl-w`
+- Ctrl 键：`ctrl-a` `ctrl-b` `ctrl-c` `ctrl-d` `ctrl-e` `ctrl-l` `ctrl-n` `ctrl-p` `ctrl-u` `ctrl-w`
+
+> ✅ **`ctrl-b` 已修**（P2-16）。此前 `_CTRL_KEYS` 映射表**缺 `2: "ctrl-b"`** ——
+> `0x02` 不在表里、又 `< 0x20`，于是被「其它控制字符静默丢弃」的分支吞掉，
+> 压根不产生按键事件；而 `ui/terminal.py` 的四处 `ctrl-b` 处理因此是
+> **永远进不去的死代码**。这是**所有平台共有**的解析层缺口（不是读键层问题）：
+> Linux/macOS 走 `os.read()`、Windows 走 `msvcrt.getwch()`，
+> 两边最终都汇到同一个 `keys.parse_input()`，Ctrl-B 的字节值在两边都是 `0x02`。
+> 也就是说「文档承诺的功能从未真正工作过」（初始提交 `f0e90b5` 就是这样，
+> 而初始 README 第 123 行已经在宣传 `Ctrl-B`）。
+> 修法：`_CTRL_KEYS` 补一行 `2: "ctrl-b"`；并在 `tests/test_keys.py` 加一条
+> **交叉断言**（UI 引用的键名 ⊆ 解析层能产出的键名）—— 此前 23 项按键测试里
+> **没有任何一项断言 Ctrl 映射表**，这正是该缺陷逃过 CI 的原因。
+> 改键位相关文案前先去 `keys.py` 对一遍，**别默认「文档写了 = 功能有」**。
 
 **ESC 的两义性**（`keys.py`）：`ESC` 既是独立按键，也是 CSI 序列（方向键等）的前缀，
 字节层面无法区分。约定是：`parse_input` 遇到**缓冲区末尾的孤立 ESC** 时
@@ -751,7 +772,7 @@ POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向
 **合成**出来的完整 ANSI 串（`ui/winconsole.py`），`getwch()` 返回的孤立 `'\x1b'`
 只可能是 Esc 键本身。
 
-常用交互键：`q`/`esc` 退出全屏视图 · `PgUp`/`ctrl-b` 回看输出 · `ctrl-l` 重绘 · `g` 跳到最顶部。
+常用交互键：`q`/`esc` 退出全屏视图 · `PgUp` 回看输出（`ctrl-b` 同义）· `ctrl-l` 重绘 · `g` 跳到最顶部。
 
 ---
 
@@ -786,12 +807,12 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 401 项
+python3 -m pytest -v                # 449 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 401 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **397 passed + 4 skipped**，跳过的 4 项是需联网/真实播放内核的
+> 449 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **445 passed + 4 skipped**，跳过的 4 项是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
@@ -803,7 +824,11 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_security.py` | 敏感命令判定、历史清理、掩码输入、`NCM_MUSIC_U` / 标准输入两条通道 |
 | `tests/test_paths.py` | 配置目录候选链、数据目录、下载目录；**断言绝不兜底到临时目录** |
 | `tests/test_i18n.py` | locale 解析、语言登记、消息目录零缺口、`tools/i18n_check.py` 跑通 |
-| `tests/test_keys.py` | 按键解析（CSI / UTF-8 截断 / Ctrl 键）、ESC 两义性判定、Windows 控制台模式位、评论页输入态能退出 |
+| `tests/test_keys.py` | 按键解析（CSI / UTF-8 截断 / Ctrl 键）、ESC 两义性判定、Windows 控制台模式位、评论页输入态能退出；**UI 键名 ⊆ 解析层能产出的键名**（交叉断言） |
+| `tests/test_help.py` | 裸 `help` 的分组表与命令注册表**不许漂移**：每条命令都必须手工归过组，没归组的落到「其它命令」兜底组 |
+| `tests/test_app.py` | 输出裁剪时浏览视口下标跟着挪（P2-8）；退出词表**全项目只有一份**（P2-10）；命令补全所需的命令表走 `Application` |
+| `tests/test_architecture.py` | `ui/` / `qrcode/` **不许** import `commands/`（P2-13）；`commands/` **不许**在运行时 import `app.py`；命令层**不许**改引擎私有成员（P2-11） |
+| `tests/test_repo_hygiene.py` | 死代码不许留着（P3-14）；测试产物 / 凭证**不许落进仓库**（P3-15）；模块级私有字典常量必须有人引用 |
 | `tests/test_engine.py` | 队列 / 歌词 / 缓存 / 编排层的公开 API 语义 |
 | `tests/test_providers.py` | 音源注册表、工厂、抽象接口、兼容垫片 |
 | `tests/test_cli.py` | 参数解析、三种入口、版本号单一来源 |
@@ -891,15 +916,20 @@ python3 -m pytest tests/test_crypto.py -v
 | 打包体积 | 九成体积是 libpython（约 240 MB）；`--strip` + `--optimize 2` 才能从 68 MB 降到 9.8 MB |
 | 打包需干净 venv | 本机装了 numpy / PyQt5 会被依赖分析卷进来，体积暴涨；必须用空 venv 构建 |
 | 别名必须是字面量 | 别名是「给机器看的」标识：写成 `aliases=("charts", "排行榜")` 这种小写字面量，**不要**写 `t('排行榜')`。曾经因为别名走了 `t()`，英文界面下变成 `Charts` / `Play mode` 这类大写译文，被 `app.execute()` 小写化后 9 个别名全部失联。注册表现在统一按小写存，中文别名在任何界面语言下都可用 |
-| 裸 help 分组表是手工副本 | `commands/help.py:150-162` 的分组表和注册表各写一份，**已经漂移**（漏 `help`/`more`/`provider`，还列着 `"n"`（是 `next` 的别名不是命令）和 `"quit"`（根本没注册））。加命令记得同步这张表 |
-| `KeyEvent.kind` 的值 | 字符事件是 `kind="kind_char"`，不是 `"char"`；`keys.py:14` 的 docstring 是旧的 |
+| 裸 help 分组表是手工副本 | **已修**（P2-7）：分组表只负责「归组」与「顺序」，**内容以注册表为准** —— 表里有而注册表没有的条目直接忽略；注册表里有而表里没写的自动落到末尾的「其它命令」组（新增命令**绝不静默消失**）。`tests/test_help.py` 用一条更狠的断言强制每条命令都被**手工归过组**。加新命令仍要记得往 `_help_groups()` 里加一行，否则它会落进兜底组（测试会红） |
+| `KeyEvent.kind` 的值 | 字符事件是 `kind="kind_char"`，不是 `"char"`；以 `keys.py` 里 `KeyEvent` 的字段注释为准 |
 | 布局阈值是 96 列 | `ncm_player/render.py:178` `adaptive_layout()`：≥96 双栏 / ≥64 堆叠 / 否则极简 |
 | 歧义宽度字符要按列画 | `East_Asian_Width=A` 的 `│─╭` / `█` / `▶` / `…` 在 CJK Windows 控制台里占 **2 列**。凡是按宽度重复画字符（边框、进度条、分隔线）都必须用 `textwidth.repeat_disp(ch, cols)`，写 `"─" * n` 会在 Windows 上溢出整整一倍、把右栏顶出画面 |
 | Windows 没有 POSIX locale 变量 | `cmd.exe` / PowerShell 不设 `LC_ALL` / `LANG`，只读环境变量会永远回退英语。`i18n.detect_locale()` 在 Windows 上改走 `GetUserDefaultLocaleName()` → `locale.getdefaultlocale()` → ANSI 代码页（936/54936→简中，950→繁中） |
-| `app.messages` 会裁剪 | `app.py` 把输出区裁到 600 行（`MAX_MESSAGES`），而 `browse_offset` / `browse_pending` 是 `app.messages` 的**裸下标** → 裁剪后视口下标可能失效 |
+| `app.messages` 会裁剪 | 输出区裁到 600 行（`MAX_MESSAGES`）时，`browse_offset` / `browse_pending` 这两个**裸下标**必须跟着前移 —— `app._trim_messages()` 负责这件事（P2-8 已修）。**新写代码不要自己 `del self.messages[:n]`**，绕过它就会让浏览视口跳到错位置 |
 | `app.busy` 没人读 | `app.busy` 被写了二十来处，但没有任何 UI 渲染它；别指望它能反映「正在忙」 |
-| 死代码别照抄 | `commands/registry.py:48` `_KIND_ALIAS`、`app.py` 的 `_main_lock` 都是死代码（定义后从未被引用） |
-| `.pytest-cache` 不在 gitignore | `tests/test_legacy_tools.py` 在 `NCM_CONFIG_DIR` 未设时会把配置目录指向仓库内的 `.pytest-cache/`；仓库 `.gitignore` **没有**这一条（`.mypy_cache` / `.ruff_cache` 是靠工具自带的内部 `.gitignore` 才被忽略的）。正常跑 pytest 时 `conftest.py` 会设 `NCM_CONFIG_DIR` 到临时目录，所以平时不触发 |
+| 死代码别照抄 | **已清理**（P3-14）：`commands/registry.py` 的 `_KIND_ALIAS` 与 `app.py` 的 `_main_lock` 已删除（定义后从未被引用）。注意 **`_KIND_CN` 还在用**（被 `commands/search.py` import），**`app._jobs_lock` 也在用**（保护后台任务队列），别顺手删错。`tests/test_repo_hygiene.py` 会扫出「模块级私有字典常量无人引用」 |
+| `ctrl-b` 产不出来 | **已修**（P2-16）：`keys.py` 的 `_CTRL_KEYS` 补了 `2: "ctrl-b"` → `0x02` 不再被「其它控制字符静默丢弃」的分支吞掉，**全平台生效**。UI 层原本进不去的四处 `ctrl-b` 处理现在真的能走到了。详见 §8.3 |
+| 退出词表只有一份 | 退出词在 **`app.EXIT_WORDS`**（`quit` / `exit` / `q` / `bye`，外加语言相关的 `t('退出')`）。UI 层**不要**再抄一份 —— 终端层以前抄的那份少了 `bye`（P2-10 已修，`tests/test_app.py` 用 AST 盯着只有一份） |
+| 命令层别捅引擎私有成员 | `commands/` 只许用 `PlayerEngine` 的**公开方法**：`reload_backend()` / `clear_url_cache()` / `cached_url(id)` / `file_fallback` / `clear_queue()`（P2-11 已加）。要新能力就往引擎上加公开方法，**不要**在命令层写 `engine._xxx` |
+| `ui/` 不反向 import `commands/` | **已彻底解耦**（P2-13）：评论页逻辑在 `ui/comment.py`，`out_width` 在 `textwidth.py`，命令表走 `Application.command_candidates()` / `resolve_command()`。`tests/test_architecture.py` 用 AST 扫描盯着这条 |
+| 仓库里别留垃圾文件 | 仓库根目录曾被提交过一个空文件 `I HATE WINDOWS`（commit `52e6cc4`）—— 属「产物/杂物不得留在仓库内」的同类问题。提交前先看 `git status` |
+| `.pytest-cache` 不在 gitignore | **已修**（P3-15）：`tests/test_legacy_tools.py` 在 `NCM_CONFIG_DIR` 未设时改用 `tempfile.mkdtemp()`（**仓库外**）；`.gitignore` 补上了 `.pytest-cache/` 与 `.pytest_cache/` **两种拼写**（`.mypy_cache` / `.ruff_cache` 是靠工具自带的内部 `.gitignore` 才被忽略的，pytest 不写那个文件，必须自己加）。两道保险：让它**不产生**，再让它**进不去** |
 | ESC 是两义的 | `ESC` 既是独立按键也是 CSI 序列的前缀，字节层面分不出来。`parse_input` **不能**把末尾的孤立 ESC 直接丢掉 —— 必须留着，由读键线程按 `keys.ESC_TIMEOUT` 判定（见 §8.3）。丢掉了就等于「按 Esc 取消」永远不生效 |
 | Windows 上别在读键线程里抛异常 | 读键线程抛 `KeyboardInterrupt` 会让线程直接死掉，表现为「按 Ctrl-C 整个程序退出」。要中断就转成 `ctrl-c` 按键事件交给上层。Windows 控制台的 Ctrl-C 要靠清掉 `ENABLE_PROCESSED_INPUT` 才会进输入缓冲区（POSIX 的 raw 模式同样清了 `ISIG`） |
 | Windows 方向键的扫描码 `kbhit()` 看不到 | MSVCRT 读特殊键时**先**返回 `'\x00'` / `'\xe0'`，扫描码由**下一次** `getwch()` 给出，而它缓存在 CRT **内部**、并不排在控制台输入队列里 —— `msvcrt.kbhit()` 看不到。取到前缀后**必须无条件**把扫描码读出来，用 `kbhit()` 判断「还有没有下一个字符」会把整个方向键丢掉（症状：Windows 上上下键找不回历史命令）。另外部分 CRT 的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的 `UnicodeChar` 是 0，会被整条漏掉 —— 判断「有没有键」要自己 `PeekConsoleInput` 数 `KEY_EVENT(bKeyDown)` |
@@ -1182,3 +1212,61 @@ runner 是新 CPU，用户的机器可能很老。凡是涉及**运行时环境�
 8. ❌ 用带第三方大包的解释器打包（体积会暴涨）
 
 ---
+
+---
+
+## 14. 工作流程与 commit 文档规范
+
+### 14.1 改动流程（当前约定）
+
+**改动不直接写进 `CHANGELOG.md` / `README.md`，先写进 commit 文档；所有代码改动做完后，再按 commit 文档统一同步文档。**
+
+```
+读取文档 → 改动代码 → 写 commit 文档 → 解决下一个问题 → 写 commit 文档 → …… →
+根据 commit 文档同步 README / CHANGELOG / AGENTS 等文档 → 用户 git commit → 用户 git push
+```
+
+| 阶段 | 谁做 | 产出 |
+| --- | --- | --- |
+| 改动代码 | 代理 | 代码 + 测试（验证一律在**仓库外副本**里做，见 §10.5） |
+| 写 commit 文档 | 代理 | `SharkWave Documents/Commit Documents/commit_*.md` |
+| 同步 README / CHANGELOG / AGENTS | 代理（**全部代码改动做完之后**） | 文档改动 |
+| `git commit` / `git push` | **用户本人** | 提交与推送 |
+
+> ❌ **代理不代用户 `git commit` / `git tag` / `git push`**。
+> ❌ 改动写进 commit 文档**之前**，不要顺手改 `CHANGELOG.md` —— 文档同步是**最后一步**。
+
+### 14.2 commit 文档
+
+- 位置：`SharkWave Documents/Commit Documents/`，命名 `commit_<版本>_<主题>.md`
+  （例：`commit_1.0.5-fix-ctrl-b.md`、`commit_1.0.5-fix-help-groups.md`、
+  `commit_1.0.5-version-bump-and-handoff.md`）；
+- **版本号升级也要写一份** —— `ncm_player/version.py` 是代码文件，要进版本库，
+  所以升版本不能绕过 commit 文档流程（见 `commit_1.0.5-version-bump-and-handoff.md`）；
+- 一份文档对应**一个改动主题**，内容至少包含：
+  1. 一句话结论（改了什么、为什么）；
+  2. 改动清单（文件 + 增删行数）；
+  3. 关键代码 / 文案 diff 与**为什么这么改**；
+  4. 验证记录（pytest / ruff / mypy / `--selftest` / `tools/i18n_check.py` 的实测结果）；
+  5. **反向验证**（把修复拿掉，新测试必须红）；
+  6. 待同步清单（README / CHANGELOG / AGENTS 各自要改哪几处）；
+  7. 留给下一位的提醒（顺手发现、但**本轮没动**的问题）。
+
+### 14.3 commit 文档的最后一节（硬性要求）
+
+**每份 commit 文档的最后一节，必须直接给出「更改的文件」与「`commit -m` 的内容」**，
+让人不用翻别处就能照着敲：
+
+````markdown
+## N. 提交信息与涉及文件
+
+```
+"fix: 修复了Ctrl-B无法打开列表栏的问题"　涉及到：ncm_player/keys.py
+```
+````
+
+- `commit -m` 遵循 §13 之外的 Conventional Commits 约定：**冒号后有空格**、
+  subject **≤72 字符**、句末**不加句号**；
+- 「涉及到」一行列出**全部**改动文件（相对仓库根的路径）；
+- 文档里的示例以实际改动为准，**不要照抄**。
+

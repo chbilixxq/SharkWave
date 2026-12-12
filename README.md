@@ -3,7 +3,6 @@
 
 > ⚠️ **Windows 用户注意**：从 v1.0.4 起**不再发布 Windows 预编译包**；Windows 用户请改用源码运行
 > （`git clone` 后 `python main.py`）。需要在环境变量中存在ffmpeg和python。Windows 支持在可预见的未来仍将保持实验性。
-> （方向键、排版与语言识别修复已于 2026-12-11 在 Windows 真机验证通过，Windows 预编译包的下线前置条件已消除，可随时恢复构建。）
 
 # SharkWave
 
@@ -23,7 +22,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.4**
+**当前版本：v1.0.5**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
@@ -688,7 +687,7 @@ SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（401 项）
+tests/                   # pytest 测试套件（449 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -767,7 +766,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（401 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（449 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）

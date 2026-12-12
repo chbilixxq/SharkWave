@@ -1,5 +1,134 @@
 # 更新日志
 
+## v1.0.5
+
+> 本节记录 v1.0.4 发布之后的全部改动。版本号已在 `ncm_player/version.py`
+> （版本号的**唯一真值来源**）升到 `1.0.5`。
+>
+> 本轮共修 **8 个问题**（P2-7 / P2-8 / P2-10 / P2-11 / P2-13 / P2-16 / P3-14 / P3-15），
+> 全部**有测试钉住**，并逐条做过**反向验证**（把修复拿掉，新测试必须红）。
+
+### 修复
+
+- **Ctrl-B 快捷键在所有平台都无效（P2-16）**：
+  README 从初始提交起就在宣传「`Ctrl-B` 打开列表栏」，但 `keys.py` 的 `_CTRL_KEYS`
+  映射表**缺 `2: "ctrl-b"`** —— `0x02` 不在表里、又 `< 0x20`，于是被
+  「其它控制字符静默丢弃」的分支吞掉，压根不产生按键事件；
+  `ui/terminal.py` 的四处 `ctrl-b` 处理因此是**永远进不去的死代码**。
+  这是**所有平台共有**的解析层缺口（Linux/macOS 走 `os.read()`、Windows 走
+  `msvcrt.getwch()`，两边最终都汇到同一个 `keys.parse_input()`，Ctrl-B 的字节值都是 `0x02`）。
+  修法：`_CTRL_KEYS` 补一行 `2: "ctrl-b"`，并补一条**交叉断言测试**
+  （UI 引用的键名 ⊆ 解析层能产出的键名）—— 此前 23 项按键测试**没有任何一项
+  断言 Ctrl 映射表**，这正是该缺陷逃过 CI 的原因。
+
+- **裸 `help` 的命令一览与命令注册表漂移（P2-7）**：
+  `commands/help.py` 里那张**手抄的**分组表早就和注册表对不上了：
+  **漏了** `help` / `more` / `provider` 三条已注册的命令，
+  **多写了** `"n"`（其实是 `next` 的别名）和 `"quit"`（压根没注册）。
+  以前渲染时那句 `if not fn or name in seen: continue` 会把多出来的条目**悄悄吞掉** ——
+  界面上看不出任何异常，所以它能一路活到 v1.0.4。
+  修法：分组表只负责「归组」和「顺序」，**内容以注册表为准** ——
+  没注册的条目忽略；注册表里有而表里没写的命令自动落到末尾的「其它命令」组
+  （新增命令**绝不静默消失**）。另加一条更狠的断言强制每条命令都被**手工归过组**。
+
+- **输出区裁剪时不同步浏览视口下标（P2-8）**：
+  输出缓冲超过 600 行会从头裁剪，而 `browse_offset` / `browse_pending` 是
+  `messages` 的**裸下标** —— 以前不跟着挪，浏览视口会跳到错位置，
+  `browse_pending` 甚至指向**已被删掉**的行号。
+  修法：新增 `app._dropped_lines` 累计被裁掉的行数，`_trim_messages()` 一处
+  同时修正两个下标；顺带修正「本次输出行数」的统计口径 ——
+  **被裁掉的行也算本次输出**，否则长命令会被算短了、该进浏览模式时没进。
+
+- **退出词表写了两份，且内容不一致（P2-10）**：
+  `app.py` 有一份（`quit` / `exit` / `q` / `bye`），
+  `ui/terminal.py` 另抄了一份 —— **少了 `bye`**。两份真相迟早分叉。
+  修法：退出词只保留 **`app.EXIT_WORDS`** 一处，终端层不再自己判断退出词；
+  `tests/test_app.py` 用 AST 扫描盯着「全项目只允许有一份退出词表字面量」。
+
+- **命令层直接改引擎私有成员（P2-11）**：
+  `commands/` 把 `engine._init_backend()` / `engine._url_cache` / `engine._op_lock` /
+  `engine._file_fallback` 当公共 API 用 —— 引擎一重构就断。
+  修法：引擎把这些收成**公开方法**（`reload_backend()` / `clear_url_cache()` /
+  `cached_url(id)` / `file_fallback` / `clear_queue()`），
+  `tests/test_architecture.py` 用 AST 扫描盯着「命令层不许出现 `engine._xxx`」。
+
+- **`ui/` → `commands/` 反向导入 3 处（P2-13）**：
+  依赖方向必须是单向的（`app → commands`），而 `ui/terminal.py` 与
+  `qrcode/render.py` 直接 import 了 `commands/` —— 三处例外：
+  终端层拿评论页逻辑与命令表、二维码拿 `out_width`。
+  修法：评论页的三个函数下沉到 **`ui/comment.py`**（命令层与 UI 层都从那里取），
+  `out_width()` 挪到 **`textwidth.py`**（`commands/` 与 `qrcode/` 都能用），
+  Tab 补全需要的命令表通过 **`Application.command_candidates()` /
+  `resolve_command()`** 拿 —— **UI 不许直接 import `commands.registry`**。
+  现在这条规矩**零例外**，并由 `tests/test_architecture.py` 扫描盯着。
+
+- **两处死代码（P3-14）**：
+  `commands/registry.py` 的 `_KIND_ALIAS`（15 条别名表）与 `app.py` 的
+  `app._main_lock`（一把没人用的 `RLock`）**定义后从未被引用** ——
+  它们看起来像在用，实际上纯是负担（读者会以为有别名映射、有锁在保护什么）。
+  修法：删掉。真正在用的 `_KIND_CN`（被 `commands/search.py` 用着）与
+  `_jobs_lock` **保持不动**。
+
+- **测试产物（尤其是凭证）会落进仓库（P3-15）**：
+  `tests/test_legacy_tools.py` 在 `NCM_CONFIG_DIR` 未设时，把子进程的配置目录
+  默认指向**仓库内**的 `ROOT/.pytest-cache/config` —— 而配置目录里可能写着
+  `cookies.txt`（**真实登录凭证**）；`.gitignore` 里又**没有** `.pytest-cache` 这一条
+  （`.mypy_cache` / `.ruff_cache` 只是靠工具自带的内部 `.gitignore` 才被忽略的）。
+  修法：默认改成 **`tempfile.mkdtemp()`**（仓库外），
+  `.gitignore` 补上 `.pytest-cache/` 与 `.pytest_cache/` **两种拼写** ——
+  **两道保险**：一道让它不产生，一道让它进不去。
+
+### 变更
+
+- **依赖方向单向**：`ui/` 与 `qrcode/` **不再** import `commands/`（P2-13）；
+- **引擎公开 API**：新增 `reload_backend()` / `clear_url_cache()` / `cached_url(id)` /
+  `file_fallback` / `clear_queue()`（P2-11）；
+- **应用层公开 API**：新增 `resolve_command()` / `command_candidates()`（P2-13）、
+  `EXIT_WORDS` 常量（P2-10）；
+- **新增模块**：`ncm_player/ui/comment.py`（评论页逻辑）；
+- **`out_width()` 搬家**：从 `commands/helpers.py` 挪到 `textwidth.py`（P2-13）；
+- **i18n 消息目录 889 → 890 条**：新增兜底组标题「其它命令」，
+  另有一处占位符名随源码表达式同步改名（`if_eng__file_fallback_else` →
+  `if_eng_file_fallback_else`）。en / zh_TW 同步，缺 0 多 0。
+
+### 测试
+
+- pytest **401 → 449 项**（+48）：`tests/` 由 18 个文件增至 **22 个**，
+  新增 `test_help.py`（7）、`test_app.py`（17）、`test_architecture.py`（7）、
+  `test_repo_hygiene.py`（9）；
+- 无加密加速后端时通常为 **445 passed + 4 skipped**；
+- `--selftest` 仍是 **16 项**；
+- 每一条修复都做过**反向验证**：把修复改回去，对应的新测试必须红。
+
+### 文档
+
+- **AGENTS.md**：§0 速览的代码规模（15957 → 16093 行 / 62 → 63 个模块）与
+  用例数（401 → 449）；§1 项目结构补 `ui/comment.py` 与 4 个新测试文件；
+  §1.1 依赖方向改成「**零例外**」；§6 i18n 目录数 889 → 890；
+  §8.3 删掉「`ctrl-b` 目前产不出来」的警告，改成「已修」；
+  §10.2 pytest 行数同步并补 4 行新测试的说明；
+  §11「已知坑清单」里 P2-7 / P2-16 / P3-14 / P3-15 四行改写为「已修」，
+  P2-8 / P2-10 / P2-11 / P2-13 四行补上修法；
+- **AGENTS.md §14 新增「工作流程与 commit 文档规范」**：明确「改动先写 commit 文档、
+  所有代码改动做完后才统一同步 README / CHANGELOG / AGENTS」，
+  并规定**每份 commit 文档的最后一节必须直接给出 `commit -m` 与涉及文件**；
+- **CHANGELOG.md**：新增本节；
+- **README.md / README_EN.md**：Ctrl-B 的承诺现在**是真的**了，无需改动宣传文案。
+
+### 仍未修（留待后续）
+
+| 编号 | 等级 | 一句话 |
+| --- | --- | --- |
+| P2-9 | P2 | `app.busy` 被写了 26 处，`ui/` 下零处读取 —— 用户看不到「正在做什么」 |
+| P2-12 | P2 | `render.py` 里局部变量 `t` 遮蔽了 i18n 的 `t()` |
+
+> 另有若干**观感 / 架构**类 backlog：命令一览里 `{left:<14}` 按**字符数**补齐，
+> 而中文别名在 CJK 终端占 **2 列** —— `stop/停止`、`login/登录` 这几行的简介会**错位**；
+> mpv 排除出 Windows 候选池 · 解密阈值 8MB→64MB · VT 失败兜底 · `api.py` 垫片去留。
+>
+> 发布面：两个预发布 Release（v1.0.4-Pre-Release / -2）仍挂着 Windows 包，
+> 待项目方决定处置。
+
 ## v1.0.4
 
 > v1.0.4 Pre-Release 1 / 2 的内容全部并入本节。

@@ -3,7 +3,6 @@
 
 > ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published**; please run from source
 > (`git clone`, then `python main.py`). Ffmpeg and python need to be present in the environment variables. Windows support will remain experimental for the foreseeable future.
-> (The arrow-key, layout and language-detection fixes were verified on real Windows hardware on 2026-12-11; the blocker for the pre-built Windows binary is gone and the build can be restored at any time.)
 
 # SharkWave
 
@@ -23,7 +22,7 @@ and it switches automatically between a *wide two-column*, *stacked* and *minima
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.4**
+**Current version: v1.0.5**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -725,7 +724,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (401 checks)
+tests/                   # pytest suite (449 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -804,7 +803,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (401 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (449 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)

@@ -32,6 +32,12 @@ dist/
 .build-venv/
 *.spec
 
+# ---- pytest 缓存 ----
+# 两种拼写都出现过（.pytest_cache 是 pytest 自己的，.pytest-cache 是本项目
+# 测试脚本曾经用过的），都别让它进仓库（P3-15）。
+.pytest_cache/
+.pytest-cache/
+
 # ---- 编辑器 / 系统 ----
 .DS_Store
 .idea/

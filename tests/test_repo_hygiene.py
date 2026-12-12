@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""仓库卫生的回归测试：死代码别留着，测试产物别落在仓库里。
+
+两件事都是**结构上**该有的约束，靠人 review 守不住：
+
+1. **P3-14 死代码**
+   ``commands/registry.py`` 的 ``_KIND_ALIAS`` 和 ``app.py`` 的
+   ``app._main_lock`` 都是「定义后从未被引用」的东西 —— 它们看起来像
+   在用，实际上是纯负担（读者会以为有别名表 / 有主线程锁在保护什么）。
+
+2. **P3-15 测试产物落进仓库**
+   ``tests/test_legacy_tools.py`` 以前把 ``NCM_CONFIG_DIR`` 默认指向
+   ``ROOT/.pytest-cache/config`` —— 配置目录里可能有 **cookies.txt**
+   （真实凭证），而这个目录在仓库**里面**。现在默认改成
+   ``tempfile.mkdtemp()``（仓库外），并且 ``.gitignore`` 两种拼写都加了。
+
+**注意**：``.mypy_cache`` / ``.ruff_cache`` 之所以一直被忽略，
+是因为那两个工具自己会在缓存目录里写一个 ``.gitignore``；
+``.pytest_cache`` 没有这个待遇（pytest 不写），所以必须由我们自己加。
+"""
+from __future__ import annotations
+
+import ast
+import os
+import subprocess
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# --------------------------------------------------------------------------
+# P3-14 死代码
+# --------------------------------------------------------------------------
+
+def test_kind_alias_table_is_gone():
+    """``_KIND_ALIAS`` 这张从未被引用的别名表已经删掉了。"""
+    from ncm_player.commands import registry
+
+    assert not hasattr(registry, "_KIND_ALIAS"), (
+        "registry._KIND_ALIAS 是死代码，应当删除")
+
+
+def test_main_lock_is_gone():
+    """``app._main_lock`` 从来没被用过，应当删除。
+
+    删掉它不影响任何行为 —— 有测试会真的去碰它，只是为了确认它不在。
+    """
+    from ncm_player.app import Application
+
+    args = type("Args", (), {"backend": "sim", "mono": False,
+                             "command": [], "plain": False})()
+    app = Application(args)
+
+    assert not hasattr(app, "_main_lock"), "app._main_lock 是死代码，应当删除"
+    # 真正在用的是 jobs 那一套，别顺手把它也删了
+    assert hasattr(app, "_jobs_lock")
+
+
+def test_no_unreferenced_module_level_private_dicts():
+    """粗筛一遍：模块级私有字典常量（``_XXX = {...}``）必须至少被引用一次。
+
+    这不是完备检查（只查字典字面量），但足以挡住
+    ``_KIND_ALIAS`` 这一类「看着挺有用、其实没人用」的表。
+
+    引用是**全包**统计的 —— 私有常量常常被别的模块 import
+    （例如 ``_KIND_CN`` 就被 ``commands/search.py`` 用着）。
+    """
+    pkg = os.path.join(ROOT, "ncm_player")
+    files = []
+    for dirpath, dirs, names in os.walk(pkg):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in sorted(names):
+            if name.endswith(".py"):
+                files.append(os.path.join(dirpath, name))
+
+    # 全包统计每个名字被「读取」了多少次（不算定义处）
+    reads = {}
+    defined = []
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=path)
+        for stmt in tree.body:
+            if not isinstance(stmt, ast.Assign):
+                continue
+            if not isinstance(stmt.value, ast.Dict):
+                continue
+            for target in stmt.targets:
+                if isinstance(target, ast.Name) and target.id.startswith("_"):
+                    defined.append((target.id, path, stmt.lineno))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                reads[node.id] = reads.get(node.id, 0) + 1
+            elif isinstance(node, ast.Attribute):
+                reads[node.attr] = reads.get(node.attr, 0) + 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    reads[alias.asname or alias.name] = \
+                        reads.get(alias.asname or alias.name, 0) + 1
+
+    offenders = ["%s:%d → %s" % (os.path.relpath(path, ROOT), lineno, var)
+                 for var, path, lineno in defined if not reads.get(var)]
+    assert not offenders, ("模块级私有字典常量无人引用：\n"
+                            + "\n".join(offenders))
+
+
+# --------------------------------------------------------------------------
+# P3-15 测试产物不落进仓库
+# --------------------------------------------------------------------------
+
+def _gitignore_lines():
+    path = os.path.join(ROOT, ".gitignore")
+    with open(path, encoding="utf-8") as fh:
+        return [ln.strip() for ln in fh.read().splitlines()]
+
+
+def test_gitignore_covers_both_pytest_cache_spellings():
+    """两种拼写都要忽略 —— 少了哪一种都会让产物有机会进仓库。"""
+    lines = _gitignore_lines()
+    assert ".pytest_cache/" in lines, ".gitignore 缺 .pytest_cache/"
+    assert ".pytest-cache/" in lines, ".gitignore 缺 .pytest-cache/"
+
+
+def test_gitignore_actually_ignores_the_paths():
+    """真跑一次 ``git check-ignore`` —— 光写进文件里还不够。"""
+    if not os.path.isdir(os.path.join(ROOT, ".git")):
+        pytest.skip("不是 git 仓库（仓库外副本），跳过")
+    for rel in (".pytest_cache/x", ".pytest-cache/x"):
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", rel],
+            cwd=ROOT, capture_output=True, text=True)
+        assert proc.returncode == 0, "%s 没有被 .gitignore 忽略" % rel
+
+
+def test_legacy_tools_config_dir_defaults_outside_the_repo():
+    """``test_legacy_tools.py`` 的配置目录默认值不许落在仓库里。
+
+    配置目录里可能有 ``cookies.txt``（真实凭证），落在仓库里迟早误提交。
+    """
+    path = os.path.join(ROOT, "tests", "test_legacy_tools.py")
+    with open(path, encoding="utf-8") as fh:
+        source = fh.read()
+    assert "tempfile.mkdtemp" in source, (
+        "配置目录默认值应当用 tempfile.mkdtemp()（仓库外）")
+    assert '".pytest-cache"' not in source, (
+        "配置目录默认值不许再指向仓库内的 .pytest-cache")
+
+
+def test_repo_has_no_stray_pytest_cache_dir():
+    """仓库里不该有 ``.pytest-cache/``（本项目遗留的那个）。
+
+    ``.pytest_cache/`` 是 pytest 自己建的（已被 ``.gitignore`` 忽略），
+    但里面不该混进本项目的配置 / 凭证文件。
+    """
+    legacy = os.path.join(ROOT, ".pytest-cache")
+    assert not os.path.exists(legacy), (
+        "仓库里残留了 .pytest-cache/，请删掉")
+
+    cache = os.path.join(ROOT, ".pytest_cache")
+    if not os.path.isdir(cache):
+        return
+    for dirpath, dirs, files in os.walk(cache):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for name in files:
+            assert "cookie" not in name.lower(), (
+                "pytest 缓存目录里出现了凭证文件：%s"
+                % os.path.join(dirpath, name))
+
+
+def test_repo_has_no_config_or_cookie_leftovers():
+    """仓库里不该残留配置目录 / Cookie 文件（凭证绝不入库）。"""
+    for rel in ("cookies.txt", ".ncm-player", "device.json"):
+        assert not os.path.exists(os.path.join(ROOT, rel)), (
+            "仓库里残留了 %s，请删掉" % rel)
+
+
+def test_config_dir_env_is_not_pointing_inside_the_repo():
+    """测试运行时 ``NCM_CONFIG_DIR`` 不许指向仓库内部。"""
+    value = os.environ.get("NCM_CONFIG_DIR")
+    if not value:
+        return          # 没设置就无所谓
+    abs_root = os.path.realpath(ROOT)
+    abs_value = os.path.realpath(value)
+    assert not abs_value.startswith(abs_root + os.sep), (
+        "NCM_CONFIG_DIR=%s 指向仓库内部" % value)
+
+
+if __name__ == "__main__":       # pragma: no cover
+    sys.exit(pytest.main([__file__, "-v"]))

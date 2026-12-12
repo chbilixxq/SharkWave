@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -46,8 +47,10 @@ FULL_ENV = "SHARKWAVE_FULL_TESTS"
 def _run_tool(name: str) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env.setdefault("NCM_LANG", "zh_CN")
-    env["NCM_CONFIG_DIR"] = env.get(
-        "NCM_CONFIG_DIR", os.path.join(ROOT, ".pytest-cache", "config"))
+    # 配置目录必须落在**仓库外** —— 里面可能有 cookies.txt（真实凭证）。
+    # 以前默认值是 ROOT/.pytest-cache/config，直接写进仓库里（P3-15）。
+    if not env.get("NCM_CONFIG_DIR"):
+        env["NCM_CONFIG_DIR"] = tempfile.mkdtemp(prefix="sharkwave-test-config-")
     return subprocess.run(
         [sys.executable, os.path.join(TOOLS, name)],
         capture_output=True, text=True, cwd=ROOT, env=env, timeout=600)

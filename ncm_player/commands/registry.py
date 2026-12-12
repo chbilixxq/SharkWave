@@ -50,10 +50,3 @@ def command(name: str, desc: str, usage: str = "", aliases: Sequence[str] = (),
 SONG_KINDS = {"song", "tracks", "lyric"}
 _KIND_CN = {"song": t('单曲'), "tracks": t('曲目'), "artist": t('歌手'),
             "album": t('专辑'), "playlist": t('歌单')}
-_KIND_ALIAS = {
-    "song": "song", "单曲": "song", "s": "song",
-    "artist": "artist", "歌手": "artist", "艺人": "artist",
-    "album": "album", "专辑": "album",
-    "playlist": "playlist", "歌单": "playlist",
-    "lyric": "lyric", "歌词": "lyric",
-}
