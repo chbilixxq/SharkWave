@@ -96,6 +96,7 @@ class TerminalUI:
         self._saved_termios: Optional[Any] = None
         self._resized = True
         self._quit_hint = False
+        self._cursor_row = 1                # 光标所在的行（1 起算，见 build_frame）
         self.key_queue: "queue.Queue[List[KeyEvent]]" = queue.Queue()
         self._win = WinConsole()
         self.cols, self.rows = self._terminal_size()
@@ -300,7 +301,7 @@ class TerminalUI:
                 if not self._handle_key(ev.name):
                     return
             elif ev.kind == "kind_char":
-                self._insert(ev.char)
+                self._handle_char(ev.char)
 
     # -- 全屏二维码视图（扫码登录） -------------------------------------
     def _close_qr(self) -> None:
@@ -703,6 +704,17 @@ class TerminalUI:
             self._history_move(-1)
         elif name == "ctrl-n":
             self._history_move(+1)
+        elif name == "ctrl-s":
+            # 预填搜索命令：光标停在末尾，接着敲关键词回车即可
+            self.input_text = "search "
+            self.cursor = len(self.input_text)
+            self.hist_pos = None
+        elif name == "ctrl-space":
+            app.execute("pause")
+        elif name == "f3":
+            app.execute("prev")
+        elif name == "f4":
+            app.execute("next")
         elif name == "eof":
             app.running = False
             return False
@@ -733,6 +745,18 @@ class TerminalUI:
             self.cursor += len(char)
             # 手输过内容后，上箭头重新从最新一条历史开始（和 shell 一致）
             self.hist_pos = None
+
+    def _handle_char(self, char: str) -> None:
+        """普通字符：输入行为空时，``+`` / ``-`` 用来调音量。
+
+        **只有输入行为空时**才拦这两个键 —— 否则 ``vol +5`` / ``seek -30``
+        这类命令就再也打不出来了（``+`` / ``-`` 会被音量键吃掉）。
+        没有哪条命令以 ``+`` / ``-`` 开头，所以这个取舍是安全的。
+        """
+        if not self.input_text and char in ("+", "-"):
+            self.app.execute("vol +5" if char == "+" else "vol -5")
+            return
+        self._insert(char)
 
     def _complete(self) -> None:
         """Tab 补全：命令名 / 常用子命令。"""
@@ -793,8 +817,11 @@ class TerminalUI:
             self._resized = False
             self.prev_frame = []
             self._write("\x1b[2J")
-        layout = adaptive_layout(self.cols, self.rows)
+        layout = adaptive_layout(self.cols, self.rows, bottom_rows=2)
         cols, rows = layout["cols"], layout["rows"]
+        # 光标默认落在最后一行（二维码页 / 评论页 / 浏览页）；
+        # 主页面底部有「命令行 + 快捷键栏」两行，光标要挪到命令行那行。
+        self._cursor_row = rows
         if os.environ.get("NCM_DEBUG"):
             try:
                 sys.stderr.write(f"[debug] resize -> {cols}x{rows}\n")
@@ -856,8 +883,10 @@ class TerminalUI:
             for i in range(live_h):
                 frame[start + i] = fit_line(self._mini_line(i, cols, live_h), cols)
 
-        # 3) 输入行
-        frame[rows - 1] = self._prompt_line(cols)
+        # 3) 输入行（倒数第二行）+ 快捷键栏（最后一行）
+        self._cursor_row = rows - 1
+        frame[rows - 2] = self._prompt_line(cols)
+        frame[rows - 1] = fit_line(self._shortcut_line(cols), cols)
         return frame
 
     def _build_browse_frame(self, cols: int, rows: int) -> List[str]:
@@ -933,6 +962,24 @@ class TerminalUI:
                     return self.theme.paint(marker + " " + text, "byellow", "bold")
                 return self.theme.paint(" " * marker_w + " " + text, "gray")
         return ""
+
+    def _shortcut_line(self, cols: int) -> str:
+        """主页面底部（命令行**下面**）的快捷键栏。
+
+        放不下时按**优先级整段折叠**（同 P3-16 的按键提示行）：
+        绝不从右边硬切 —— 切出半截「Ctrl-Spa…」比整段不显示更糟。
+        """
+        segs = [
+            (4, t('Ctrl-S 搜索')),
+            (1, t('Ctrl-Space 播放/暂停')),
+            (2, t('F3 上一首')),
+            (2, t('F4 下一首')),
+            (3, t('+音量+')),
+            (3, t('-音量-')),
+        ]
+        avail = max(0, cols - 1)          # 开头留一个空格，别贴着行首
+        return self.theme.paint(
+            " " + fold_segments(segs, avail, sep=" | "), "gray")
 
     def _prompt_line(self, cols: int) -> str:
         if self.app.secret_active:
@@ -1013,7 +1060,7 @@ class TerminalUI:
                 for i, (new, old) in enumerate(zip(frame, self.prev_frame)):
                     if new != old:
                         out.append(f"\x1b[{i + 1};1H\x1b[2K{new}")
-            out.append(f"\x1b[{len(frame)};{self._cursor_col()}H\x1b[?25h")
+            out.append(f"\x1b[{self._cursor_row};{self._cursor_col()}H\x1b[?25h")
             self._write("".join(out))
             self.prev_frame = frame
 

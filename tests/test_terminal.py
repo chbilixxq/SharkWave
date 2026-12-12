@@ -26,6 +26,7 @@ import pytest
 
 from ncm_player import textwidth as tw
 from ncm_player.ansi import ansi_width
+from ncm_player.keys import KeyEvent
 from ncm_player.theme import strip_ansi
 
 #: 各种终端宽度（含很窄的极端情况）
@@ -308,3 +309,183 @@ def test_mini_progress_line_is_unaffected_by_the_volume():
     assert a == b, "音量不该再显示在极简模式的这一行上：%r / %r" % (a, b)
 
 
+
+
+# --------------------------------------------------------------------------
+# 主页面底部的快捷键栏（命令行**下面**那一行）
+# --------------------------------------------------------------------------
+#
+# 主页面底部现在是两行：
+#
+#     > 稻香                                  ← 命令行（倒数第二行）
+#      Ctrl-S 搜索 | Ctrl-Space 播放/暂停 | …  ← 快捷键栏（最后一行）
+#
+# 放不下时按**优先级整段折叠**（同 P3-16 的按键提示行）——
+# 绝不从右边硬切，切出半截「Ctrl-Spa…」比整段不显示更糟。
+
+#: 快捷键栏里的六个整段（简体中文）
+SHORTCUTS = ("Ctrl-S 搜索", "Ctrl-Space 播放/暂停", "F3 上一首",
+             "F4 下一首", "+音量+", "-音量-")
+
+
+def _main_frame(cols: int = 80, rows: int = 24):
+    """主页面的一帧（不含全屏视图）。
+
+    终端尺寸要**钉死**：``build_frame()`` 每帧都会去问一次真实终端尺寸，
+    测试环境里没有 TTY，问到的是兜底值（80×24）—— 不钉死就测不出窄终端。
+    """
+    app, ui = _make_ui()
+    ui.cols, ui.rows = cols, rows
+    ui._terminal_size = lambda: (cols, rows)
+    return app, ui, ui.build_frame()
+
+
+def test_the_shortcut_bar_sits_below_the_input_line():
+    """底部两行：上命令行（提示符 ``>``），下快捷键栏。"""
+    _app, _ui, frame = _main_frame()
+    assert "> " in strip_ansi(frame[-2]), "命令行应当落在倒数第二行"
+    assert "Ctrl-S" in strip_ansi(frame[-1]), "快捷键栏应当落在最后一行"
+
+
+def test_the_shortcut_bar_lists_every_shortcut():
+    _app, _ui, frame = _main_frame()
+    bar = strip_ansi(frame[-1])
+    for seg in SHORTCUTS:
+        assert seg in bar, "快捷键栏里少了 %r：%r" % (seg, bar)
+
+
+def test_the_shortcut_bar_never_exceeds_the_terminal_width():
+    for cols in WIDTHS:
+        _app, _ui, frame = _main_frame(cols)
+        assert ansi_width(frame[-1]) <= cols, "%d 列下超宽了" % cols
+
+
+def test_the_shortcut_bar_never_exceeds_the_terminal_width_on_cjk_windows():
+    tw.set_ambiguous_width(2)
+    for cols in WIDTHS:
+        _app, _ui, frame = _main_frame(cols)
+        assert ansi_width(frame[-1]) <= cols, "%d 列下超宽了" % cols
+
+
+def test_the_shortcut_bar_is_never_cut_in_the_middle():
+    """放不下时**整段丢弃**，不是从右边硬切。
+
+    断言方式：整栏按 ``|`` 拆开，每一段都必须是**完整的**快捷键。
+    （不能只查前缀 —— ``Ctrl-S 搜索`` 的前缀 ``Ctrl-`` 在
+    ``Ctrl-Space 播放/暂停`` 里也有，会误报。）
+    """
+    for cols in WIDTHS:
+        _app, _ui, frame = _main_frame(cols)
+        bar = strip_ansi(frame[-1]).strip()
+        assert "…" not in bar, "%d 列下快捷键栏被切了半句：%r" % (cols, bar)
+        for part in bar.split("|"):
+            part = part.strip()
+            assert part in SHORTCUTS, (
+                "%d 列下出现了半截片段 %r：%r" % (cols, part, bar)
+            )
+
+
+def test_the_shortcut_bar_keeps_the_most_used_shortcut_when_narrow():
+    """窄终端下最先留下的是「播放/暂停」。"""
+    _app, _ui, frame = _main_frame(40)
+    bar = strip_ansi(frame[-1])
+    assert "Ctrl-Space 播放/暂停" in bar, "40 列下不该丢掉播放/暂停：%r" % bar
+
+
+def test_the_cursor_sits_on_the_input_line_not_on_the_bar():
+    """光标要落在命令行那一行（快捷键栏是最后一行）。"""
+    _app, ui, frame = _main_frame()
+    assert ui._cursor_row == len(frame) - 1, (
+        "光标应当落在倒数第二行（命令行），实际是 %d" % ui._cursor_row
+    )
+
+
+def test_the_output_area_gives_one_row_to_the_shortcut_bar():
+    """多出来的那一行是从内容区挤出来的（总行数不变）。"""
+    from ncm_player.render import adaptive_layout
+
+    layout = adaptive_layout(80, 24, bottom_rows=2)
+    assert layout["prompt_rows"] == 2
+    assert layout["out_h"] + layout["live_h"] == 24 - 2
+    # 兼容旧调用：默认只留一行给命令行
+    assert adaptive_layout(80, 24)["prompt_rows"] == 1
+
+
+def test_the_main_frame_still_has_exactly_the_requested_number_of_rows():
+    _app, _ui, frame = _main_frame(80, 24)
+    assert len(frame) == 24
+
+
+# --------------------------------------------------------------------------
+# 快捷键本身
+# --------------------------------------------------------------------------
+
+def test_ctrl_s_prefills_the_search_command():
+    """Ctrl-S：把 ``search `` 填进命令行，光标停在末尾。"""
+    app, ui = _make_ui()
+    ui.handle_events([KeyEvent("key", name="ctrl-s")])
+    assert ui.input_text == "search "
+    assert ui.cursor == len("search ")
+
+
+def test_ctrl_s_replaces_the_text_typed_before():
+    app, ui = _make_ui()
+    ui.handle_events([KeyEvent("kind_char", char="a"),
+                       KeyEvent("key", name="ctrl-s")])
+    assert ui.input_text == "search "
+
+
+def _record_commands(app):
+    """把 app.execute 换成一个只记命令的假货，返回记录表。"""
+    calls = []
+    app.execute = lambda line: calls.append(line)
+    return calls
+
+
+def test_ctrl_space_toggles_playback():
+    app, ui = _make_ui()
+    calls = _record_commands(app)
+    ui.handle_events([KeyEvent("key", name="ctrl-space")])
+    assert calls == ["pause"]
+
+
+def test_f3_and_f4_switch_tracks():
+    app, ui = _make_ui()
+    calls = _record_commands(app)
+    ui.handle_events([KeyEvent("key", name="f3")])
+    ui.handle_events([KeyEvent("key", name="f4")])
+    assert calls == ["prev", "next"]
+
+
+def test_plus_and_minus_adjust_the_volume_when_the_line_is_empty():
+    """输入行为空时，``+`` / ``-`` 调音量。"""
+    app, ui = _make_ui()
+    before = app.engine.volume
+    ui.handle_events([KeyEvent("kind_char", char="+")])
+    assert app.engine.volume == min(100, before + 5)
+    ui.handle_events([KeyEvent("kind_char", char="-")])
+    assert app.engine.volume == max(0, before)
+
+
+def test_plus_and_minus_are_typed_when_the_line_is_not_empty():
+    """输入行**有内容**时，``+`` / ``-`` 照常是字符。
+
+    否则 ``vol +5`` / ``seek -30`` 这类命令就再也打不出来了。
+    """
+    app, ui = _make_ui()
+    ui.handle_events([KeyEvent("kind_char", char="v"),
+                       KeyEvent("kind_char", char="o"),
+                       KeyEvent("kind_char", char="l"),
+                       KeyEvent("kind_char", char=" "),
+                       KeyEvent("kind_char", char="+"),
+                       KeyEvent("kind_char", char="5")])
+    assert ui.input_text == "vol +5"
+    assert app.engine.volume == 80, "不该动音量"
+
+
+def test_the_number_keys_are_not_taken_over():
+    """``-`` 之外的数字键当然还是数字。"""
+    app, ui = _make_ui()
+    ui.handle_events([KeyEvent("kind_char", char="1"),
+                       KeyEvent("kind_char", char="2")])
+    assert ui.input_text == "12"

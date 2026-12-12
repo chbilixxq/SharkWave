@@ -140,17 +140,18 @@ def test_tui_repaints_right_away_when_busy_changes():
     那一帧是用户唯一能看到的反馈。"""
     app, ui = _make_ui()
     ui.render(force=True)
-    assert "⟳" not in strip_ansi(ui.prev_frame[-1])
+    # 提示贴在**命令行**那一行（倒数第二行；最后一行是快捷键栏）
+    assert "⟳" not in strip_ansi(ui.prev_frame[-2])
 
     app.busy = "搜索「稻香」…"
-    assert "搜索「稻香」…" in strip_ansi(ui.prev_frame[-1])
+    assert "搜索「稻香」…" in strip_ansi(ui.prev_frame[-2])
 
 
 def test_frame_carries_the_busy_hint():
     app, ui = _make_ui()
     app.busy = "下载中"
     frame = ui.build_frame()
-    assert "下载中" in strip_ansi(frame[-1])
+    assert "下载中" in strip_ansi(frame[-2])
 
 
 # --------------------------------------------------------------------------

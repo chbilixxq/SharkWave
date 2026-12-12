@@ -21,8 +21,16 @@ _CSI_KEYMAP = {
     ("", "H"): "home", ("", "F"): "end", ("1", "~"): "home", ("7", "~"): "home",
     ("4", "~"): "end", ("8", "~"): "end", ("3", "~"): "delete",
     ("5", "~"): "pgup", ("6", "~"): "pgdn", ("2", "~"): "insert",
+    ("13", "~"): "f3", ("14", "~"): "f4",
     ("Z", ""): "shift-tab",
 }
+#: SS3 序列（``ESC O <字母>``）→ 键名。
+#:
+#: F1–F4 在**应用光标模式**下走 SS3（xterm 系终端在普通模式下也发这一种），
+#: 光标键的 CSI 形式（``ESC [ A``）在应用模式下反而会变。
+#: 本项目不启用应用光标模式，但老终端（rxvt 等）仍可能发 SS3，
+#: 所以这里把 F3 / F4 也认了。
+_SS3_KEYMAP = {"R": "f3", "S": "f4"}
 #: 控制字符 → Ctrl 键名。
 #:
 #: 凡是 UI 层要处理的 Ctrl 组合，**必须**在这里有条目 —— 解析层查不到表、
@@ -33,9 +41,15 @@ _CSI_KEYMAP = {
 #: 注意 ``8``（ctrl-h）已被 backspace 占位、``9``（ctrl-i）已被 tab 占位，
 #: 不要重复映射；``0x1c``–``0x1f`` 这段在部分终端里与 Alt 组合键冲突，
 #: 映射前需确认不会与下面的 Alt 处理（忽略 ESC、后一个字节照常解析）打架。
+#:
+#: ``0`` 是 **Ctrl-Space**（= Ctrl-@，NUL）：POSIX 终端发过来就是一个 0x00
+#: 字节（不是 EOF —— EOF 是 ``read()`` 返回空字节）；Windows 控制台里它同样
+#: 是 NUL，靠 ``ui/winconsole.py`` 里对输入记录的 Peek 与「特殊键前缀」
+#: 区分开。
 _CTRL_KEYS = {
-    1: "ctrl-a", 2: "ctrl-b", 3: "ctrl-c", 4: "ctrl-d", 5: "ctrl-e",
-    12: "ctrl-l", 14: "ctrl-n", 16: "ctrl-p", 21: "ctrl-u", 23: "ctrl-w",
+    0: "ctrl-space", 1: "ctrl-a", 2: "ctrl-b", 3: "ctrl-c", 4: "ctrl-d",
+    5: "ctrl-e", 12: "ctrl-l", 14: "ctrl-n", 16: "ctrl-p", 19: "ctrl-s",
+    21: "ctrl-u", 23: "ctrl-w",
 }
 
 #: 孤立 ESC 的判定超时（秒）。
@@ -72,6 +86,15 @@ def parse_input(buffer: bytes) -> Tuple[List[KeyEvent], bytes]:
                 final = chr(buffer[j])
                 i = j + 1
                 name = _CSI_KEYMAP.get((params, final))
+                if name:
+                    events.append(KeyEvent("key", name=name))
+                continue
+            if buffer[i:i + 2] == b"\x1bO":
+                # SS3 序列（ESC O <字母>）：F1–F4
+                if i + 2 >= n:
+                    return events, buffer[i:]          # 序列未收全
+                name = _SS3_KEYMAP.get(chr(buffer[i + 2]))
+                i += 3
                 if name:
                     events.append(KeyEvent("key", name=name))
                 continue

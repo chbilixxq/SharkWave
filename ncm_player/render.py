@@ -284,9 +284,15 @@ def render_lyric_panel(engine: PlayerEngine, width: int, height: int,
     return build_box(title, content, width, theme, "magenta", height=height)
 
 
-def adaptive_layout(cols: int, rows: int) -> Dict[str, Any]:
-    """按终端尺寸给出布局参数（宽屏双栏 / 中屏堆叠 / 窄屏极简）。"""
-    layout: Dict[str, Any] = {"cols": cols, "rows": rows, "prompt_rows": 1}
+def adaptive_layout(cols: int, rows: int, bottom_rows: int = 1) -> Dict[str, Any]:
+    """按终端尺寸给出布局参数（宽屏双栏 / 中屏堆叠 / 窄屏极简）。
+
+    ``bottom_rows`` = 底部留给「命令行（+ 快捷键栏）」的行数：
+    默认 1（只有命令行）；主页面底部多一栏快捷键时传 2。
+    """
+    bottom_rows = max(1, int(bottom_rows))
+    layout: Dict[str, Any] = {"cols": cols, "rows": rows,
+                              "prompt_rows": bottom_rows}
     if rows >= 30:
         live_h = 17
     elif rows >= 24:
@@ -298,7 +304,7 @@ def adaptive_layout(cols: int, rows: int) -> Dict[str, Any]:
     else:
         live_h = 4
     # 输出区至少保留 3 行
-    avail = rows - 1
+    avail = rows - bottom_rows
     live_h = min(live_h, max(3, avail - 3))
     out_h = avail - live_h
     layout["live_h"] = live_h

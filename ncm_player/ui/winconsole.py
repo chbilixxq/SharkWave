@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 try:  # ctypes.wintypes 在三大平台上都能导入，这里只是提前准备好
     import ctypes
@@ -81,6 +81,8 @@ _ANSI_BY_SCANCODE = {
     "S": "\x1b[3~",    # Delete
     "I": "\x1b[5~",    # PageUp
     "Q": "\x1b[6~",    # PageDown
+    "=": "\x1b[13~",   # F3
+    ">": "\x1b[14~",   # F4
 }
 
 # msvcrt 的模式常量（不在 msvcrt 里定义，得自己写）
@@ -89,6 +91,11 @@ _ENABLE_PROCESSED_INPUT = 0x0001
 _ENABLE_LINE_INPUT = 0x0002
 _ENABLE_ECHO_INPUT = 0x0008
 _ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+
+# 控制键状态位（见 Windows SDK 的 CONTROL_KEY_STATE）
+_LEFT_CTRL_PRESSED = 0x0008
+# 虚拟键码：空格
+_VK_SPACE = 0x20
 
 
 class WinConsole:
@@ -192,6 +199,21 @@ class WinConsole:
         返回 None 表示"判断不了"（拿不到控制台句柄等），调用方应回退到
         ``msvcrt.kbhit()``。
         """
+        events = self._peek_key_events()
+        if events is None:
+            return None
+        return bool(events)
+
+    def _peek_key_events(self) -> Optional[List[Tuple[int, int]]]:
+        """Peek 输入缓冲区里还没被读走的按键事件。
+
+        返回 ``[(虚拟键码, 控制键状态), ...]``（只含 bKeyDown 的 KEY_EVENT）；
+        **判断不了**（拿不到控制台句柄 / API 失败）时返回 None。
+
+        为什么要 Peek：MSVCRT 的 ``getwch()`` 用 ``'\x00'`` 兼表两种含义 ——
+        「特殊键的前缀」和「Ctrl-Space（= Ctrl-@，NUL）」。光看返回值分不开，
+        只能回头看输入记录里的**虚拟键码**与**控制键状态**。
+        """
         if ctypes is None or wintypes is None or _InputRecord is None:
             return None
         try:
@@ -211,18 +233,20 @@ class WinConsole:
                     handle, ctypes.byref(count)):
                 return None
             if not count.value:
-                return False
+                return []
             buf = (_InputRecord * int(count.value))()
             read = ctypes.c_uint32()
             if not kernel32.PeekConsoleInputW(
                     handle, ctypes.byref(buf), ctypes.sizeof(buf),
                     ctypes.byref(read)):
                 return None
+            out: List[Tuple[int, int]] = []
             for i in range(int(read.value)):
                 rec = buf[i]
                 if rec.EventType == _KEY_EVENT and rec.Event.bKeyDown:
-                    return True
-            return False
+                    out.append((int(rec.Event.wVirtualKeyCode),
+                                int(rec.Event.dwControlKeyState)))
+            return out
         except Exception:
             return None
 
@@ -240,11 +264,26 @@ class WinConsole:
         out: List[str] = []
         while True:
             try:
-                if not self._pending_key():
+                # 先 Peek 再 getwch：Ctrl-Space 与「特殊键前缀」在
+                # getwch() 的返回值上都是 '\x00'，只有输入记录里分得开。
+                peeked = self._peek_key_events()
+                if peeked is None:
+                    # 判断不了（拿不到控制台句柄等）：退回 kbhit()
+                    if not self._pending_key():
+                        break
+                elif not peeked:
                     break
                 ch = msvcrt.getwch()
             except Exception:
                 break
+            if ch == "\x00" and peeked:
+                # Ctrl-Space 在 Windows 控制台里是 NUL（= Ctrl-@），
+                # 和「特殊键前缀」撞车。虚拟键码是空格且按住了 Ctrl
+                # → 它就是 Ctrl-Space，原样交给 parse_input 判定。
+                vk, ctrl_state = peeked[0]
+                if vk == _VK_SPACE and (ctrl_state & _LEFT_CTRL_PRESSED):
+                    out.append("\x00")
+                    continue
             if ch in ("\x00", "\xe0"):
                 # 特殊键（方向键等）：紧接着还有一个扫描码。
                 #

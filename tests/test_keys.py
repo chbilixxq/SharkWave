@@ -48,6 +48,54 @@ def test_ctrl_b_is_a_key_event():
     assert rest == b""
 
 
+def test_ctrl_s_is_a_key_event():
+    """0x13（Ctrl-S）必须变成 ctrl-s 按键。
+
+    Ctrl-S 在 raw 模式下是 0x13 —— 平时它是终端的 XOFF（软件流控），
+    但 raw 模式清了 IXON，所以按得到。
+    """
+    events, rest = parse_input(b"\x13")
+    assert [(e.kind, e.name) for e in events] == [("key", "ctrl-s")]
+    assert rest == b""
+
+
+def test_ctrl_space_is_a_key_event():
+    """0x00（Ctrl-Space = Ctrl-@）必须变成 ctrl-space 按键。
+
+    0x00 以前落在「其它控制字符静默丢弃」的分支里 —— 按了没反应。
+    注意它**不是** EOF：EOF 是 ``read()`` 返回空字节，不是 0x00。
+    """
+    events, rest = parse_input(b"\x00")
+    assert [(e.kind, e.name) for e in events] == [("key", "ctrl-space")]
+    assert rest == b""
+
+
+def test_csi_f3_and_f4():
+    """F3 / F4 是 CSI 序列：``ESC [ 13 ~`` / ``ESC [ 14 ~``。"""
+    for raw, name in ((b"\x1b[13~", "f3"), (b"\x1b[14~", "f4")):
+        events, rest = parse_input(raw)
+        assert [(e.kind, e.name) for e in events] == [("key", name)]
+        assert rest == b""
+
+
+def test_ss3_f3_and_f4():
+    """SS3 形式（``ESC O R`` / ``ESC O S``）也要认。
+
+    F1–F4 在应用光标模式下走 SS3，老终端（rxvt 等）仍可能这么发。
+    """
+    for raw, name in ((b"\x1bOR", "f3"), (b"\x1bOS", "f4")):
+        events, rest = parse_input(raw)
+        assert [(e.kind, e.name) for e in events] == [("key", name)]
+        assert rest == b""
+
+
+def test_incomplete_ss3_stays_pending():
+    """SS3 序列没收全时要**留着**，不能吞掉半个键。"""
+    events, rest = parse_input(b"\x1bO")
+    assert events == []
+    assert rest == b"\x1bO"
+
+
 def test_csi_arrow_up():
     events, rest = parse_input(b"\x1b[A")
     assert [(e.kind, e.name) for e in events] == [("key", "up")]
@@ -237,6 +285,96 @@ def test_winconsole_arrow_down_survives_crt_internal_scan_code(monkeypatch):
     assert rest == b""
 
 
+def test_winconsole_f3_scan_code_is_translated(monkeypatch):
+    """MSVCRT 的 F3 扫描码是 ``=``（F4 是 ``>``），要翻成 CSI 序列。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\xe0"], ["="])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    chunks = winconsole.WinConsole().read_keys()
+    assert chunks == ["\x1b[13~"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "f3")]
+    assert rest == b""
+
+
+def test_winconsole_f4_scan_code_is_translated(monkeypatch):
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\xe0"], [">"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    chunks = winconsole.WinConsole().read_keys()
+    assert chunks == ["\x1b[14~"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "f4")]
+    assert rest == b""
+
+
+def _fake_peek_once(monkeypatch, console, records):
+    """让控制台只 Peek 到一条记录，之后就没有按键了。
+
+    必须**只报一次**：``read_keys()`` 是"Peek 有键 → getwch()"的循环，
+    Peek 永远说有键就会一直转下去（假 msvcrt 的 kbhit() 也就不再被问，
+    同一个字符被反复吐出来）。
+    """
+    state = {"done": False}
+
+    def peek():
+        if state["done"]:
+            return []
+        state["done"] = True
+        return list(records)
+
+    monkeypatch.setattr(console, "_peek_key_events", peek)
+
+
+def test_winconsole_ctrl_space_is_not_mistaken_for_a_special_key(monkeypatch):
+    """Ctrl-Space 在 Windows 控制台里也是 ``'\x00'``（= Ctrl-@，NUL）。
+
+    它和「特殊键前缀」在 ``getwch()`` 的返回值上**分不开** —— 只能靠输入
+    记录里的虚拟键码 + 控制键状态区分。分错了就会把**下一个按键**当成
+    扫描码吃掉（用户表现为「按一次 Ctrl-Space，后面一个键凭空没了」）。
+    """
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt(monkeypatch, ["\x00"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    # Peek 到的记录：VK_SPACE + LEFT_CTRL_PRESSED
+    _fake_peek_once(monkeypatch, console, [(0x20, 0x0008)])
+
+    chunks = console.read_keys()
+    assert chunks == ["\x00"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "ctrl-space")]
+    assert rest == b""
+
+
+def test_winconsole_special_key_prefix_is_not_mistaken_for_ctrl_space(monkeypatch):
+    """左方向键也是 ``'\x00'`` 前缀 —— 不能被当成 Ctrl-Space。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\x00"], ["K"])   # K = 左
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    # Peek 到的记录：VK_LEFT，没有按 Ctrl
+    _fake_peek_once(monkeypatch, console, [(0x25, 0)])
+
+    chunks = console.read_keys()
+    assert chunks == ["\x1b[D"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "left")]
+    assert rest == b""
+
+
 def test_winconsole_unknown_scan_code_is_dropped_not_emptied(monkeypatch):
     """没收录的扫描码直接丢掉，但不许塞空串（空串等于静默吞键）。"""
     from ncm_player.ui import winconsole
@@ -313,7 +451,8 @@ def _collect_ctrl_names_used_by_ui():
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Constant) and isinstance(node.value, str):
                         value = node.value
-                        if value.startswith("ctrl-") and len(value) == len("ctrl-") + 1:
+                        # ctrl-space 这类**多字符**键名也要算进来
+                        if value.startswith("ctrl-") and len(value) > len("ctrl-"):
                             names.add(value)
     return names
 

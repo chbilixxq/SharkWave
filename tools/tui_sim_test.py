@@ -55,6 +55,19 @@ def bottom_rows(text: str, n: int = 2) -> str:
     return "\n".join(text.splitlines()[-n:])
 
 
+def prompt_row(text: str) -> str:
+    """取主页面底部的**命令行**那一行（以 ``>`` 开头）。
+
+    主页面底部现在也是**两行**：倒数第二行是命令行，最后一行是快捷键栏
+    （P3-19 起）。所以「回到提示行」「历史回填」这类断言不能再看最后一行 ——
+    得在底部几行里找出以 ``>`` 开头的那一行。
+    """
+    for line in reversed(text.splitlines()[-3:]):
+        if line.startswith(">"):
+            return line
+    return ""
+
+
 def main() -> int:
     # 让 os.get_terminal_size(0) 必然失败 → 走 COLUMNS/LINES 环境变量
     try:
@@ -142,7 +155,7 @@ def main() -> int:
             # 历史：上方向键
             key("up")
             time.sleep(0.6)
-            last_line = emu.text().splitlines()[-1]
+            last_line = prompt_row(emu.text())
             check("play 1" in last_line, f"宽屏：历史回填（行={last_line!r}）")
             key("ctrl-u")
             time.sleep(0.4)
@@ -153,7 +166,7 @@ def main() -> int:
                 time.sleep(0.05)
             key("tab")
             time.sleep(0.6)
-            last_line = emu.text().splitlines()[-1]
+            last_line = prompt_row(emu.text())
             check("search" in last_line, f"宽屏：Tab 补全（行={last_line!r}）")
             key("ctrl-u")
             time.sleep(0.3)
@@ -173,7 +186,7 @@ def main() -> int:
             key("pgup"); time.sleep(0.4)
             key("", char="q")           # 退出浏览
             time.sleep(0.6)
-            check(emu.text().splitlines()[-1].startswith(">"),
+            check(prompt_row(emu.text()).startswith(">"),
                   "宽屏：q 退出浏览回到提示行")
             snapshot("tui-queue.txt")
 
@@ -249,7 +262,7 @@ def main() -> int:
             check("SharkWave" in emu.text(), "浏览模式 g 跳到最顶部")
             key("", char="q")
             time.sleep(0.5)
-            check(emu.text().splitlines()[-1].startswith(">"),
+            check(prompt_row(emu.text()).startswith(">"),
                   "浏览模式 q 正常返回")
 
             raw_ok = any("\x1b[" in chunk for chunk in raw_log)
@@ -275,7 +288,7 @@ def main() -> int:
             time.sleep(1.2)
             key("", char="q")
             time.sleep(1.0)
-            check(emu.text().splitlines()[-1].startswith(">"),
+            check(prompt_row(emu.text()).startswith(">"),
                   "扫码：q 退出二维码视图回到提示行")
 
             # 回归：关闭二维码视图后，再次 login qr 必须能重新打开
@@ -344,7 +357,7 @@ def main() -> int:
             key("enter"); time.sleep(2.0)
             check("发表评论需要登录" in emu.text(), "评论：未登录发表给出提示")
             key("", char="q"); time.sleep(0.8)
-            check(emu.text().splitlines()[-1].startswith(">"), "评论：q 返回提示行")
+            check(prompt_row(emu.text()).startswith(">"), "评论：q 返回提示行")
 
             # 短信验证码登录：离线用法与校验
             type_line("login sms")
