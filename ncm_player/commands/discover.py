@@ -132,24 +132,31 @@ def _do_add_song(app: Application, playlist: Playlist, song: Song) -> None:
              song=song.name, pl=playlist.name, suffix=suffix))
 
 
-@command("add", t('把歌曲加入歌单'), t('add <序号|歌曲ID>'),
+@command("add", t('把歌曲加入歌单'), t('add [序号|歌曲ID]'),
          aliases=("添加", "加入"),
          params=[
+             (t('（省略）'), t('默认添加当前正在播放的歌曲')),
              (t('<序号>'), t('当前列表（search / pl / likes 等）里的第 N 首')),
              (t('<歌曲ID>'), t('大于 100000 的纯数字，直接按网易云歌曲 ID 添加')),
          ],
          detail=[t('先按序号或歌曲 ID 选中歌曲，接着列出你的全部歌单。'),
+                 t('不带参数时默认添加当前正在播放的歌曲；没有正在播放的歌曲时请带上序号或歌曲 ID。'),
                  t('这一步不返回主界面，直接在下方输入歌单序号就完成添加。'),
                  t('需要登录；只有自己创建的歌单才能添加歌曲。')],
-         examples=["search 海阔天空", "add 1"],
+         examples=["search 海阔天空", "add 1", "add"],
          notes=[t('歌单里已经有该歌曲时会提示重复。'),
                 t('输入的歌单序号超出范围时会提示有效区间并取消本次操作。')],
          see_also=["mine", "pl", "play", "likes"])
 def cmd_add(app: Application, args: List[str], raw: str) -> None:
-    if not args:
-        app.error(t('用法：add <序号|歌曲ID>（先用 search / pl 选中歌曲）'))
-        return
-    song = _resolve_add_song(app, args[0])
+    if args:
+        song = _resolve_add_song(app, args[0])
+    else:
+        # 不带参数 → 默认添加当前正在播放的歌曲（与 download 的省略行为一致）
+        song = app.engine.current
+        if not song:
+            app.error(t('当前没有正在播放的歌曲（先 play ...）'))
+            app.info(t('也可以用 add <序号> 或 add <歌曲ID> 选中其它歌曲'))
+            return
     if song is None:
         return
     uid = _require_login(app)

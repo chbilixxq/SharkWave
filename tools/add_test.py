@@ -69,16 +69,20 @@ class FakeApi:
 
 
 class FakeEngine:
-    queue: list = []
+    """播放引擎替身：只需要 queue 与 current（正在播放的歌曲）。"""
+
+    def __init__(self, current=None):
+        self.queue: list = []
+        self.current = current
 
 
 class FakeApp:
     """最小化的 Application 替身。"""
 
-    def __init__(self, api: FakeApi, results=None):
+    def __init__(self, api: FakeApi, results=None, current=None):
         self.api = api
         self.results = results
-        self.engine = FakeEngine()
+        self.engine = FakeEngine(current)
         self.user = {"userId": 12345} if api.logged_in else {}
         self.messages: list = []
         self.jobs: list = []
@@ -105,6 +109,9 @@ class FakeApp:
     def error(self, text: str) -> None:
         self.messages.append("ERR " + text)
 
+    def info(self, text: str) -> None:
+        self.messages.append("INFO " + text)
+
     # -- 任务 --
     def run_job(self, name: str, fn) -> None:
         self.jobs.append(name)
@@ -128,17 +135,27 @@ def run_add(app: FakeApp, args, stdin_answer: str = "") -> FakeApp:
     return app
 
 
-def make_app(api=None, results=None) -> FakeApp:
-    return FakeApp(api or FakeApi(), results=results)
+def make_app(api=None, results=None, current=None) -> FakeApp:
+    return FakeApp(api or FakeApi(), results=results, current=current)
 
 
 def main() -> int:
     songs = [make_song(1, "第一首"), make_song(2, "第二首"), make_song(3, "第三首")]
     res = ResultSet(kind="tracks", items=songs, total=len(songs), query="q")
 
-    # 1) 不带参数
+    # 1) 不带参数 + 没有正在播放的歌曲
     app = run_add(make_app(), [])
-    check(any("用法" in m for m in app.messages), "add 不带参数 → 提示用法")
+    check(any("没有正在播放的歌曲" in m for m in app.messages),
+          "add 不带参数 + 没有正在播放 → 提示先 play")
+
+    # 1b) 不带参数 + 有正在播放的歌曲 → 默认添加当前歌曲
+    cur = make_song(4242, "正在播放的歌")
+    api = FakeApi()
+    app = run_add(make_app(api, res, current=cur), [], stdin_answer="1")
+    check(api.calls == [(1001, [4242])],
+          "add 不带参数 → 默认加入当前正在播放的歌曲")
+    check(any("我的歌单" in m for m in app.messages),
+          "add 不带参数 → 照样列出我的歌单")
 
     # 2) 当前列表为空
     app = run_add(make_app(), ["1"])
