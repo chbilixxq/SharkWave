@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, List, Sequence, Tuple
 
-from ..constants import API_HOST, APP_NAME, APP_VERSION
+from ..constants import API_HOST, APP_NAME, APP_VERSION, COPYRIGHT_YEAR
 from ..i18n import list_sep, t
 from ..textwidth import disp_width, out_width, repeat_disp
 from .helpers import reject_extra_args
@@ -225,6 +225,9 @@ def cmd_about(app: Application, args: List[str], raw: str) -> None:
     app.println(t('下载目录：{_app_download_dir}', _app_download_dir=app.download_dir), "gray")
     app.println(t('播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()), "gray")
     app.println(t('接口地址：{API_HOST}', API_HOST=API_HOST), "gray")
+    # 版权行：输出末端单独一行，标红
+    app.println(t('{APP_NAME} Copyright (C) {COPYRIGHT_YEAR} SharkWave contributors.',
+                   APP_NAME=APP_NAME, COPYRIGHT_YEAR=COPYRIGHT_YEAR), "red")
 
 
 # -- 搜索 ---------------------------------------------------------------

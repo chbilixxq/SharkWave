@@ -132,3 +132,62 @@ def test_rendered_overview_mentions_every_registered_command():
         if not re.search(r"^  %s(/|\s|$)" % re.escape(name), text, re.M):
             missing.append(name)
     assert not missing, "这些命令没出现在 help 输出里：%s" % (missing,)
+
+
+# --------------------------------------------------------------------------
+# about 页的版权行（v1.0.6 新增）
+# --------------------------------------------------------------------------
+
+def _run_about():
+    """跑一次 about，返回 (app, 最后一行原文)。"""
+    from ncm_player.commands.help import cmd_about
+    from ncm_player.theme import Theme
+
+    app = _make_app()
+    # 强制开颜色：测试机上若设了 NO_COLOR / mono，标红就看不见了
+    app.theme = Theme(enabled=True)
+    cmd_about(app, [], "")
+    assert app.messages, "about 页没有输出"
+    return app, app.messages[-1]
+
+
+def test_about_page_ends_with_the_copyright_line():
+    """about 页的**输出末端**要有版权行。"""
+    from ncm_player.constants import APP_NAME, COPYRIGHT_YEAR
+
+    _app, last = _run_about()
+    text = strip_ansi(last)
+    expected = "%s Copyright (C) %d SharkWave contributors." % (APP_NAME,
+                                                                COPYRIGHT_YEAR)
+    assert text == expected, "about 页最后一行应当是版权行，实际是 %r" % (text,)
+
+
+def test_about_copyright_line_is_painted_red():
+    """版权行必须**标红**。"""
+    _app, last = _run_about()
+    assert last.startswith("\x1b[31m"), (
+        "版权行应当用红色（ESC[31m）开头，实际是 %r" % (last,)
+    )
+
+
+def test_about_copyright_line_survives_in_every_language():
+    """三种界面语言下，版权行都是同一句（法律声明不翻译）。"""
+    from ncm_player import i18n
+    from ncm_player.commands.help import cmd_about
+    from ncm_player.constants import APP_NAME, COPYRIGHT_YEAR
+    from ncm_player.theme import Theme
+
+    expected = "%s Copyright (C) %d SharkWave contributors." % (APP_NAME,
+                                                                COPYRIGHT_YEAR)
+    old = i18n.current_language()
+    try:
+        for lang in ("zh_CN", "en", "zh_TW"):
+            i18n.set_language(lang)
+            app = _make_app()
+            app.theme = Theme(enabled=True)
+            cmd_about(app, [], "")
+            assert strip_ansi(app.messages[-1]) == expected, (
+                "%s 语言下的版权行不对：%r" % (lang, app.messages[-1])
+            )
+    finally:
+        i18n.set_language(old)
