@@ -2,12 +2,12 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, List, Sequence
+from typing import TYPE_CHECKING, Callable, List, Sequence, Tuple
 
 from ..constants import API_HOST, APP_NAME, APP_VERSION
 from ..i18n import list_sep, t
-from ..textwidth import disp_width, repeat_disp
-from .helpers import out_width, reject_extra_args
+from ..textwidth import disp_width, out_width, repeat_disp
+from .helpers import reject_extra_args
 from .registry import ALIASES, COMMANDS, command
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
@@ -125,6 +125,51 @@ def _help_one(app: Application, name: str, fn: Callable[..., None]) -> None:
         app.println(t('（这条命令没有更多细节）'), "gray")
 
 
+def _help_groups() -> List[Tuple[str, List[str]]]:
+    """算出裸 ``help`` 的分组：返回 [(分组标题, 命令名列表), ...]。
+
+    分组表**只决定「哪条命令归哪一组」和「组内展示顺序」**，**内容以注册表
+    ``COMMANDS`` 为准**：
+
+    * 表里写了、但注册表里没有的条目直接忽略 —— 历史上这张表混进过
+      ``"n"``（其实是 ``next`` 的别名）和 ``"quit"``（压根没注册的命令），
+      渲染时被 ``if not fn: continue`` 悄悄吞掉，看起来「没问题」，
+      实际已经和注册表漂移了；
+    * 注册表里有、但表里没写的命令，自动落到末尾的「其它命令」组 ——
+      **新增命令绝不会在帮助里静默消失**。
+
+    这样一来，分组表与命令注册表就**不可能再漂移**；
+    ``tests/test_help.py`` 里另有一条断言把这件事钉死。
+
+    标题在这里才过 :func:`t` —— 不能提到模块级，否则导入期就把语言定死了
+    （语言必须在导入任何调用 ``t()`` 的模块之前定下来）。
+    """
+    table: List[Tuple[str, List[str]]] = [
+        (t('播放控制'), [
+            "search", "more", "play", "pause", "next", "prev", "stop",
+            "seek", "vol", "mode", "retry", "list",
+        ]),
+        (t('发现音乐'), ["top", "pl", "artist", "album", "daily", "fm", "rec",
+                    "mine", "likes", "add"]),
+        (t('歌词与信息'), ["info", "lyric", "comment"]),
+        (t('下载'), ["download"]),
+        (t('账号'), ["login", "logout", "me"]),
+        (t('界面与其它'), ["clear", "view", "theme", "backend", "provider",
+                    "quality", "about", "help"]),
+    ]
+    groups: List[Tuple[str, List[str]]] = []
+    seen = set()
+    for title, names in table:
+        # 去重 + 过滤掉没注册的条目（dict 保序）
+        real = [n for n in dict.fromkeys(names) if n in COMMANDS]
+        groups.append((title, real))
+        seen.update(real)
+    rest = [n for n in COMMANDS if n not in seen]
+    if rest:
+        groups.append((t('其它命令'), rest))
+    return groups
+
+
 @command("help", t('显示帮助'), t('help [命令]'),
          aliases=("h", "?", "帮助"),
          params=[(t('[命令]'), t('省略则显示命令一览；给出命令名则显示该命令的详细帮助'))],
@@ -148,31 +193,17 @@ def cmd_help(app: Application, args: List[str], raw: str) -> None:
         _help_one(app, name, fn)
         return
 
-    groups = [
-        (t('播放控制'), [
-            "search", "n", "play", "pause", "next", "prev", "stop",
-            "seek", "vol", "mode", "retry", "list",
-        ]),
-        (t('发现音乐'), ["top", "pl", "artist", "album", "daily", "fm", "rec", "mine", "likes",
-                    "add"]),
-        (t('歌词与信息'), ["info", "lyric", "comment"]),
-        (t('下载'), ["download"]),
-        (t('账号'), ["login", "logout", "me"]),
-        (t('界面与其它'), ["clear", "view", "theme", "backend", "quality", "about",
-                    "quit"]),
-    ]
+    groups = _help_groups()
     app.heading(t('{APP_NAME} v{APP_VERSION} · 命令一览', APP_NAME=APP_NAME, APP_VERSION=APP_VERSION))
-    seen = set()
     for title, names in groups:
         head = f"── {title} "
         app.println(head + repeat_disp("─", max(0, out_width(app) - disp_width(head))),
                     "gray")
         for name in names:
             fn = COMMANDS.get(name)
-            if not fn or name in seen:
+            if not fn:
                 continue
-            seen.add(name)
-            alias = [a for a, t in ALIASES.items() if t == name]
+            alias = [a for a, target in ALIASES.items() if target == name]
             left = name + (f"/{alias[0]}" if alias else "")
             app.println(f"  {left:<14}{getattr(fn, 'desc', '')}", "white")
     app.blank()
