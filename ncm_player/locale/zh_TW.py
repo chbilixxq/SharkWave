@@ -138,6 +138,7 @@ MESSAGES: Dict[str, str] = {
     'sms：国家码默认 86；国际号码写成 +区号 手机号（例：+852xxxxxxxx）。': 'sms：國家碼預設 86；國際號碼寫成 +區號 手機號碼（例：+852xxxxxxxx）。',
     'stop 不会清空队列；要清空请用 list clear。': 'stop 不會清空佇列；要清空請用 list clear。',
     'top [序号]': 'top [序號]',
+    '{APP_NAME} Copyright (C) {COPYRIGHT_YEAR} SharkWave contributors.': '{APP_NAME} Copyright (C) {COPYRIGHT_YEAR} SharkWave contributors.',
     '{APP_NAME} v{APP_VERSION} · 命令一览': '{APP_NAME} v{APP_VERSION} · 命令一覽',
     '{_chosen_label} 不可用（{_reason_or__探测失败_}），自动改用其它内核': '{_chosen_label} 不可用（{_reason_or__探測失敗_}），自動改用其它核心',
     '{_len_songs_} 首 · 发行 {_info_get__publishTime__}': '{_len_songs_} 首 · 發行 {_info_get__publishTime__}',
