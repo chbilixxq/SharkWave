@@ -5,13 +5,34 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable, List, Sequence, Tuple
 
 from ..constants import API_HOST, APP_NAME, APP_VERSION, COPYRIGHT_YEAR
-from ..i18n import list_sep, t
+from ..i18n import current_language, list_sep, t
 from ..textwidth import disp_width, out_width, repeat_disp
 from .helpers import reject_extra_args
 from .registry import ALIASES, COMMANDS, command
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
+
+
+def _visible_aliases(name: str) -> List[str]:
+    """某条命令在**当前界面语言**下该展示的别名。
+
+    别名是**固定字面量**（不随界面语言变化 —— 见 ``registry.py`` 的约定：
+    别名一律小写字面量、不过 ``t()``）。于是中文别名永远是**简体原文**：
+    在英文界面里它是外语，在繁体界面里它的**字形也不对**（该是「歌詞」，
+    不是「歌词」）。
+
+    所以**非简体中文界面下只展示 ASCII（英文）别名** ——
+    英文界面里 ``stop/停止`` 变成 ``stop``；
+    简体中文界面保持原样（中文别名照样显示，那是给中文用户的）。
+
+    注意：这只影响**展示**。中文别名在**任何**界面语言下都照常可用
+    （``registry.py`` 里就是这么注册的）。
+    """
+    aliases = [a for a, target in ALIASES.items() if target == name]
+    if current_language() == "zh_CN":
+        return aliases
+    return [a for a in aliases if a.isascii()]
 
 # -- 帮助 ---------------------------------------------------------------
 
@@ -68,7 +89,7 @@ def _help_one(app: Application, name: str, fn: Callable[..., None]) -> None:
     """输出单条命令的详细帮助。"""
     app.heading(f"{name} — {getattr(fn, 'desc', '')}")
 
-    alias = [a for a, t in ALIASES.items() if t == name]
+    alias = _visible_aliases(name)
     if alias:
         app.println(t('别名：') + list_sep().join(alias), "gray")
 
@@ -203,7 +224,7 @@ def cmd_help(app: Application, args: List[str], raw: str) -> None:
             fn = COMMANDS.get(name)
             if not fn:
                 continue
-            alias = [a for a, target in ALIASES.items() if target == name]
+            alias = _visible_aliases(name)
             left = name + (f"/{alias[0]}" if alias else "")
             app.println(f"  {left:<14}{getattr(fn, 'desc', '')}", "white")
     app.blank()

@@ -191,3 +191,141 @@ def test_about_copyright_line_survives_in_every_language():
             )
     finally:
         i18n.set_language(old)
+
+
+# --------------------------------------------------------------------------
+# 非简体中文界面下，help 页面不展示中文别名（P3-18）
+# --------------------------------------------------------------------------
+#
+# 别名是**固定字面量**（不过 ``t()`` —— 见 ``registry.py`` 的约定）：
+# ``stop`` 的别名就是「停止」这三个简体字。
+#
+# 于是中文别名在**英文界面**里是外语，在**繁体界面**里字形也不对
+# （「歌词」在繁体里该是「歌詞」）。两者都不该出现在界面上。
+#
+# 规则：**非简体中文界面只展示 ASCII（英文）别名** ——
+# 英文界面里 ``stop/停止`` 变成 ``stop``；简体中文界面保持原样。
+#
+# 注意：这**只影响展示**。中文别名在**任何**界面语言下都照常可用
+# （注册表里就是这么注册的，见 ``tests/test_aliases.py``）。
+
+
+def _run_help(lang: str, args=None) -> str:
+    """在指定界面语言下跑一次 help，返回输出纯文本。"""
+    from ncm_player import i18n
+
+    old = i18n.current_language()
+    try:
+        i18n.set_language(lang)
+        app = _make_app()
+        cmd_help(app, list(args or []), "")
+        return strip_ansi("\n".join(app.messages))
+    finally:
+        i18n.set_language(old)
+
+
+def _command_tokens(text: str):
+    """命令一览里每一行开头的「命令名[/别名]」部分。"""
+    tokens = []
+    for line in text.splitlines():
+        m = re.match(r"^  (\S+)", line)
+        if not m:
+            continue
+        token = m.group(1)
+        if token.startswith("─"):  # 分组标题
+            continue
+        tokens.append(token)
+    return tokens
+
+
+def test_english_overview_shows_no_chinese_alias():
+    """英文界面下，命令一览里不该出现任何非 ASCII 的别名。"""
+    text = _run_help("en")
+    for token in _command_tokens(text):
+        if "/" not in token:
+            continue
+        alias = token.split("/", 1)[1]
+        assert alias.isascii(), (
+            "英文界面下不该出现中文别名：%r" % (token,)
+        )
+
+
+def test_english_overview_drops_the_chinese_alias_of_stop():
+    """用户报的那一条：``stop/停止`` → ``stop``。"""
+    text = _run_help("en")
+    assert "stop/停止" not in text
+    assert re.search(r"^  stop\s", text, re.M), (
+        "英文界面下 stop 这一行应当只剩命令名：%r" % (text,)
+    )
+
+
+def test_english_overview_keeps_the_ascii_aliases():
+    """过滤的是**中文**别名，英文别名一个都不能少。"""
+    text = _run_help("en")
+    for token in ("pause/resume", "likes/love", "about/version", "help/h",
+                  "vol/volume", "me/whoami"):
+        assert token in text, "英文界面下 %r 不该被藏起来：%r" % (token, text)
+
+
+def test_simplified_chinese_overview_keeps_the_chinese_aliases():
+    """简体中文界面保持原样 —— 中文别名是给中文用户的。"""
+    text = _run_help("zh_CN")
+    for token in ("stop/停止", "daily/每日推荐", "login/登录",
+                  "mode/播放模式", "artist/歌手"):
+        assert token in text, "简体中文界面下 %r 不该被藏起来：%r" % (token, text)
+
+
+def test_traditional_chinese_overview_hides_the_simplified_aliases():
+    """繁体界面下中文别名是**简体原文**，字形不对，也不该展示。"""
+    text = _run_help("zh_TW")
+    assert "stop/停止" not in text
+    for token in _command_tokens(text):
+        if "/" not in token:
+            continue
+        alias = token.split("/", 1)[1]
+        assert alias.isascii(), (
+            "繁体界面下不该出现简体别名：%r" % (token,)
+        )
+
+
+def test_english_detail_page_hides_the_chinese_aliases():
+    """详细帮助页的「别名」行遵守同一条规则。
+
+    ``stop`` 只有中文别名 —— 英文界面下干脆**不显示这一行**，
+    免得留一个空壳。
+    """
+    text = _run_help("en", ["stop"])
+    assert "Aliases" not in text, (
+        "stop 没有英文别名，英文界面下不该有别名行：%r" % (text,)
+    )
+    assert "停止" not in text
+
+
+def test_english_detail_page_keeps_the_ascii_aliases():
+    text = _run_help("en", ["pause"])
+    assert "Aliases" in text, "pause 有英文别名，别名行不能少：%r" % (text,)
+    for alias in ("resume", "toggle", "space"):
+        assert alias in text, "英文别名 %r 不该被藏起来：%r" % (alias, text)
+    assert "空格" not in text, "中文别名不该出现在英文界面：%r" % (text,)
+
+
+def test_traditional_chinese_detail_page_hides_the_simplified_aliases():
+    text = _run_help("zh_TW", ["pause"])
+    assert "別名" in text, "繁体界面下别名行不能少：%r" % (text,)
+    assert "空格" not in text, "简体别名不该出现在繁体界面：%r" % (text,)
+    assert "resume" in text
+
+
+def test_simplified_chinese_detail_page_keeps_the_chinese_aliases():
+    text = _run_help("zh_CN", ["pause"])
+    assert "别名" in text, "简体中文界面下别名行不能少：%r" % (text,)
+    assert "空格" in text, "中文别名不该被藏起来：%r" % (text,)
+
+
+def test_the_chinese_aliases_are_still_registered():
+    """只是**不展示** —— 注册表里的中文别名一个都没删，照常能用。"""
+    from ncm_player.commands import ALIASES
+
+    assert ALIASES.get("停止") == "stop"
+    assert ALIASES.get("空格") == "pause"
+    assert ALIASES.get("歌词") == "lyric"
