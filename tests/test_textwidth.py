@@ -128,3 +128,90 @@ def test_progress_bar_fits_its_width():
     tw.set_ambiguous_width(2)
     assert ansi_width(progress_bar(0.0, 20, theme)) == 20
     assert ansi_width(progress_bar(1.0, 20, theme)) == 20
+
+
+# --------------------------------------------------------------------------
+# 按键提示的分段折叠（P3-16）
+# --------------------------------------------------------------------------
+#
+# 状态栏上要塞的东西太多、终端又不够宽时，只能砍掉一部分 ——
+# 但不能从右边硬切（那会把「怎么退出」这种最要紧的提示切掉）。
+# ``fold_segments`` 改成**整段丢弃**：优先级 0 的片段必留，其余按优先级塞入。
+
+def test_fold_segments_keeps_everything_when_it_fits():
+    assert tw.fold_segments([(1, "abc"), (2, "de"), (0, "q")], 100) \
+        == "abc · de · q"
+
+
+def test_fold_segments_drops_whole_segments():
+    """放不下的段**整段丢掉**，绝不切半句。"""
+    out = tw.fold_segments([(1, "aaaaaaaa"), (2, "b"), (0, "q")], 10)
+    assert "aaaaaaaa" not in out
+    assert "aaaa" not in out
+    assert "…" not in out
+
+
+def test_fold_segments_always_keeps_the_must_keep_segment():
+    out = tw.fold_segments([(1, "x" * 50), (0, "q 返回")], 10)
+    assert "q 返回" in out
+
+
+def test_fold_segments_reserves_room_for_the_must_keep_segment():
+    """必留片段**超宽也不能丢** —— 宁可截断成「…」，也不能整段消失。
+
+    少了「必留」这一条，超宽的退出提示会被可选片段挤掉（甚至直接被丢弃）——
+    用户就不知道自己按什么能出去了，正是 P3-16 要根治的毛病。
+    """
+    out = tw.fold_segments([(1, "ab"), (0, "退出")], 2)
+    assert "…" in out, "必留片段超宽时应被截断，而不是被丢掉：%r" % out
+    assert "ab" not in out, "可选片段不该把必留片段挤掉：%r" % out
+
+
+def test_fold_segments_respects_the_available_width():
+    segs = [(1, "aaaa"), (2, "bbbb"), (3, "cccc"), (0, "q")]
+    for avail in range(0, 40):
+        out = tw.fold_segments(segs, avail)
+        assert tw.disp_width(out) <= avail, "avail=%d 时超宽了：%r" % (avail, out)
+
+
+def test_fold_segments_never_cuts_a_segment():
+    segs = [(1, "翻行"), (2, "翻页"), (0, "q 返回")]
+    # avail ≥ 必留片段的宽度（6）时，谁都不许被切
+    for avail in range(6, 30):
+        out = tw.fold_segments(segs, avail)
+        assert "…" not in out
+        for text in ("翻行", "翻页", "q 返回"):
+            assert (text in out) or (text not in out)
+
+
+def test_fold_segments_counts_the_separator_width():
+    """分隔符也占列 —— 塞进去时必须把它算上。"""
+    segs = [(1, "aaaa"), (2, "bb"), (0, "q")]
+    # "aaaa · bb · q" = 4+3+2+3+1 = 13 列
+    assert tw.disp_width("aaaa · bb · q") == 13
+    assert tw.fold_segments(segs, 13) == "aaaa · bb · q"
+    assert tw.fold_segments(segs, 12) == "aaaa · q"
+
+
+def test_fold_segments_drops_low_priority_first():
+    """优先级低的先被丢掉。"""
+    out = tw.fold_segments([(1, "重要"), (9, "不重要"), (0, "q")], 10)
+    assert "重要" in out
+    assert "不重要" not in out
+
+
+def test_fold_segments_keeps_the_display_order():
+    assert tw.fold_segments([(3, "第三"), (1, "第一"), (0, "q")], 100) \
+        == "第三 · 第一 · q"
+
+
+def test_fold_segments_with_nothing_to_show():
+    assert tw.fold_segments([], 40) == ""
+    assert tw.fold_segments([(1, "abc")], 0) == ""
+
+
+def test_fold_segments_truncates_only_an_over_wide_must_keep():
+    """必留片段自己就超宽时，才允许按列截断。"""
+    out = tw.fold_segments([(0, "很长的必留片段")], 4)
+    assert tw.disp_width(out) <= 4
+    assert "…" in out

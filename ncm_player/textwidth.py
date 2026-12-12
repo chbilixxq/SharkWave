@@ -6,7 +6,7 @@ import os
 import re
 import sys
 import unicodedata
-from typing import Any, Optional
+from typing import Any, Optional, Sequence, Tuple
 
 # --------------------------------------------------------------------------
 # 终端宽度 / 文本排版工具（正确处理中日韩全角字符）
@@ -178,6 +178,49 @@ def pad_disp(text: str, width: int, align: str = "left", fill: str = " ") -> str
 
 def center_disp(text: str, width: int) -> str:
     return pad_disp(text, width, "center")
+
+
+def fold_segments(segments: Sequence[Tuple[int, str]], avail: int,
+                  sep: str = " · ") -> str:
+    """把若干「优先级 / 文本」片段折叠进 ``avail`` 列。
+
+    状态栏上要塞的东西太多、终端又不够宽时，只能砍掉一部分 ——
+    但**不能从右边硬切**（那会把「怎么退出」这种最要紧的提示切掉，
+    正是 P3-16 的病根）。这里改成**整段丢弃**：
+
+    * ``segments``：``[(优先级, 文本)]``，**按显示顺序**排列；
+      优先级数字越小越重要，``0`` 表示**必须保留**（放不下也不丢）。
+    * ``avail``：可用的显示列数。
+    * ``sep``：片段之间的分隔符（默认 ``" · "``）。
+
+    其它片段按优先级从高到低**整段**塞入（塞不下就整段丢掉，
+    绝不切半句）；保留下来的按**原顺序**拼回去。
+    返回值的显示宽度不超过 ``avail``（必留片段本身超宽时按列截断）。
+    """
+    if avail <= 0 or not segments:
+        return ""
+    texts = [str(text) for _prio, text in segments]
+    widths = [disp_width(text) for text in texts]
+    sep_w = disp_width(sep)
+
+    def total(idxs: Sequence[int]) -> int:
+        if not idxs:
+            return 0
+        return sum(widths[i] for i in idxs) + sep_w * (len(idxs) - 1)
+
+    # 必留项（优先级 <= 0）先占位，其余按优先级从高到低逐个试塞
+    keep = {i for i, (prio, _t) in enumerate(segments) if prio <= 0}
+    optional = sorted((i for i in range(len(segments)) if i not in keep),
+                       key=lambda i: (segments[i][0], i))
+    for i in optional:
+        if total(sorted(keep | {i})) <= avail:
+            keep.add(i)
+
+    out = sep.join(texts[i] for i in sorted(keep))
+    if disp_width(out) > avail:
+        # 只有「必留片段本身超宽」才会走到这里（终端窄到离谱）
+        out = slice_disp(out, avail)
+    return out
 
 
 def fmt_time(seconds: float) -> str:

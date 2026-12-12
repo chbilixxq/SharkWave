@@ -45,6 +45,16 @@ def check(cond: bool, label: str) -> None:
         FAILURES.append(label)
 
 
+def bottom_rows(text: str, n: int = 2) -> str:
+    """取屏幕**最后 n 行**。
+
+    浏览视图的底部现在是**两行**：倒数第二行是状态行（页码「浏览 1-23/200 行」），
+    最后一行是按键提示行（P3-16 起提示独占一行）。所以断言浏览状态时
+    不能只看最后一行 —— 得看最后两行。
+    """
+    return "\n".join(text.splitlines()[-n:])
+
+
 def main() -> int:
     # 让 os.get_terminal_size(0) 必然失败 → 走 COLUMNS/LINES 环境变量
     try:
@@ -109,7 +119,7 @@ def main() -> int:
                   "宽屏：搜索结果出现（表头从头显示）")
             check(bool(_re0.search(r"(?m)^\s*1\. ", txt)),
                   "宽屏：首条结果可见")
-            check("浏览" in txt.splitlines()[-1],
+            check("浏览" in bottom_rows(txt),
                   "宽屏：长输出自动切入全屏浏览")
             key("", char="q")            # 退出浏览再继续输命令
             time.sleep(0.6)
@@ -153,7 +163,7 @@ def main() -> int:
             import re as _re
             txt = emu.text()
             check("播放队列" in txt, "宽屏：list 显示全部队列（自动浏览）")
-            check("浏览" in txt.splitlines()[-1],
+            check("浏览" in bottom_rows(txt),
                   "宽屏：list 长输出自动进入浏览模式")
             check(bool(_re.search(r"(?m)^[▶\s]*1\.\s", txt)),
                   "宽屏：队列从第 1 首开始显示")
@@ -233,7 +243,7 @@ def main() -> int:
             type_line("view")
             time.sleep(1.0)
             txt = emu.text()
-            check("浏览" in txt.splitlines()[-1], "view 命令进入浏览模式")
+            check("浏览" in bottom_rows(txt), "view 命令进入浏览模式")
             key("", char="g")
             time.sleep(0.5)
             check("SharkWave" in emu.text(), "浏览模式 g 跳到最顶部")

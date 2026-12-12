@@ -43,7 +43,7 @@ from ..render import (
     render_player_panel,
 )
 from ..security import is_sensitive_command, sanitize_history
-from ..textwidth import disp_width, fmt_time, slice_disp
+from ..textwidth import disp_width, fmt_time, fold_segments, slice_disp
 from ..util import clamp
 from .comment import comment_page_lines, load_comments, send_comment
 from .winconsole import IS_WINDOWS as _IS_WINDOWS
@@ -51,6 +51,27 @@ from .winconsole import WinConsole
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
+
+
+def _fold_hint(cols: int, groups: List[Tuple[int, str]]) -> str:
+    """把全屏视图底部的按键提示折叠进 ``cols`` 列（P3-16）。
+
+    以前提示是**一整条消息**，宽度不够时只能从右边硬切 ——
+    而最右边的「q 返回」（怎么退出）恰好最先被切掉，
+    窄终端用户根本不知道自己按什么能出去。
+
+    现在改成**整段丢弃**：
+
+    * 优先级 ``0`` 的片段（怎么退出）**永远保留**；
+    * 其余片段按优先级从高到低整段塞入，塞不下就整段丢掉（绝不切半句）；
+    * 窄到连「q 返回」都放不下时，退化成只剩一个键名 ``q``。
+    """
+    avail = max(0, cols - 1)          # 开头留一个空格，别贴着行首
+    must = [text for prio, text in groups if prio <= 0]
+    if must and disp_width(must[0]) > avail:
+        return (" q")[:max(0, cols)]
+    return " " + fold_segments(groups, avail)
+
 
 # --------------------------------------------------------------------------
 # 交互式终端界面（全屏 TUI：输出区 + 实况面板 + 命令行）
@@ -475,14 +496,21 @@ class TerminalUI:
                                        if ansi_width(compose) >= cols else compose,
                                        cols)
         else:
-            hint = (t(' i 发表评论 · j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · l 加载更多 · r 刷新 · q 返回'))
+            hint = _fold_hint(cols, [
+                (1, t('i 发表评论')),
+                (2, t('j/k/Up/Down 翻行')),
+                (3, t('PgUp/PgDn/空格 翻页')),
+                (4, t('l 加载更多')),
+                (5, t('r 刷新')),
+                (0, t('q 返回')),
+            ])
             frame[rows - 1] = fit_line(theme.paint(hint, "gray"), cols)
         return frame
 
     # -- 全屏浏览（翻页） ----------------------------------------------
     def _page_rows(self) -> int:
-        """浏览模式一屏能显示的行数。"""
-        return max(1, self.rows - 1)
+        """浏览模式一屏能显示的行数（底部两行是状态行 + 按键提示行）。"""
+        return max(1, self.rows - 2)
 
     def _open_browse(self, move: int = 0) -> None:
         """进入全屏浏览；move 为相对屏幕底部内容的行偏移。"""
@@ -833,9 +861,9 @@ class TerminalUI:
         return frame
 
     def _build_browse_frame(self, cols: int, rows: int) -> List[str]:
-        """全屏浏览：显示输出缓冲区 + 一行状态提示。"""
+        """全屏浏览：输出缓冲区 + 状态行（页码）+ 按键提示行。"""
         app = self.app
-        page = max(1, rows - 1)
+        page = max(1, rows - 2)
         total = len(app.messages)
         offset = app.browse_offset
         if offset is None:
@@ -851,10 +879,16 @@ class TerminalUI:
         status = (
             self.theme.paint(t(' 浏览 '), "bold", "bmagenta")
             + self.theme.paint(t('{first}-{last}/{total} 行', first=first, last=last, total=total), "bold")
-            + self.theme.paint(
-                t('  j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · Ctrl-P/Ctrl-N 历史 · q 返回'), "gray")
         )
-        frame[rows - 1] = fit_line(status, cols)
+        frame[rows - 2] = fit_line(status, cols)
+        hint = _fold_hint(cols, [
+            (1, t('j/k/Up/Down 翻行')),
+            (2, t('PgUp/PgDn/空格 翻页')),
+            (3, t('g/G 首尾')),
+            (4, t('Ctrl-P/Ctrl-N 历史')),
+            (0, t('q 返回')),
+        ])
+        frame[rows - 1] = fit_line(self.theme.paint(hint, "gray"), cols)
         return frame
 
     def _mini_line(self, idx: int, cols: int, live_h: int) -> str:
