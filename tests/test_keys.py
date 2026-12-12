@@ -35,6 +35,19 @@ def test_ctrl_c_is_a_key_event():
     assert rest == b""
 
 
+def test_ctrl_b_is_a_key_event():
+    """0x02（Ctrl-B）必须变成 ctrl-b 按键。
+
+    曾经 `_CTRL_KEYS` 里**没有** ``2`` —— 0x02 既不在表里、又 ``< 0x20``，
+    于是被「其它控制字符静默丢弃」的分支吞掉，压根不产生按键事件。
+    而 UI 层有四处 ``ctrl-b`` 的处理逻辑（永远进不去的死代码），
+    文档也从第一天起就在宣传这个快捷键。
+    """
+    events, rest = parse_input(b"\x02")
+    assert [(e.kind, e.name) for e in events] == [("key", "ctrl-b")]
+    assert rest == b""
+
+
 def test_csi_arrow_up():
     events, rest = parse_input(b"\x1b[A")
     assert [(e.kind, e.name) for e in events] == [("key", "up")]
@@ -264,6 +277,82 @@ def test_winconsole_input_record_layout_matches_windows_sdk():
     assert winconsole._KeyEventRecord.bKeyDown.offset == 0
 
 
+# -- 交叉断言：UI 用的键名，解析层必须产得出 ------------------------------
+#
+# 这是一条**结构性**断言，比一个个补键值钱：
+#
+# 「UI 层引用了某个键名」与「解析层能产出这个键名」是两件事，
+# 中间没有任何测试把它们关联起来 —— 这正是 Ctrl-B 从第一天起就失效、
+# 却一路逃过 CI 的原因（文档承诺的功能从未真正工作过）。
+#
+# 以后新增 UI 分支时用了新的键名，这条断言会立刻把「解析层漏了」揪出来。
+
+def _collect_ctrl_names_used_by_ui():
+    """扫源码，收集 UI / 命令层引用到的所有 ``ctrl-*`` 键名。
+
+    用 AST 而不是正则：正则会把注释、字符串里的巧合匹配也算进来。
+    """
+    import ast
+    import os
+
+    import ncm_player
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(ncm_player.__file__)))
+    names = set()
+    for sub in ("ncm_player/ui", "ncm_player/commands"):
+        base = os.path.join(root, sub)
+        for dirpath, _dirs, files in os.walk(base):
+            if "__pycache__" in dirpath:
+                continue
+            for fname in files:
+                if not fname.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, fname)
+                with open(path, encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read(), filename=path)
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        value = node.value
+                        if value.startswith("ctrl-") and len(value) == len("ctrl-") + 1:
+                            names.add(value)
+    return names
+
+
+def test_every_ctrl_key_used_by_ui_can_be_produced_by_the_parser():
+    """UI 用到的每个 ctrl-* 键名，解析层都必须产得出。
+
+    Ctrl-B 曾经就是反例：UI 的 4 处 ``ctrl-b`` 分支永远进不去，
+    因为 ``_CTRL_KEYS`` 里没有 ``2: "ctrl-b"``。
+    """
+    from ncm_player import keys
+
+    producible = set(keys._CTRL_KEYS.values())
+    used = _collect_ctrl_names_used_by_ui()
+    assert used, "扫描失败：没收集到任何 ctrl-* 键名，断言会变成空转"
+
+    missing = used - producible
+    assert not missing, (
+        "UI 层引用了 %s，但解析层产不出来 —— "
+        "这些分支是永远进不去的死代码，请在 keys._CTRL_KEYS 里补上对应字节"
+        % (sorted(missing),)
+    )
+
+
+def test_ctrl_key_table_entries_all_round_trip():
+    """映射表里的每一条都要能真的解析出对应的键名。
+
+    防止「表里写了、解析逻辑却走不到」的半截实现。
+    """
+    from ncm_player import keys
+
+    for byte, name in keys._CTRL_KEYS.items():
+        events, rest = parse_input(bytes([byte]))
+        assert [(e.kind, e.name) for e in events] == [("key", name)], (
+            "字节 %d 应当解析成 %s" % (byte, name)
+        )
+        assert rest == b""
+
+
 # -- 评论页：进了发表输入态要能退出来 --------------------------------------
 
 def _make_ui():
@@ -333,3 +422,56 @@ def test_other_fullscreen_views_accept_esc(name):
     ui.handle_events([KeyEvent("key", name=name)])
     assert app.secret_active is False
     assert app.secret_buf == ""
+
+
+# -- Ctrl-B：UI 层那四处处理终于进得去了 ---------------------------------
+
+def test_ctrl_b_opens_browse_from_normal_view():
+    """普通视图按 Ctrl-B → 进入全屏浏览并定位到输出开头。"""
+    app, ui = _make_ui()
+    app.println("第一行")
+    app.println("第二行")
+    app.println("第三行")
+
+    ui.handle_events([KeyEvent("key", name="ctrl-b")])
+    assert app.browse is True
+    assert app.browse_offset == 0
+
+
+def test_ctrl_b_closes_browse_view():
+    """浏览视图按 Ctrl-B → 关闭浏览。"""
+    app, ui = _make_ui()
+    app.browse = True
+    app.browse_offset = 5
+
+    ui.handle_events([KeyEvent("key", name="ctrl-b")])
+    assert app.browse is False
+
+
+def test_ctrl_b_closes_qr_view():
+    """二维码视图按 Ctrl-B → 关闭视图。"""
+    app, ui = _make_ui()
+    app.qr_active = True
+
+    ui.handle_events([KeyEvent("key", name="ctrl-b")])
+    assert app.qr_active is False
+
+
+def test_ctrl_b_closes_comment_view():
+    """评论视图按 Ctrl-B → 关闭视图。"""
+    app, ui = _make_ui()
+    app.cm_active = True
+
+    ui.handle_events([KeyEvent("key", name="ctrl-b")])
+    assert app.cm_active is False
+
+
+def test_ctrl_b_is_produced_end_to_end_from_raw_bytes():
+    """从原始字节一路走到 UI：0x02 → ctrl-b 事件 → 进入浏览。"""
+    app, ui = _make_ui()
+    app.println("输出内容")
+
+    events, rest = parse_input(b"\x02")
+    assert rest == b""
+    ui.handle_events(events)
+    assert app.browse is True
