@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import threading
 import time
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from ..ansi import center_ansi
 from ..client import ApiError, NetworkError, friendly_code_message
@@ -213,6 +213,191 @@ def do_sms_login(app: Application, phone: str, code: str,
         app.println(t('    提示：可能需要图形验证码或触发了风控，可稍后再试，或改用 login qr / login cookie'), "gray")
 
 
+# --------------------------------------------------------------------------
+# cmd_login 的零件
+#
+# 命令本身只做一件事：判断子命令并分发。
+# 每种登录方式各是一个独立的小函数，行为与拆分前**逐字一致**。
+# --------------------------------------------------------------------------
+
+#: 国际区号表（``+852…`` 这类号码用它拆出国家码）
+#: 按长度从长到短匹配，先匹配到的即为国家码。
+_LOGIN_COUNTRY_CODES = (
+    "888", "886", "853", "852", "850", "880", "856", "855",
+    "81", "82", "84", "65", "60", "62", "63", "64", "66", "67",
+    "90", "91", "92", "93", "94", "95", "96", "97", "98", "99",
+    "7", "20", "27", "30", "31", "32", "33", "34", "35", "36",
+    "37", "38", "39", "40", "41", "42", "43", "44", "45", "46",
+    "47", "48", "49", "50", "51", "52", "53", "54", "55", "56",
+    "57", "58", "59", "211", "212", "213", "216", "218", "220",
+    "221", "222", "223", "224", "225", "226", "227", "228", "229",
+    "230", "231", "232", "233", "234", "235", "236", "237", "238",
+    "239", "240", "241", "242", "243", "244", "245", "246", "247",
+    "248", "249", "250", "251", "252", "253", "254", "255", "256",
+    "257", "258", "260", "261", "262", "263", "264", "265", "266",
+    "267", "268", "269", "290", "291", "297", "298", "299", "358",
+    "370", "371", "372", "373", "374", "375", "376", "377", "378",
+    "380", "381", "382", "383", "385", "386", "387", "389", "580",
+    "590", "591", "592", "593", "594", "595", "596", "597", "598",
+    "599", "672", "673", "674", "675", "676", "677", "678", "679",
+    "680", "681", "682", "683", "685", "686", "687", "688", "689",
+    "690", "691", "692", "851", "8531", "855", "856", "880", "881",
+    "882", "883", "886", "888", "960", "961", "962", "963", "964",
+    "965", "966", "967", "968", "970", "971", "972", "973", "974",
+    "975", "976", "977", "979", "991", "992", "993", "994", "995",
+    "996", "998", "977",
+)
+
+
+def _login_qr(app: Application) -> None:
+    """扫码登录：开一个新轮询，取代上一次。"""
+    app.qr_poll_id += 1              # 取代上一次轮询
+    threading.Thread(target=start_qr_login, args=(app, app.qr_poll_id),
+                     daemon=True).start()
+
+
+def _split_country_code(app: Application,
+                        phone: str) -> Optional[Tuple[str, str]]:
+    """把 ``+85212345678`` 拆成 ``("852", "12345678")``。
+
+    识别不出国家码时给出提示并返回 ``None``。
+    """
+    digits = phone[1:]
+    matched = None
+    for cc in sorted(_LOGIN_COUNTRY_CODES, key=len, reverse=True):
+        if digits.startswith(cc) and len(digits) - len(cc) >= 5:
+            matched = cc
+            break
+    if matched is None:
+        app.error(t('无法识别国家码：请只填数字手机号（默认 +86），或使用 login qr / login cookie'))
+        return None
+    return matched, digits[len(matched):]
+
+
+def _prompt_sms_code(app: Application, phone: str, country: str) -> None:
+    """没直接给验证码：先发短信，再在程序内输入收到的验证码。"""
+    def on_code(received: str) -> None:
+        received = received.strip()
+        if not received:
+            app.warn(t('已取消输入验证码'))
+            return
+        if not received.isdigit():
+            app.error(t('验证码应为数字，请重新 login sms <手机号>'))
+            return
+        app.run_job(t('短信登录'),
+                    lambda: do_sms_login(app, phone, received))
+
+    def do_send() -> None:
+        try:
+            res = app.api.send_captcha(phone, ctcode=country)
+        except ApiError as exc:
+            app.error(t('发送验证码失败：{_exc_message}', _exc_message=exc.message))
+            return
+        except Exception as exc:      # noqa: BLE001
+            app.error(t('发送验证码失败：{exc}', exc=exc))
+            return
+        if res.get("code") != 200:
+            app.error(t('发送验证码失败：') + friendly_code_message(
+                res.get("code"), str(res.get("message") or res.get("msg") or "")))
+            return
+        app.ok(t('验证码已发送，请查收短信'))
+        prompt_secret(app, t('请输入短信验证码：'), on_code, secure=False)
+
+    app.run_job(t('发送验证码'), do_send)
+
+
+def _login_sms(app: Application, args: List[str]) -> None:
+    """短信验证码登录。"""
+    phone = args[1].strip() if len(args) > 1 else ""
+    code = args[2].strip() if len(args) > 2 else ""
+    if not phone:
+        app.error(t('用法：login sms <手机号> [验证码]'))
+        app.println(t('    不带验证码时会先发送短信，然后在程序内输入收到的验证码完成登录'), "gray")
+        app.println(t('    国家码默认 86；如需其它国家码请用 +区号 手机号（如 +852…）'), "gray")
+        return
+    country = "86"
+    if phone.startswith("+"):
+        parts = _split_country_code(app, phone)
+        if parts is None:
+            return
+        country, phone = parts
+    if not phone.isdigit() or not (5 <= len(phone) <= 15):
+        app.error(t('手机号格式不对：{phone}（请只填数字）', phone=phone))
+        return
+    if code:
+        app.run_job(t('短信登录'),
+                    lambda: do_sms_login(app, phone, code, country))
+        return
+    _prompt_sms_code(app, phone, country)
+
+
+def _login_cookie(app: Application, args: List[str]) -> None:
+    """导入浏览器里已登录的凭证。"""
+    token = " ".join(args[1:]).strip()
+    if token == "-":
+        # 从标准输入读（密码管理器 / 管道喂进来，不进 shell 历史）
+        token = read_credential_line()
+        if not token:
+            app.error(t('没有从标准输入读到凭证'))
+            return
+    if not token:
+        # 优先用环境变量：NCM_MUSIC_U='...' sharkwave
+        token = credential_from_env()
+        if token:
+            app.info(t('已从环境变量 NCM_MUSIC_U 读取凭证'))
+        else:
+            # 都没有 → 先说明怎么拿，再掩码输入（不回显、不进历史）
+            app.println(t('    浏览器登录 music.163.com 后按 F12 →应用/存储 → Cookie → 复制 MUSIC_U 的值（可连 __csrf 一起整段粘贴）'), "gray")
+            app.println(t('    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录'), "gray")
+
+            def on_token(value: str) -> None:
+                value = value.strip()
+                if not value:
+                    app.warn(t('已取消输入凭证'))
+                    return
+                app.run_job(t('导入 Cookie'),
+                            lambda: import_browser_cookie(app, value))
+            prompt_secret(app, t('请粘贴 MUSIC_U：'), on_token, secure=True)
+            return
+    app.run_job(t('导入 Cookie'), lambda: import_browser_cookie(app, token))
+
+
+def _login_password(app: Application, args: List[str],
+                    email_mode: bool = False) -> None:
+    """手机号 + 密码（``email_mode=False``）或邮箱 + 密码登录。"""
+    if len(args) < 2:
+        if email_mode:
+            app.error(t('用法：login email <邮箱>'))
+        else:
+            app.error(t('用法：login pass <手机号>　（密码将在下一步安全输入）'))
+        return
+    account = args[1]
+
+    def done(pwd: str) -> None:
+        if not pwd:
+            app.warn(t('已取消登录'))
+            return
+
+        def work() -> None:
+            if email_mode:
+                res = app.api.login_email(account, pwd)
+            else:
+                res = app.api.login_cellphone(account, pwd)
+            if res.get("code") == 200:
+                app.ok(t('登录成功！'))
+                app.api.save_cookies()
+                app.run_job(t('读取账号'), app._load_profile_quiet)
+            else:
+                app.error(friendly_code_message(res.get("code"),
+                                                str(res.get("message") or res.get("msg") or "")))
+        app.run_job(t('登录'), work)
+
+    if email_mode:
+        prompt_secret(app, t('邮箱登录 · 请输入密码：'), done)
+    else:
+        prompt_secret(app, t('手机号登录 · 请输入密码：'), done)
+
+
 @command("login", t('登录（扫码 / 短信验证码 / 密码 / 邮箱 / Cookie）'),
          t('login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]'),
          aliases=("登录",),
@@ -249,167 +434,29 @@ def do_sms_login(app: Application, phone: str, code: str,
          ],
          see_also=["logout", "me", "mine", "likes"])
 def cmd_login(app: Application, args: List[str], raw: str) -> None:
+    """login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]
+
+    这里只做一件事：判断子命令并分发；
+    每种登录方式的实现都在下面那些小函数里（行为与拆分前逐字一致）。
+    """
     if app.api.logged_in and not args:
         app.warn(t('已经登录过了（先 logout 可退出当前账号）'))
         return
     mode = args[0].lower() if args else "qr"
     if mode in ("qr", "scan", t('扫码'), "qrcode"):
-        app.qr_poll_id += 1              # 取代上一次轮询
-        threading.Thread(target=start_qr_login, args=(app, app.qr_poll_id),
-                         daemon=True).start()
+        _login_qr(app)
         return
     if mode in ("sms", "code", t('验证码'), t('短信')):
-        phone = args[1].strip() if len(args) > 1 else ""
-        code = args[2].strip() if len(args) > 2 else ""
-        if not phone:
-            app.error(t('用法：login sms <手机号> [验证码]'))
-            app.println(t('    不带验证码时会先发送短信，然后在程序内输入收到的验证码完成登录'), "gray")
-            app.println(t('    国家码默认 86；如需其它国家码请用 +区号 手机号（如 +852…）'), "gray")
-            return
-        country = "86"
-        if phone.startswith("+"):
-            digits = phone[1:]
-            known = (
-                "888", "886", "853", "852", "850", "880", "856", "855",
-                "81", "82", "84", "65", "60", "62", "63", "64", "66", "67",
-                "90", "91", "92", "93", "94", "95", "96", "97", "98", "99",
-                "7", "20", "27", "30", "31", "32", "33", "34", "35", "36",
-                "37", "38", "39", "40", "41", "42", "43", "44", "45", "46",
-                "47", "48", "49", "50", "51", "52", "53", "54", "55", "56",
-                "57", "58", "59", "211", "212", "213", "216", "218", "220",
-                "221", "222", "223", "224", "225", "226", "227", "228", "229",
-                "230", "231", "232", "233", "234", "235", "236", "237", "238",
-                "239", "240", "241", "242", "243", "244", "245", "246", "247",
-                "248", "249", "250", "251", "252", "253", "254", "255", "256",
-                "257", "258", "260", "261", "262", "263", "264", "265", "266",
-                "267", "268", "269", "290", "291", "297", "298", "299", "358",
-                "370", "371", "372", "373", "374", "375", "376", "377", "378",
-                "380", "381", "382", "383", "385", "386", "387", "389", "580",
-                "590", "591", "592", "593", "594", "595", "596", "597", "598",
-                "599", "672", "673", "674", "675", "676", "677", "678", "679",
-                "680", "681", "682", "683", "685", "686", "687", "688", "689",
-                "690", "691", "692", "851", "8531", "855", "856", "880", "881",
-                "882", "883", "886", "888", "960", "961", "962", "963", "964",
-                "965", "966", "967", "968", "970", "971", "972", "973", "974",
-                "975", "976", "977", "979", "991", "992", "993", "994", "995",
-                "996", "998", "977",
-            )
-            matched = None
-            for cc in sorted(known, key=len, reverse=True):
-                if digits.startswith(cc) and len(digits) - len(cc) >= 5:
-                    matched = cc
-                    break
-            if matched is None:
-                app.error(t('无法识别国家码：请只填数字手机号（默认 +86），或使用 login qr / login cookie'))
-                return
-            country, phone = matched, digits[len(matched):]
-        if not phone.isdigit() or not (5 <= len(phone) <= 15):
-            app.error(t('手机号格式不对：{phone}（请只填数字）', phone=phone))
-            return
-        if code:
-            app.run_job(t('短信登录'),
-                        lambda: do_sms_login(app, phone, code, country))
-            return
-
-        def on_code(received: str) -> None:
-            received = received.strip()
-            if not received:
-                app.warn(t('已取消输入验证码'))
-                return
-            if not received.isdigit():
-                app.error(t('验证码应为数字，请重新 login sms <手机号>'))
-                return
-            app.run_job(t('短信登录'),
-                        lambda: do_sms_login(app, phone, received))
-
-        def do_send() -> None:
-            try:
-                res = app.api.send_captcha(phone, ctcode=country)
-            except ApiError as exc:
-                app.error(t('发送验证码失败：{_exc_message}', _exc_message=exc.message))
-                return
-            except Exception as exc:      # noqa: BLE001
-                app.error(t('发送验证码失败：{exc}', exc=exc))
-                return
-            if res.get("code") != 200:
-                app.error(t('发送验证码失败：') + friendly_code_message(
-                    res.get("code"), str(res.get("message") or res.get("msg") or "")))
-                return
-            app.ok(t('验证码已发送，请查收短信'))
-            prompt_secret(app, t('请输入短信验证码：'), on_code, secure=False)
-
-        app.run_job(t('发送验证码'), do_send)
+        _login_sms(app, args)
         return
     if mode in ("cookie", "cookies", "token", t('凭证')):
-        token = " ".join(args[1:]).strip()
-        if token == "-":
-            # 从标准输入读（密码管理器 / 管道喂进来，不进 shell 历史）
-            token = read_credential_line()
-            if not token:
-                app.error(t('没有从标准输入读到凭证'))
-                return
-        if not token:
-            # 优先用环境变量：NCM_MUSIC_U='...' sharkwave
-            token = credential_from_env()
-            if token:
-                app.info(t('已从环境变量 NCM_MUSIC_U 读取凭证'))
-            else:
-                # 都没有 → 先说明怎么拿，再掩码输入（不回显、不进历史）
-                app.println(t('    浏览器登录 music.163.com 后按 F12 →应用/存储 → Cookie → 复制 MUSIC_U 的值（可连 __csrf 一起整段粘贴）'), "gray")
-                app.println(t('    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录'), "gray")
-
-                def on_token(value: str) -> None:
-                    value = value.strip()
-                    if not value:
-                        app.warn(t('已取消输入凭证'))
-                        return
-                    app.run_job(t('导入 Cookie'),
-                                lambda: import_browser_cookie(app, value))
-                prompt_secret(app, t('请粘贴 MUSIC_U：'), on_token, secure=True)
-                return
-        app.run_job(t('导入 Cookie'), lambda: import_browser_cookie(app, token))
+        _login_cookie(app, args)
         return
     if mode in ("pass", "phone", "password", t('手机'), t('密码')):
-        if len(args) < 2:
-            app.error(t('用法：login pass <手机号>\u3000（密码将在下一步安全输入）'))
-            return
-        phone = args[1]
-        def done(pwd: str) -> None:
-            if not pwd:
-                app.warn(t('已取消登录'))
-                return
-            def work() -> None:
-                res = app.api.login_cellphone(phone, pwd)
-                if res.get("code") == 200:
-                    app.ok(t('登录成功！'))
-                    app.api.save_cookies()
-                    app.run_job(t('读取账号'), app._load_profile_quiet)
-                else:
-                    app.error(friendly_code_message(res.get("code"),
-                                                    str(res.get("message") or res.get("msg") or "")))
-            app.run_job(t('登录'), work)
-        prompt_secret(app, t('手机号登录 · 请输入密码：'), done)
+        _login_password(app, args)
         return
     if mode in ("email", t('邮箱')):
-        if len(args) < 2:
-            app.error(t('用法：login email <邮箱>'))
-            return
-        email = args[1]
-        def done_email(pwd: str) -> None:
-            if not pwd:
-                app.warn(t('已取消登录'))
-                return
-            def work() -> None:
-                res = app.api.login_email(email, pwd)
-                if res.get("code") == 200:
-                    app.ok(t('登录成功！'))
-                    app.api.save_cookies()
-                    app.run_job(t('读取账号'), app._load_profile_quiet)
-                else:
-                    app.error(friendly_code_message(res.get("code"),
-                                                    str(res.get("message") or res.get("msg") or "")))
-            app.run_job(t('登录'), work)
-        prompt_secret(app, t('邮箱登录 · 请输入密码：'), done_email)
+        _login_password(app, args, email_mode=True)
         return
     app.error(t('用法：login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]'))
     app.println(t('    详情见 help login'), "gray")

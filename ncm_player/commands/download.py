@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from ..audio import default_download_dir, ensure_writable_dir
 from ..downloader import DownloadManager
@@ -146,6 +146,159 @@ def _download_album_command(app: Application, manager: DownloadManager,
     app.error(t('当前没有打开专辑：先 album <序号|专辑ID>，或直接 download al <序号|专辑ID>'))
 
 
+# --------------------------------------------------------------------------
+# cmd_download 的零件
+#
+# 命令本身只做三件事：解析选项 → 准备下载器 → 按目标分发。
+# 每种目标各是一个独立的小函数，行为与拆分前**逐字一致**。
+# --------------------------------------------------------------------------
+
+def _parse_download_options(app: Application,
+                            args: List[str],
+                            ) -> Optional[Tuple[str, bool, bool, List[str]]]:
+    """摘出选项，剩下的是位置参数（目标）。
+
+    返回 ``(音质, 要封面, 要歌词, 位置参数)``；选项有误时给出提示并返回
+    ``None``（调用方直接返回即可）。
+    """
+    quality = str(app.cfg.get("quality", "exhigh"))
+    want_cover = True
+    want_lyric = False
+    rest: List[str] = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        low = tok.lower()
+        if low in ("-q", "--quality"):
+            if i + 1 >= len(args):
+                app.error(t('用法：download ... -q <音质>'))
+                app.println(t('    可选：') + list_sep().join(DOWNLOAD_QUALITIES), "gray")
+                return None
+            quality = args[i + 1].lower()
+            i += 2
+            continue
+        if low.startswith("--quality="):
+            quality = low.split("=", 1)[1]
+            i += 1
+            continue
+        if low in ("-l", "--lyric"):
+            want_lyric = True
+            i += 1
+            continue
+        if low == "--no-cover":
+            want_cover = False
+            i += 1
+            continue
+        rest.append(tok)
+        i += 1
+
+    if not reject_unknown_value(app, quality, DOWNLOAD_QUALITIES, t('音质')):
+        return None
+    return quality, want_cover, want_lyric, rest
+
+
+def _make_download_manager(app: Application, quality: str, want_cover: bool,
+                           want_lyric: bool) -> Optional[DownloadManager]:
+    """检查下载目录可不可写，然后建下载器。目录不可用时给出提示并返回 None。"""
+    directory = app.download_dir
+    try:
+        ensure_writable_dir(directory)
+    except OSError as exc:
+        app.error(t('下载目录不可写：{directory}（{exc}）', directory=directory, exc=exc))
+        app.info(t('可用 download dir <路径> 指定其它目录'))
+        return None
+    return DownloadManager(app, directory, quality,
+                           cover=want_cover, lyric=want_lyric)
+
+
+def _download_current_song(app: Application, manager: DownloadManager) -> None:
+    """下载当前正在播放的那一首。"""
+    current = app.engine.current
+    if not current:
+        app.error(t('当前没有正在播放的歌曲（先 play ...）'))
+        return
+    song = current
+    app.busy = t('下载 {_song_name}…', _song_name=song.name)
+    app.run_job(t('下载'),
+                lambda: manager.download_many([song], song.display()))
+
+
+def _download_all_songs(app: Application, manager: DownloadManager) -> None:
+    """下载当前列表（搜索结果 / 歌单 / 专辑 / 队列）的全部歌曲。"""
+    res = app.results
+    if res is not None and res.kind == "playlist" and res.items:
+        app.error(t('当前是歌单列表：请用 download pl <序号|歌单ID> 下载整个歌单'))
+        return
+    if res is not None and res.kind == "album" and res.items:
+        app.error(t('当前是专辑列表：请用 download al <序号|专辑ID> 下载整张专辑'))
+        return
+    songs, from_results = song_context(app)
+    if not songs:
+        app.error(t('当前列表和播放队列都是空的'))
+        return
+    # 当前上下文是已打开的歌单 / 专辑：落到同名子目录
+    subdir = ""
+    cover_url = ""
+    title = (str(res.query) if from_results and res and res.query
+             else str(app.engine.queue_source or t('当前列表')))
+    if from_results and res is not None:
+        if app.pl_meta and res.query == app.pl_meta[1]:
+            subdir, cover_url = app.pl_meta[1], app.pl_meta[2]
+        elif app.al_meta and res.query == app.al_meta[1]:
+            subdir, cover_url = app.al_meta[1], app.al_meta[2]
+    app.busy = t('下载 {_len_songs_} 首…', _len_songs_=len(songs))
+    app.run_job(t('下载'),
+                lambda: manager.download_many(list(songs), title,
+                                              subdir=subdir,
+                                              cover_url=cover_url))
+
+
+def _download_song_by_id(app: Application, manager: DownloadManager,
+                         song_id: int) -> None:
+    """按网易云歌曲 ID 下载单曲。"""
+    app.busy = t('下载歌曲…')
+
+    def job_by_id() -> None:
+        songs = app.api.song_detail([song_id])
+        if not songs:
+            app.error(t('找不到歌曲 {song_id}', song_id=song_id))
+            return
+        manager.download_many([songs[0]], songs[0].display())
+
+    app.run_job(t('下载'), job_by_id)
+
+
+def _download_song_by_index(app: Application, manager: DownloadManager,
+                            idx: int) -> None:
+    """下载当前列表里的第 N 首。"""
+    songs, _from_results = song_context(app)
+    if not songs:
+        app.error(t('当前没有可下载的列表，先 search 或 play'))
+        return
+    if not 1 <= idx <= len(songs):
+        app.error(t('序号超出范围（1-{_len_songs_}）', _len_songs_=len(songs)))
+        return
+    song = songs[idx - 1]
+    app.busy = t('下载 {_song_name}…', _song_name=song.name)
+    app.run_job(t('下载'),
+                lambda: manager.download_many([song], song.display()))
+
+
+def _download_by_keyword(app: Application, manager: DownloadManager,
+                         keyword: str) -> None:
+    """按关键词搜索并下载第一条结果。"""
+    app.busy = t('搜索并下载「{keyword}」…', keyword=keyword)
+
+    def job_by_keyword() -> None:
+        res = app.api.search(keyword, "song", limit=1)
+        if not res.items:
+            app.error(t('没有搜到「{keyword}」', keyword=keyword))
+            return
+        manager.download_many([res.items[0]], res.items[0].display())
+
+    app.run_job(t('下载'), job_by_keyword)
+
+
 # download 的音质可选值（与 quality 命令保持一致）
 DOWNLOAD_QUALITIES = ("lower", "standard", "higher", "exhigh", "hires",
                       "lossless")
@@ -200,106 +353,36 @@ _DOWNLOAD_USAGE = (
          ],
          see_also=["quality", "play", "pl", "album", "list"])
 def cmd_download(app: Application, args: List[str], raw: str) -> None:
-    # 1) 先摘出选项，剩下的是位置参数（目标）
-    quality = str(app.cfg.get("quality", "exhigh"))
-    want_cover = True
-    want_lyric = False
-    rest: List[str] = []
-    i = 0
-    while i < len(args):
-        tok = args[i]
-        low = tok.lower()
-        if low in ("-q", "--quality"):
-            if i + 1 >= len(args):
-                app.error(t('用法：download ... -q <音质>'))
-                app.println(t('    可选：') + list_sep().join(DOWNLOAD_QUALITIES), "gray")
-                return
-            quality = args[i + 1].lower()
-            i += 2
-            continue
-        if low.startswith("--quality="):
-            quality = low.split("=", 1)[1]
-            i += 1
-            continue
-        if low in ("-l", "--lyric"):
-            want_lyric = True
-            i += 1
-            continue
-        if low == "--no-cover":
-            want_cover = False
-            i += 1
-            continue
-        rest.append(tok)
-        i += 1
+    """download [目标] [-q <音质>] [-l] [--no-cover]
 
-    if not reject_unknown_value(app, quality, DOWNLOAD_QUALITIES, t('音质')):
+    这里只做三件事：解析选项 → 准备下载器 → 按目标分发；
+    每种目标的实现都在下面那些小函数里（行为与拆分前逐字一致）。
+    """
+    parsed = _parse_download_options(app, args)
+    if parsed is None:
         return
+    quality, want_cover, want_lyric, rest = parsed
 
     if rest and rest[0].lower() in ("dir", "path", "folder", "directory",
                                     t('目录'), t('文件夹')):
         _download_dir_command(app, rest[1:])
         return
 
-    directory = app.download_dir
-    try:
-        ensure_writable_dir(directory)
-    except OSError as exc:
-        app.error(t('下载目录不可写：{directory}（{exc}）', directory=directory, exc=exc))
-        app.info(t('可用 download dir <路径> 指定其它目录'))
+    manager = _make_download_manager(app, quality, want_cover, want_lyric)
+    if manager is None:
         return
-    manager = DownloadManager(app, directory, quality,
-                              cover=want_cover, lyric=want_lyric)
 
     if not rest:
-        current = app.engine.current
-        if not current:
-            app.error(t('当前没有正在播放的歌曲（先 play ...）'))
-            return
-        song = current
-        app.busy = t('下载 {_song_name}…', _song_name=song.name)
-        app.run_job(t('下载'),
-                    lambda: manager.download_many([song], song.display()))
+        _download_current_song(app, manager)
         return
 
     token = rest[0].lower()
     if token in ("current", "song", "now", t('当前'), t('本曲')):
-        current = app.engine.current
-        if not current:
-            app.error(t('当前没有正在播放的歌曲（先 play ...）'))
-            return
-        song = current
-        app.busy = t('下载 {_song_name}…', _song_name=song.name)
-        app.run_job(t('下载'),
-                    lambda: manager.download_many([song], song.display()))
+        _download_current_song(app, manager)
         return
 
     if token in ("all", t('全部'), "*", "queue", "list", t('队列')):
-        res = app.results
-        if res is not None and res.kind == "playlist" and res.items:
-            app.error(t('当前是歌单列表：请用 download pl <序号|歌单ID> 下载整个歌单'))
-            return
-        if res is not None and res.kind == "album" and res.items:
-            app.error(t('当前是专辑列表：请用 download al <序号|专辑ID> 下载整张专辑'))
-            return
-        songs, from_results = song_context(app)
-        if not songs:
-            app.error(t('当前列表和播放队列都是空的'))
-            return
-        # 当前上下文是已打开的歌单 / 专辑：落到同名子目录
-        subdir = ""
-        cover_url = ""
-        title = (str(res.query) if from_results and res and res.query
-                 else str(app.engine.queue_source or t('当前列表')))
-        if from_results and res is not None:
-            if app.pl_meta and res.query == app.pl_meta[1]:
-                subdir, cover_url = app.pl_meta[1], app.pl_meta[2]
-            elif app.al_meta and res.query == app.al_meta[1]:
-                subdir, cover_url = app.al_meta[1], app.al_meta[2]
-        app.busy = t('下载 {_len_songs_} 首…', _len_songs_=len(songs))
-        app.run_job(t('下载'),
-                    lambda: manager.download_many(list(songs), title,
-                                                  subdir=subdir,
-                                                  cover_url=cover_url))
+        _download_all_songs(app, manager)
         return
 
     if token in ("pl", "playlist", "playlists", t('歌单')):
@@ -311,32 +394,12 @@ def cmd_download(app: Application, args: List[str], raw: str) -> None:
         return
 
     if _big_id(rest[0]):
-        song_id = int(rest[0])
-        app.busy = t('下载歌曲…')
-
-        def job_by_id() -> None:
-            songs = app.api.song_detail([song_id])
-            if not songs:
-                app.error(t('找不到歌曲 {song_id}', song_id=song_id))
-                return
-            manager.download_many([songs[0]], songs[0].display())
-
-        app.run_job(t('下载'), job_by_id)
+        _download_song_by_id(app, manager, int(rest[0]))
         return
 
     idx = _parse_pos(rest[0])
     if idx is not None:
-        songs, _from_results = song_context(app)
-        if not songs:
-            app.error(t('当前没有可下载的列表，先 search 或 play'))
-            return
-        if not 1 <= idx <= len(songs):
-            app.error(t('序号超出范围（1-{_len_songs_}）', _len_songs_=len(songs)))
-            return
-        song = songs[idx - 1]
-        app.busy = t('下载 {_song_name}…', _song_name=song.name)
-        app.run_job(t('下载'),
-                    lambda: manager.download_many([song], song.display()))
+        _download_song_by_index(app, manager, idx)
         return
 
     # 关键词：搜索并下载第一首
@@ -344,13 +407,4 @@ def cmd_download(app: Application, args: List[str], raw: str) -> None:
     if not keyword:
         app.error(t('用法：') + _DOWNLOAD_USAGE)
         return
-    app.busy = t('搜索并下载「{keyword}」…', keyword=keyword)
-
-    def job_by_keyword() -> None:
-        res = app.api.search(keyword, "song", limit=1)
-        if not res.items:
-            app.error(t('没有搜到「{keyword}」', keyword=keyword))
-            return
-        manager.download_many([res.items[0]], res.items[0].display())
-
-    app.run_job(t('下载'), job_by_keyword)
+    _download_by_keyword(app, manager, keyword)
