@@ -5,10 +5,12 @@
 > 本节记录 v1.0.5 发布之后的全部改动。版本号已在 `ncm_player/version.py`
 > （版本号的**唯一真值来源**）升到 `1.0.6`。
 >
-> 本轮共 **10 轮**改动：4 条功能改进、5 个问题修复（P3-16 ~ P3-20）、
-> 1 轮纯重构，以及**一次主题系统重做**。
-> 全部改动**有测试钉住**（pytest **593 passed + 5 skipped**），并逐条做过**反向验证**
+> 本轮共 **11 轮**改动：4 条功能改进、6 个问题修复（P3-16 ~ P3-20 与
+> **Linux 构建冒烟测试崩溃**）、1 轮纯重构、一次**主题系统重做**，
+> 以及一轮**打包修复**。
+> 全部改动**有测试钉住**（pytest **598 passed + 5 skipped**），并逐条做过**反向验证**
 > （把修复拿掉，新测试必须红）。
+> 离线自检 `--selftest` 共 **17 项**。
 
 ### 功能
 
@@ -51,6 +53,45 @@
   用户被诱导**反复重新登录**。现在传输层失败有**自己的异常类型**
   （`client.NetworkError`，是 `ApiError` 的子类），界面明确区分两者；
   扫码登录遇网络抖动会**继续轮询**而不是「扫码登录中断」。
+
+- **Linux 预编译版的构建冒烟测试崩溃（打包修复）**：
+  v1.0.6 的 CI 在 Linux 上打包后跑 `./sharkwave --selftest`，结果**挂了**：
+
+  ```
+  [ERROR] QR code generation and rendering：AttributeError: 'NoneType' object has no attribute 'group'
+  Self-test finished: 15 passed, 1 failed
+  ```
+
+  根因有**两层**，缺一不可：
+
+  1. **CI 的打包命令没带 `--add-data`** —— 主题 JSON 没进产物。
+     运行时主题目录整个找不到，于是**回退到代码里保留的基础单色主题**：
+     程序照常启动，只是**没有颜色** —— 这件事本身是**静默**的，
+     没有报错、没有日志，CI 与用户都不会立刻发现。
+  2. **单色主题下二维码渲染器自相矛盾** —— 它先按「有颜色」把二维码画出来，
+     回头又按「没颜色」把颜色序列剥掉，剩下的是**扫不出来**的半块字符。
+     自检里那条 `assert` 恰好因为打包用了 `--optimize 2` 被**整条删掉**，
+     于是错误以 `AttributeError` 的形式冒出来，而不是一句人话。
+
+  修复：
+
+  * `.github/workflows/release.yml` 的 Linux / macOS 打包命令补上
+    `--add-data "$PWD/ncm_player/theme:ncm_player/theme"`（Windows 档的注释块也补了），
+    源路径写**绝对路径** —— PyInstaller 把相对路径按「spec 所在目录」解析，
+    写相对路径会直接报 `Unable to find ...`；
+  * `theme.Theme.enabled` 改为先解析主题再判断：以前它读的是「还没解析」的空值，
+    同一个对象前后会给出**两个不同的答案**（先 True 后 False）；
+  * `qrcode.render.qr_terminal_lines()` 只认**一份**主题，
+    单色 / 浅色主题**直接放弃渲染**（返回 None，退回打印登录链接），
+    不再画完再剥色；
+  * `selftest.py` 里的 `assert` 全部换成显式抛错的 `_check()` ——
+    打包的 `--optimize 2` 会删掉 `assert`，自检不能因此变成「什么都查不出来」；
+  * 自检新增一项「主题文件可加载」：主题没进产物时**当场报出来**，
+    不再等二维码那一项用一句 `AttributeError` 替它说话。
+
+  已用**真实 PyInstaller 打包**验证：修好的产物 `--selftest` **17 项全过**；
+  拿旧代码 + 旧打包命令复现，**逐字复现** CI 上那条
+  `AttributeError: 'NoneType' object has no attribute 'group'`（15 passed / 1 failed）。
 
 ### 纯重构（**接口与行为一字未变**）
 
@@ -95,6 +136,7 @@
 | **P3-23** | `providers/netease.py::login_status()` 是死代码（CI 扫不到） |
 | **P3-24** | `login sms +852…` 走程序内输入验证码那条路时**国家码丢了** |
 | **P3-25** | 输入光标的**反显**一直没生效（`reverse` / SGR 7 属性缺失） |
+| **P3-26** | **CI 的打包命令与 `tools/build_exe.py` 是两份**，参数各写各的 —— v1.0.6 的 Linux 构建就因为 CI 那份漏了 `--add-data` 而挂了（已修，但**没根治**）。根治办法：让 CI 直接调 `tools/build_exe.py` |
 
 ## v1.0.5
 

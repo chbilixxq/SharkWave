@@ -41,12 +41,26 @@ from .theme import Theme
 # 自检与命令行入口
 # --------------------------------------------------------------------------
 
+def _check(cond: Any, message: str = "") -> None:
+    """自检断言：不成立就抛 ``AssertionError``。
+
+    **这里不能用 ``assert`` 语句** —— 打包时用了 ``--optimize 2``，
+    那会把所有 ``assert`` 整条删掉，自检就变成「什么都查不出来」。
+    所以自检里所有的判据都走这个函数（显式抛错，不受 ``-O`` 影响）。
+
+    失败时的说明文字用**技术性英文**：这些消息只在自检失败时出现，
+    不是界面文案，不进 i18n 目录（`assert_eq` 同理）。
+    """
+    if not cond:
+        raise AssertionError(message or "check failed")
+
+
 def _self_qr_checks() -> None:
     url = "https://music.163.com/login?codekey=test-0000"
     matrix = qr_matrix(url, "L")               # 与渲染器的优先级别保持一致（L 优先）
     size = len(matrix)
-    assert matrix and size == len(matrix[0]), t('QR 矩阵应为方阵')
-    assert 21 <= size <= 177, t('QR 尺寸异常：{size}', size=size)
+    _check(matrix and size == len(matrix[0]), t('QR 矩阵应为方阵'))
+    _check(21 <= size <= 177, t('QR 尺寸异常：{size}', size=size))
     # 三个角的定位图案（7x7 + 分隔带），注意 quiet zone 会带来偏移
     finder = [
         "1111111", "1000001", "1011101", "1011101",
@@ -54,18 +68,18 @@ def _self_qr_checks() -> None:
     ]
     off = next(y for y in range(size) if any(matrix[y]))
     offx = next(x for x in range(size) if matrix[off][x])
-    assert offx == off == 2, t('quiet zone 应为 2，实际 {offx}/{off}', offx=offx, off=off)
+    _check(offx == off == 2, t('quiet zone 应为 2，实际 {offx}/{off}', offx=offx, off=off))
 
     def check_at(ox: int, oy: int) -> None:
         for dy, row in enumerate(finder):
             for dx, ch in enumerate(row):
                 got = matrix[oy + dy][ox + dx]
-                assert got == (ch == "1"), t('定位图案不符 ({_ox___dx},{_oy___dy})', _ox___dx=ox + dx, _oy___dy=oy + dy)
+                _check(got == (ch == "1"), t('定位图案不符 ({_ox___dx},{_oy___dy})', _ox___dx=ox + dx, _oy___dy=oy + dy))
 
     check_at(offx, off)                                   # 左上
     check_at(size - offx - 7, off)                        # 右上
     check_at(offx, size - off - 7)                        # 左下
-    assert not matrix[off + 7][offx + 7], t('定位符分隔带应为浅色')
+    _check(not matrix[off + 7][offx + 7], t('定位符分隔带应为浅色'))
 
     # 终端渲染还原检查：每个字符的上下半块必须与矩阵一致
     class _FakeApp:
@@ -73,46 +87,59 @@ def _self_qr_checks() -> None:
         theme = Theme(enabled=True)
         output_height = 0
     lines = qr_terminal_lines(url, _FakeApp())   # type: ignore[arg-type]
-    assert lines, t('二维码渲染失败')
-    for li, line in enumerate(lines):
+    _check(lines, t('二维码渲染失败'))
+    for li, line in enumerate(lines or []):
         visible = _CSI_RE.sub("", line)
-        assert len(visible) == size, t('渲染宽度不符：{_len_visible_} != {size}', _len_visible_=len(visible), size=size)
+        _check(len(visible) == size, t('渲染宽度不符：{_len_visible_} != {size}', _len_visible_=len(visible), size=size))
         y = li * 2
         for x, ch in enumerate(visible):
-            assert ch == "▀", t('应全部为半块字符')
+            _check(ch == "▀", t('应全部为半块字符'))
             top = matrix[y][x]
             bot = matrix[y + 1][x] if y + 1 < size else top
             m = re.match(r"\x1b\[(\d+);(\d+)m▀", line[x * 9:x * 9 + 9])
-            assert m, t('颜色序列缺失')
-            fg, bg = int(m.group(1)), int(m.group(2))
-            assert (fg == 30) == top, t('上半块颜色不符')
-            assert (bg == 40) == bot, t('下半块颜色不符')
+            _check(m, t('颜色序列缺失'))
+            fg, bg = int(m.group(1)), int(m.group(2))   # type: ignore[union-attr]
+            _check((fg == 30) == top, t('上半块颜色不符'))
+            _check((bg == 40) == bot, t('下半块颜色不符'))
+
+
+def _self_theme_checks() -> None:
+    """离线验证主题文件确实带在程序里（打包漏带 ``--add-data`` 时会在这里露馅）。
+
+    主题目录整个不见了的时候，程序会**回退到单色主题**照常启动 ——
+    也就是说「主题文件没打包进去」在运行时是**静默**的，
+    只有自检能把它抓出来。这也是 CI 冒烟测试必须真的检查它的原因。
+    """
+    spec = Theme(enabled=True).spec
+    _check(not spec.mono, 'theme files are missing: the app would fall back to mono')
+    _check(Theme(enabled=True).enabled, 'theme files are missing: theme looks like mono')
 
 
 def _self_cover_checks() -> None:
     """离线验证封面内嵌：mp3 写 APIC、flac 写 PICTURE、其它格式旁挂。"""
     image = b"\xff\xd8\xff\xe0" + b"COVERIMG" * 64
     audio = bytes((i * 5) & 0xFF for i in range(4096))
-    assert image_mime_from_head(image[:16]) == "image/jpeg"
-    assert image_mime_from_head(b"\x89PNG\r\n\x1a\n") == "image/png"
-    assert image_format_from_head(b"garbage") == ""
+    _check(image_mime_from_head(image[:16]) == "image/jpeg", 'JPEG header not detected')
+    _check(image_mime_from_head(b"\x89PNG\r\n\x1a\n") == "image/png", 'PNG header not detected')
+    _check(image_format_from_head(b"garbage") == "", 'garbage must not yield a format')
 
     with tempfile.TemporaryDirectory() as tmp:
         # 1) 无标签的 mp3：新建 ID3v2.3 并写入 APIC
         p = os.path.join(tmp, "plain.mp3")
         with open(p, "wb") as fh:
             fh.write(b"\xff\xfb\x90\x00" + audio)
-        assert embed_cover(p, "mp3", image) is True
+        _check(embed_cover(p, "mp3", image) is True, 'mp3 cover embed failed')
         ver, _flags, frames, rest = _id3_read(p)
-        assert ver == 3, ver
-        assert [f[0] for f in frames] == [b"APIC"], frames
-        assert rest[:4] == b"\xff\xfb\x90\x00" and len(rest) == len(audio) + 4
-        assert image in frames[0][2]
+        _check(ver == 3, 'mp3 tag version != 3: %r' % (ver,))
+        _check([f[0] for f in frames] == [b"APIC"], 'mp3 frames wrong: %r' % (frames,))
+        _check(rest[:4] == b"\xff\xfb\x90\x00" and len(rest) == len(audio) + 4,
+               'mp3 audio payload was modified')
+        _check(image in frames[0][2], 'mp3 cover payload wrong')
         # 重复写入应替换旧 APIC，而不是叠加
-        assert embed_cover(p, "mp3", image) is True
+        _check(embed_cover(p, "mp3", image) is True, 'mp3 re-embed failed')
         _v, _f, frames2, rest2 = _id3_read(p)
-        assert [f[0] for f in frames2] == [b"APIC"]
-        assert len(rest2) == len(rest)
+        _check([f[0] for f in frames2] == [b"APIC"], 'mp3 frames wrong after re-embed')
+        _check(len(rest2) == len(rest), 'mp3 payload length changed after re-embed')
 
         # 2) 已有 ID3v2.4 标签的 mp3：保留原有帧
         p2 = os.path.join(tmp, "tagged.mp3")
@@ -120,18 +147,18 @@ def _self_cover_checks() -> None:
         with open(p2, "wb") as fh:
             fh.write(b"ID3\x04\x00\x00" + _syncsafe(len(body)) + body
                      + b"\xff\xfb\x90\x00" + audio)
-        assert embed_cover(p2, "mp3", image) is True
+        _check(embed_cover(p2, "mp3", image) is True, 'tagged mp3 embed failed')
         ver2, _f2, frames3, rest3 = _id3_read(p2)
-        assert ver2 == 4
-        assert [f[0] for f in frames3] == [b"TSSE", b"APIC"], frames3
-        assert rest3[:4] == b"\xff\xfb\x90\x00"
+        _check(ver2 == 4, 'tagged mp3 version was changed')
+        _check([f[0] for f in frames3] == [b"TSSE", b"APIC"], 'tagged mp3 frames wrong: %r' % (frames,))
+        _check(rest3[:4] == b"\xff\xfb\x90\x00", 'tagged mp3 audio header changed')
 
         # 3) 带 unsynchronisation 标志的标签：拒绝改写，交给调用方旁挂
         p3 = os.path.join(tmp, "unsync.mp3")
         with open(p3, "wb") as fh:
             fh.write(b"ID3\x04\x00\x80" + _syncsafe(len(body)) + body
                      + b"\xff\xfb\x90\x00" + audio)
-        assert embed_cover(p3, "mp3", image) is False
+        _check(embed_cover(p3, "mp3", image) is False, 'unsynchronised tag must not be rewritten')
 
         # 4) flac：写入 type=6 的 PICTURE 块，STREAMINFO 仍排第一
         p4 = os.path.join(tmp, "a.flac")
@@ -139,22 +166,23 @@ def _self_cover_checks() -> None:
         with open(p4, "wb") as fh:
             fh.write(b"fLaC" + bytes([0x80]) + len(streaminfo).to_bytes(3, "big")
                      + streaminfo + b"\xff\xf8" + audio)
-        assert embed_cover(p4, "flac", image) is True
+        _check(embed_cover(p4, "flac", image) is True, 'flac cover embed failed')
         blocks, rest4 = _flac_read(p4)
-        assert [b[0] for b in blocks] == [0, 6], blocks
-        assert image in blocks[-1][1]
-        assert rest4[:2] == b"\xff\xf8" and len(rest4) == len(audio) + 2
-        assert embed_cover(p4, "flac", image) is True
+        _check([b[0] for b in blocks] == [0, 6], 'flac block order wrong: %r' % (blocks,))
+        _check(image in blocks[-1][1], 'flac cover payload wrong')
+        _check(rest4[:2] == b"\xff\xf8" and len(rest4) == len(audio) + 2,
+               'flac audio payload was modified')
+        _check(embed_cover(p4, "flac", image) is True, 'flac re-embed failed')
         blocks2, _r = _flac_read(p4)
-        assert [b[0] for b in blocks2] == [0, 6], t('重复写入不应叠加 PICTURE 块')
+        _check([b[0] for b in blocks2] == [0, 6], t('重复写入不应叠加 PICTURE 块'))
 
         # 5) 不支持内嵌的格式返回 False
         p5 = os.path.join(tmp, "a.m4a")
         with open(p5, "wb") as fh:
             fh.write(b"\x00\x00\x00\x20ftypM4A " + audio)
         for fmt in ("m4a", "aac", "ogg", "wav"):
-            assert embed_cover(p5, fmt, image) is False, fmt
-    assert COVER_EMBEDDABLE == ("mp3", "flac")
+            _check(embed_cover(p5, fmt, image) is False, '%s must not be embedded' % (fmt,))
+    _check(COVER_EMBEDDABLE == ("mp3", "flac"), 'COVER_EMBEDDABLE table wrong')
 
 
 def _self_option_checks() -> None:
@@ -191,7 +219,8 @@ def _self_option_checks() -> None:
     assert_eq(sanitize_dirname("LPT9"), "_LPT9")
     assert_eq(sanitize_dirname('a/b:c*?"<>|'), "a_b_c_")
     assert_eq(sanitize_dirname("  "), t('未命名'))
-    assert len(sanitize_dirname('歌' * 400).encode("utf-8")) <= 200
+    _check(len(sanitize_dirname('歌' * 400).encode("utf-8")) <= 200,
+           'sanitised name is too long')
 
 
 def _source_message_keys() -> set:
@@ -328,6 +357,7 @@ def run_selftest() -> int:
             assert_eq(ansi_width("\x1b[31mabc\x1b[0m"), 3),
         )),
         (t('二维码生成与渲染'), _self_qr_checks),
+        (t('主题文件可加载'), _self_theme_checks),
         (t('二维码尺寸（L 级，便于整屏显示）'), lambda: (
             assert_eq(len(qr_matrix(
                 "https://music.163.com/login?codekey="

@@ -496,7 +496,8 @@ theme amethyst         # 切换到任意一套内置主题
   终端不支持真彩时按主题自带的 `palette` 找**色距最近**的槽位降级；
 * 界面代码只喊**语义角色**（`error` / `muted` / `border` / `success` …），
   具体用哪个颜色由主题文件决定 —— 因此**做自己的主题不需要改 Python 代码**；
-* 主题格式、角色表与校验清单见 `ncm_player/theme/THEME_DEV.md`。
+* 主题格式、角色表与校验清单见 `ncm_player/theme/THEME_DEV.md`；
+* 预编译版（Linux / macOS 单文件程序）里**内置了全部主题**，不需要另外拷贝目录。
 
 ---
 
@@ -742,7 +743,7 @@ SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（598 项）
+tests/                   # pytest 测试套件（603 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -821,7 +822,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（598 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（603 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）

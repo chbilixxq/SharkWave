@@ -19,7 +19,7 @@
 | 代码规模 | `ncm_player/` 约 17200 行（实测 17196 行 / 65 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 27 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 598 项（`tests/` 27 个文件；无加速后端时 593 passed + 5 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 603 项（`tests/` 27 个文件；无加速后端时 598 passed + 5 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -103,11 +103,11 @@ SharkWave/
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，918 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，919 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（598 项，CI 每次都跑）
+├── tests/                   # pytest 套件（603 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
@@ -860,11 +860,11 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 598 项
+python3 -m pytest -v                # 603 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 598 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 603 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
 > 通常是 **593 passed + 5 skipped**，跳过的 5 项是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
@@ -992,7 +992,10 @@ python3 -m pytest tests/test_crypto.py -v
 | Windows 方向键的扫描码 `kbhit()` 看不到 | MSVCRT 读特殊键时**先**返回 `'\x00'` / `'\xe0'`，扫描码由**下一次** `getwch()` 给出，而它缓存在 CRT **内部**、并不排在控制台输入队列里 —— `msvcrt.kbhit()` 看不到。取到前缀后**必须无条件**把扫描码读出来，用 `kbhit()` 判断「还有没有下一个字符」会把整个方向键丢掉（症状：Windows 上上下键找不回历史命令）。另外部分 CRT 的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的 `UnicodeChar` 是 0，会被整条漏掉 —— 判断「有没有键」要自己 `PeekConsoleInput` 数 `KEY_EVENT(bKeyDown)` |
 | 主题目录是唯一来源 | 主题列表**只能**从 `ncm_player/theme/*.json` 扫描得来，代码里不许再有「主题名 → 颜色表」的硬编码字典（`tests/test_theme.py` 用 AST 扫）。坏 JSON **只跳过**（`scan_themes()` 返回 `(themes, errors)`），不连累其它主题；用户选的主题丢失 / 损坏 → **自动回退 `core.fallback_spec()`**（代码级基础单色主题）+ 一行警告，**绝不许让程序起不来** |
 | 颜色名 vs 语义角色 | 界面代码只许喊**语义角色**（`error` / `muted` / `border` / `success` …，16 个必需 + 5 个选填），**不许喊颜色名**（`red` / `gray`）。颜色由主题文件决定 —— 想改配色只改 JSON，不改 Python |
-| 主题文件要 `--add-data` | `ncm_player/theme/*.json` **不是 Python 模块**，PyInstaller 静态分析发现不了。打包时必须 `--add-data "<目录><os.pathsep>ncm_player/theme"`（`tools/build_exe.py` 已加），否则**打包版一个主题都看不到**。`pyproject.toml` 也要把 `ncm_player.theme` 列进 `packages` 并配 `package-data` |
+| 主题文件要 `--add-data` | `ncm_player/theme/*.json` **不是 Python 模块**，PyInstaller 静态分析发现不了。打包时必须 `--add-data "<目录><os.pathsep>ncm_player/theme"`（`tools/build_exe.py` 已加），否则**打包版一个主题都看不到**。`pyproject.toml` 也要把 `ncm_player.theme` 列进 `packages` 并配 `package-data`。**CI 里还有第二份打包命令**（`.github/workflows/release.yml`），它也得带 —— 少了不报错，只是产物**静默**变成单色模式（v1.0.6 就栽在这儿，详见 §12.3 第 9 条） |
+| `--add-data` 的源路径要写**绝对路径** | PyInstaller 把**相对**的源路径按「spec 文件所在目录」解析 —— 命令行里写了 `--specpath build`，相对路径就会去找 `build/ncm_player/theme`，直接报 `Unable to find ...`。所以 CI 里写 `"$PWD/ncm_player/theme:ncm_player/theme"`，`tools/build_exe.py` 里用 `os.path.join(ROOT, ...)` |
+| 自检里不许用 `assert` | 打包用了 `--optimize 2`，那会把所有 `assert` 语句**整条删掉** —— 自检会变成「什么都查不出来」，只剩异常才暴露问题（v1.0.6 的 Linux 构建就是这样挂的：一条 `assert` 被删掉后，错误以 `AttributeError` 的形式冒出来而不是一句人话）。自检的判据一律走 `selftest._check()`（显式抛 `AssertionError`，不受 `-O` 影响）；`tests/test_theme.py` 里有 AST 断言盯着这件事 |
+| 打包要真的跑一次自检 | 打包版与源码版的差别**只有打包才看得见**（少了 `--add-data`、被 `-O2` 删掉的 `assert`、onefile 的临时目录……）。所以 CI 的冒烟测试必须跑 `./产物 --selftest`，而且自检得真的有断言力（见上一条）。本地验打包请照抄 CI 的命令，见 §12.3 第 9 条 |
 | 提示行不许从右边硬切 | 全屏视图底部的按键提示太长时，要**按优先级整段折叠**（`textwidth.fold_segments()`），优先级 0（「怎么退出」）必留。从右边硬切会把最该看见的那句切掉 |
 | 传输层失败不许和业务错误一起吞 | `except Exception` 会把「网络没通」压成「凭证无效」，用户被诱导**反复重新登录**。传输层失败用 `client.NetworkError`（`ApiError` 的子类）单独标出，界面明确区分（P3-20 已修） |
 | 命令函数只做分发 | `cmd_download` / `cmd_login` 拆成小函数后，`@command` 的元数据、参数语法、界面文案**一个字都不许动**；改行为要另起一轮（`tests/test_command_split.py` 有「命令不许再变胖」的防回退断言） |
@@ -1078,6 +1081,22 @@ macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
    静态分析发现不了，必须原样带进产物（`--add-data "<目录><os.pathsep>ncm_player/theme"`，
    见 `tools/build_exe.py`）。少了它**打包版一个主题都看不到** ——
    主题目录是「主题列表的唯一来源」，没有目录就没有主题。
+
+   **两个要点**（v1.0.6 的 Linux 构建就栽在这里）：
+
+   * **CI 里是第二份打包命令**：`.github/workflows/release.yml` 自己调 PyInstaller，
+     没有复用 `tools/build_exe.py`。两份命令各写各的，参数很容易对不上 ——
+     CI 那份少了 `--add-data`，产物就**静默**退化成单色模式（程序照常启动，
+     只是没有颜色，用户与 CI 都不会立刻发现）。`tests/test_theme.py` 里有一条
+     断言同时盯着这两份命令。
+   * **源路径要写绝对的**：PyInstaller 把相对源路径按「spec 所在目录」解析，
+     配了 `--specpath build` 就会去找 `build/ncm_player/theme` 并报错。
+     CI 写 `"$PWD/ncm_player/theme:ncm_player/theme"`，本地脚本用 `ROOT` 拼绝对路径。
+
+   验证办法（本地照抄 CI 的命令，见 §12.3 上方的命令模板）：
+   打包后跑 `./dist/sharkwave --selftest`，必须 **17 项全过**；
+   再跑 `./dist/sharkwave --plain --backend sim <<< "theme"`，
+   应当看到「当前主题：color」而不是 mono。
 
 ---
 

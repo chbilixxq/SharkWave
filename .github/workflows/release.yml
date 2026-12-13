@@ -198,11 +198,17 @@ jobs:
                 apt-get install -y -qq upx-ucl >/dev/null 2>&1 || true
                 UPY="--upx-dir /usr/bin"
               fi
+              # 主题文件必须进产物：少了它，打包版会**静默**退化成单色模式
+              # （主题目录整个不见 → 回退到代码里保留的基础单色主题）。
+              # --add-data 的源路径要写**绝对路径**：PyInstaller 把相对路径按
+              # 「spec 文件所在目录」（build/）解析，写相对路径会报
+              # "Unable to find build/ncm_player/theme"。
               /tmp/venv/bin/python -m PyInstaller \
                 --noconfirm --clean --onefile \
                 --strip --optimize 2 \
                 --name sharkwave \
                 --distpath dist --workpath build --specpath build \
+                --add-data "$PWD/ncm_player/theme:ncm_player/theme" \
                 --hidden-import ncm_player.locale.en \
                 --hidden-import ncm_player.locale.zh_TW \
                 --exclude-module tkinter --exclude-module unittest \
@@ -254,11 +260,14 @@ jobs:
       - name: 打包（macOS）
         if: runner.os == 'macOS'
         run: |
+          # 主题文件必须进产物（少了会静默退化成单色模式）；
+          # --add-data 的源路径要写绝对的 —— 相对路径会按 spec 所在目录解析。
           .build-venv/bin/python -m PyInstaller \
             --noconfirm --clean --onefile \
             --strip --optimize 2 \
             --name sharkwave \
             --distpath dist --workpath build --specpath build \
+            --add-data "$PWD/ncm_player/theme:ncm_player/theme" \
             --hidden-import ncm_player.locale.en \
             --hidden-import ncm_player.locale.zh_TW \
             --exclude-module tkinter --exclude-module unittest \
@@ -327,6 +336,8 @@ jobs:
       #             'build'
       #             '--specpath'
       #             'build'
+      #             '--add-data'
+      #             '$(Get-Location)\ncm_player\theme;ncm_player\theme'
       #             '--hidden-import'
       #             'ncm_player.locale.en'
       #             '--hidden-import'

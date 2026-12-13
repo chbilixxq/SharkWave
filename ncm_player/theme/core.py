@@ -154,9 +154,17 @@ class Theme:
 
         单色主题（``mono: true``）自己就会把颜色关掉，
         所以这里除了用户开关，还要看主题本身。
+
+        注意这里取的是 ``self.spec``（会把主题解析出来并缓存），
+        **不是** ``self._spec`` —— 用 ``_spec`` 的话，
+        「还没解析主题」与「主题就是单色」这两种情况分不开：
+        刚构造出来时 ``_spec`` 是 ``None``，``enabled`` 会返回 ``True``；
+        等到别处访问过 ``spec`` 之后它又变成 ``False`` ——
+        同一个对象前后给出不一样的答案，下游（比如二维码渲染）
+        就会先按「有颜色」画、再按「没颜色」把颜色剥掉，画出自相矛盾的东西。
         """
-        spec = self._spec
-        if spec is not None and spec.mono:
+        spec = self.spec
+        if spec.mono:
             return False
         return self._base_enabled
 

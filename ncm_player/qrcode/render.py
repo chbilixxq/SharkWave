@@ -7,7 +7,6 @@ import sys
 import typing
 from typing import TYPE_CHECKING, Any, List, Optional
 
-from ..ansi import _CSI_RE
 from ..i18n import t
 from ..textwidth import out_width
 from ._vendor import _QRCODE_SRC
@@ -316,11 +315,16 @@ def qr_terminal_lines(url: str, app: Application) -> Optional[List[str]]:
     把二维码渲染成终端行（半块字符 + 黑白底色，两行模块合一字符）。
     终端太窄时返回 None，由调用方退化为打印链接。
     """
-    if not app.theme.enabled:
+    theme = app.theme
+    # 主题只在这里取一次：``enabled`` 与 ``spec`` 必须看到**同一份**主题，
+    # 否则会出现「先按有颜色画、回头再把颜色剥掉」的自相矛盾
+    # （打包版漏带主题文件时，主题会回退成单色，就会踩到这个坑）。
+    spec = theme.spec
+    if not theme.enabled:
         # 二维码靠黑白底色区分深浅，无彩色时打印出来无法识别 → 交给调用方输出链接
         return None
-    if app.theme.spec.is_light:
-        # 浅色终端上「白块」会看不见，同样退回打印链接
+    if spec.mono or spec.is_light:
+        # 单色主题没有黑白底色；浅色终端上「白块」会看不见 → 同样退回打印链接
         return None
     width = out_width(app)
     matrix: Optional[List[List[bool]]] = None
@@ -336,7 +340,6 @@ def qr_terminal_lines(url: str, app: Application) -> Optional[List[str]]:
     if matrix is None:
         return None
     rows, cols = len(matrix), len(matrix[0])
-    theme = app.theme
     lines: List[str] = []
     for y in range(0, rows, 2):
         chars: List[str] = []
@@ -354,6 +357,4 @@ def qr_terminal_lines(url: str, app: Application) -> Optional[List[str]]:
                 seq = "37;40"      # 上白下黑（bg 40=黑，30 是前景色不可用作背景）
             chars.append(f"\x1b[{seq}m▀")
         lines.append("".join(chars) + "\x1b[0m")
-    if not theme.enabled:
-        lines = [_CSI_RE.sub("", ln) for ln in lines]
     return lines

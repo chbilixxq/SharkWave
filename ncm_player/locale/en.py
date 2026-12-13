@@ -242,6 +242,7 @@ MESSAGES: Dict[str, str] = {
     '主题已切换为 {name}': 'Theme switched to {name}',
     '主题文件 {file} 有问题：{reason}': 'Theme file {file} has a problem: {reason}',
     '主题文件不存在：{file}': 'Theme file not found: {file}',
+    '主题文件可加载': 'Theme files can be loaded',
     '主题文件损坏或丢失时会自动回退到单色主题，程序照常启动。': 'If a theme file is broken or missing, the plain theme is used automatically and the program still starts.',
     '主题目录读取失败：{exc}': 'Cannot read the theme directory: {exc}',
     '也可以用 add <序号> 或 add <歌曲ID> 选中其它歌曲': 'you can also use add <index> or add <song ID> to pick another song',

@@ -381,3 +381,94 @@ def test_light_theme_warns_user():
     app.execute("theme sorbet")
     assert app.theme.spec.is_light is True
     assert any("浅色" in line for line in app.messages)
+
+
+# --------------------------------------------------------------------------
+# 6. 打包与自检（v1.0.6 Linux 构建崩溃的回归防护）
+# --------------------------------------------------------------------------
+#
+# 2026-12：Linux 的 PyInstaller 构建冒烟测试挂了 ——
+#   [ERROR] QR code generation and rendering：AttributeError: 'NoneType' object has no attribute 'group'
+#
+# 根因有两层：
+#   1. **CI 的打包命令没带 ``--add-data``** —— 主题 JSON 没进产物，
+#      运行时主题回退成单色（这件事本身是**静默**的）；
+#   2. 单色主题下二维码渲染器先按「有颜色」画、再按「没颜色」把颜色剥掉，
+#      而自检里那条 ``assert`` 恰好被 ``--optimize 2`` 删掉了，
+#      于是错误以 ``AttributeError`` 的形式冒出来，而不是一句人话。
+#
+# 下面这几条把两层都钉住。
+
+def test_enabled_is_consistent_before_and_after_spec_resolution(monkeypatch):
+    """主题是单色时，``enabled`` 从头到尾都必须是 False。
+
+    以前 ``Theme.enabled`` 读的是 ``self._spec``：主题还没解析时它是 ``None``，
+    于是 ``enabled`` 返回 True；等别处访问过 ``spec`` 之后又变成 False ——
+    同一个对象前后给两个答案。
+    """
+    from ncm_player.theme import core
+
+    monkeypatch.setattr(core, "default_spec", lambda: core.fallback_spec())
+    theme = Theme(enabled=True)
+    assert theme.enabled is False
+    assert theme.spec.mono is True
+    assert theme.enabled is False
+    assert theme.paint("测试", "text") == "测试"
+
+
+def test_qr_terminal_lines_gives_up_on_mono_theme(monkeypatch):
+    """单色主题下二维码渲染器必须**直接放弃**（返回 None），而不是画完再剥色。
+
+    画完再剥色会留下「看起来像二维码、其实扫不出来」的东西。
+    """
+    from ncm_player.qrcode.render import qr_terminal_lines
+    from ncm_player.theme import core
+
+    monkeypatch.setattr(core, "default_spec", lambda: core.fallback_spec())
+
+    class _App:
+        output_width = 200
+        output_height = 0
+        theme = Theme(enabled=True)
+
+    assert qr_terminal_lines("https://music.163.com/login?codekey=test-0000",
+                             _App()) is None
+
+
+def test_selftest_must_not_use_assert_statements():
+    """自检里不许出现 ``assert`` 语句。
+
+    打包用了 ``--optimize 2``，那会把所有 ``assert`` 整条删掉 ——
+    自检会变成「什么都查不出来」，只剩异常才能暴露问题。
+    所以自检里的判据必须走 ``_check()``（显式抛错，不受 ``-O`` 影响）。
+    """
+    path = os.path.join(ROOT, "ncm_player", "selftest.py")
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), filename=path)
+    offenders = [node.lineno for node in ast.walk(tree)
+                 if isinstance(node, ast.Assert)]
+    assert not offenders, ("selftest.py 里还有 assert 语句（行 %s）；"
+                           "打包用了 --optimize 2，会被整条删掉"
+                           % ", ".join(str(n) for n in offenders))
+
+
+def test_selftest_checks_the_theme_files_are_present():
+    """自检里必须有一项在查「主题文件带没带进来」。"""
+    from ncm_player.selftest import _self_theme_checks
+
+    _self_theme_checks()          # 源码树里主题齐全 → 必须通过
+
+
+def test_packaging_carries_the_theme_files():
+    """打包命令必须把主题目录带进产物。
+
+    ``tools/build_exe.py`` 与 ``.github/workflows/release.yml`` **两处**都有
+    PyInstaller 命令，参数容易各写各的 —— 少一个 ``--add-data``，
+    产物就会静默退化成单色模式。两处都要检查。
+    """
+    for rel in ("tools/build_exe.py", ".github/workflows/release.yml"):
+        path = os.path.join(ROOT, rel)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        assert "--add-data" in text, "%s 没有 --add-data" % rel
+        assert "ncm_player/theme" in text, "%s 没有带上主题目录" % rel
