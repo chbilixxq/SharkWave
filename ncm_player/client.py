@@ -33,6 +33,28 @@ class ApiError(Exception):
         self.code = code
 
 
+class NetworkError(ApiError):
+    """**传输层**失败：压根没拿到服务端的应答。
+
+    与 :class:`ApiError` 的区别只有一条，但这条区别在「登录验证」处很要紧：
+
+    * :class:`ApiError` —— **服务端说了话**，只是内容不对
+      （比如 ``code=301``「需要登录」：确实是凭证没生效）；
+    * :class:`NetworkError` —— **服务端没说话**（网络抖动、超时、证书校验失败、
+      答复看不懂）：跟登录状态**毫无关系**。
+
+    以前这两种情况都被 `except Exception` 一起吞掉，于是网络抖一下，
+    用户看到的却是「Cookie 未生效 / 需要登录」——他以为凭证坏了，
+    就一遍遍重新登录，而真相只是网络抖了（P3-20）。
+
+    继承 :class:`ApiError` 是刻意的：**既有的 ``except ApiError`` 照旧接得住**，
+    不用把全项目的异常处理翻一遍。
+    """
+
+    def __init__(self, message: str, code: Optional[int] = None):
+        super().__init__(message, code)
+
+
 # --------------------------------------------------------------------------
 # SSL 上下文
 # --------------------------------------------------------------------------
@@ -262,7 +284,8 @@ class NetEaseClient:
                     raw = resp.read().decode("utf-8", "replace")
                 result = safe_json(raw, None)
                 if result is None:
-                    raise ApiError(t('服务器返回了无法解析的内容'), None)
+                    # 服务端没给出可解析的应答 —— 属于「没说话」，不是业务错误
+                    raise NetworkError(t('服务器返回了无法解析的内容'), None)
                 return result
             except ApiError:
                 raise
@@ -280,7 +303,7 @@ class NetEaseClient:
                 # 证书校验失败重试没有意义，直接告诉用户怎么办
                 reason = getattr(exc, "reason", None)
                 if isinstance(reason, ssl.SSLCertVerificationError):
-                    raise ApiError(
+                    raise NetworkError(
                         t('SSL 证书校验失败：{reason}。若系统缺少受信任的根证书，'
                           '可用环境变量 SSL_CERT_FILE 指定 CA 证书包路径后重试。',
                           reason=reason),
@@ -291,7 +314,7 @@ class NetEaseClient:
                 last_err = exc
             if attempt < retries:
                 time.sleep(0.6 * (attempt + 1))
-        raise ApiError(t('网络请求失败：{last_err}', last_err=last_err), None)
+        raise NetworkError(t('网络请求失败：{last_err}', last_err=last_err), None)
 
     def get(self, url: str, timeout: float = 15.0) -> bytes:
         """普通 GET（用于下载音频流等）。"""

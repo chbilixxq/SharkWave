@@ -8,7 +8,7 @@ import time
 from typing import TYPE_CHECKING, List, Optional
 
 from ..ansi import center_ansi
-from ..client import ApiError, friendly_code_message
+from ..client import ApiError, NetworkError, friendly_code_message
 from ..i18n import t
 from ..providers.netease import NeteaseProvider
 from ..qrcode.render import qr_terminal_lines
@@ -89,6 +89,7 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
     def poll() -> None:
         deadline = time.time() + 180
         last: Optional[int] = None
+        net_warned = False
 
         def current() -> bool:
             # 只有“当代次”的轮询才允许改视图状态 / 输出消息，
@@ -97,7 +98,20 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
 
         try:
             while (time.time() < deadline and app.running and current()):
-                res = app.api.qr_check(key)
+                try:
+                    res = app.api.qr_check(key)
+                except NetworkError as exc:
+                    # 网络抖动：不是「扫码登录失败」，更不是「扫码被拒」。
+                    # 以前整个轮询被一次网络抖动打断，用户看到的是
+                    # 「扫码登录中断」——他会以为二维码废了，重新扫一遍（P3-20）。
+                    # 现在只是跳过这一轮，接着轮询（提示只报一次，别刷屏）。
+                    if not net_warned:
+                        net_warned = True
+                        app.warn(t('网络错误，正在重试扫码登录…'))
+                        app.println(exc.message, "gray")
+                    time.sleep(2)
+                    continue
+                net_warned = False
                 if not current():
                     return
                 code = res.get("code")
@@ -152,6 +166,14 @@ def import_browser_cookie(app: Application, token: str) -> None:
         profile = app.api.import_cookie(token)
     except NotImplementedError:
         app.error(t('当前音源不支持导入 Cookie 凭证'))
+        return
+    except NetworkError as exc:
+        # 网络故障 ≠ 凭证无效：说清楚，免得用户以为 Cookie 过期了
+        # 一遍遍重新登录（P3-20）。这一支必须排在 `except ApiError` 前面 ——
+        # NetworkError 是 ApiError 的子类。
+        app.error(t('网络错误，暂时无法验证 Cookie 是否有效'))
+        app.println(exc.message, "gray")
+        app.println(t('    提示：这是网络抖动，不是登录状态的问题 —— 网络恢复后重试 login cookie 即可，不必重新登录'), "gray")
         return
     except ApiError as exc:
         app.error(exc.message)

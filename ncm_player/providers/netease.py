@@ -7,7 +7,7 @@ import json
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..audio import quality_ladder
-from ..client import ApiError, NetEaseClient, friendly_code_message
+from ..client import ApiError, NetEaseClient, NetworkError, friendly_code_message
 from ..constants import API_HOST, QUALITY_LADDER, SEARCH_TYPES
 from ..cover import MAX_COVER_BYTES, image_format_from_head
 from ..crypto import md5_hex
@@ -331,15 +331,29 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
                     comment=None, comment_url=None, rest={}, rfc2109=False))
             try:
                 data = self.account()
-            except Exception:
+            except NetworkError:
+                # 网络故障：服务端压根没应答，跟凭证**无关**。
+                # 以前这里 `except Exception: return None` 把网络抖动
+                # 和「服务端说凭证无效」混成了一回事，于是用户看到的是
+                # 「Cookie 未生效」——他以为凭证坏了，就一遍遍重新登录（P3-20）。
+                # 这里让网络错误往上抛，命令层会明确显示「网络错误」。
+                raise
+            except ApiError:
+                # 服务端给了业务应答（未登录 / 凭证无效）→ 凭证确实没生效
                 return None
             return (data.get("profile") or {}) or None
 
-        profile = _apply(music_u)
-        if profile is None and "%" not in music_u:
-            # 浏览器开发者工具里看到的是解码值，直接发可能不被接受 → 再试 URL 编码
-            import urllib.parse
-            profile = _apply(urllib.parse.quote(music_u, safe=""))
+        try:
+            profile = _apply(music_u)
+            if profile is None and "%" not in music_u:
+                # 浏览器开发者工具里看到的是解码值，直接发可能不被接受 → 再试 URL 编码
+                import urllib.parse
+                profile = _apply(urllib.parse.quote(music_u, safe=""))
+        except NetworkError:
+            # 网络故障：把原来的 Cookie 放回去，别让一次失败的网络抖动
+            # 把用户**已经登录好的状态**顶掉
+            _restore()
+            raise
         if profile is None:
             _restore()
             raise ApiError(t(
