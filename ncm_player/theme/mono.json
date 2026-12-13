@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "mono",
+  "name": "单色",
+  "description": "禁用所有颜色",
+  "author": "SharkWave",
+  "version": "1.0",
+  "appearance": "dark",
+  "mono": true,
+  "roles": {
+    "text": "none",
+    "heading": "none",
+    "muted": "none",
+    "faint": "none",
+    "border": "none",
+    "focus": "none",
+    "accent": "none",
+    "selection": "none",
+    "success": "none",
+    "error": "none",
+    "warning": "none",
+    "info": "none",
+    "label": "none",
+    "symbol": "none",
+    "progress": "none",
+    "value": "none",
+    "directory": "none",
+    "executable": "none",
+    "diff_add": "none",
+    "diff_del": "none"
+  }
+}

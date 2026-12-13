@@ -319,6 +319,9 @@ def qr_terminal_lines(url: str, app: Application) -> Optional[List[str]]:
     if not app.theme.enabled:
         # 二维码靠黑白底色区分深浅，无彩色时打印出来无法识别 → 交给调用方输出链接
         return None
+    if app.theme.spec.is_light:
+        # 浅色终端上「白块」会看不见，同样退回打印链接
+        return None
     width = out_width(app)
     matrix: Optional[List[List[bool]]] = None
     # L 级纠错体积最小（更易放进屏幕），放不下再逐级加冗余

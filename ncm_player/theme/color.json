@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "color",
+  "name": "默认彩色",
+  "description": "跟随终端自己的调色板",
+  "author": "SharkWave",
+  "version": "1.0",
+  "appearance": "dark",
+  "mono": false,
+  "roles": {
+    "text": "ansi:7",
+    "heading": "ansi:13",
+    "muted": "ansi:8",
+    "faint": "ansi:8",
+    "border": "ansi:6",
+    "focus": "ansi:6",
+    "accent": "ansi:14",
+    "selection": "ansi:10",
+    "success": "ansi:10",
+    "error": "ansi:9",
+    "copyright": "ansi:1",
+    "warning": "ansi:11",
+    "info": "ansi:14",
+    "label": "ansi:5",
+    "symbol": "ansi:6",
+    "progress": "ansi:2",
+    "value": "ansi:3",
+    "directory": "ansi:4",
+    "executable": "ansi:2",
+    "diff_add": "ansi:2",
+    "diff_del": "ansi:9"
+  }
+}

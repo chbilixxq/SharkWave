@@ -30,12 +30,12 @@ def print_comments_plain(app: Application, song: Song) -> None:
         user = ((c.get("user") or {}).get("nickname")) or t('匿名')
         liked = c.get("likedCount") or 0
         text = str(c.get("content") or "").replace("\n", " ")
-        app.println(f"{i}. {user} ♥{liked}", "cyan")
-        app.println("   " + slice_disp(text, width - 3), "white")
+        app.println(f"{i}. {user} ♥{liked}", "info")
+        app.println("   " + slice_disp(text, width - 3), "text")
     if not items:
         app.warn(t('暂无评论'))
     else:
-        app.println(t('提示：在交互界面输入 cm 可进入全屏评论页（翻页浏览全部 + 发表评论）'), "gray")
+        app.println(t('提示：在交互界面输入 cm 可进入全屏评论页（翻页浏览全部 + 发表评论）'), "muted")
 
 
 @command("comment", t('评论：全屏浏览全部 + 发表'), t('comment [序号]'),

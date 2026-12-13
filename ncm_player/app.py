@@ -18,7 +18,7 @@ from .i18n import list_sep, t
 from .models import LyricSheet, ResultSet, Song
 from .providers import get_provider
 from .textwidth import fmt_time
-from .theme import Theme
+from .theme import Theme, fallback_spec, load_theme, scan_themes
 from .util import config_home, config_home_notice
 
 # --------------------------------------------------------------------------
@@ -46,9 +46,17 @@ class Application:
         self.backend_override = str(getattr(args, "backend", "") or "")
         if getattr(args, "mono", False):
             self.cfg.set("theme", "mono", save=True)
-        color_ok = (self.cfg.get("theme", "color") == "color"
-                    and not os.environ.get("NO_COLOR"))
-        self.theme = Theme(enabled=color_ok)
+        # 主题：启动时扫描 ncm_player/theme 目录，主题列表的**唯一来源**就是这个目录
+        self.themes, self.theme_errors = scan_themes()
+        self.theme_id = str(self.cfg.get("theme", "color") or "color")
+        spec, reason = load_theme(self.theme_id)
+        self.theme_notice = ""
+        if spec is None:
+            # 用户选的主题读不出来 → 回退到代码里保留的基础单色主题，程序照常启动
+            spec = fallback_spec()
+            self.theme_notice = t('主题 {name} 用不了（{reason}），已回退到单色主题',
+                                  name=self.theme_id, reason=reason)
+        self.theme = Theme(spec, enabled=not os.environ.get("NO_COLOR"))
         self.api = get_provider(str(self.cfg.get("provider", "") or ""), self.cfg_dir)
         self.engine = PlayerEngine(self.api, self.cfg, self.cfg_dir,
                                    backend=self.backend_override)
@@ -145,31 +153,31 @@ class Application:
             self.browse_pending = max(0, self.browse_pending - drop)
 
     def info(self, text: str) -> None:
-        self.println(text, "bcyan")
+        self.println(text, "info")
 
     def ok(self, text: str) -> None:
-        self.println(text, "bgreen")
+        self.println(text, "success")
 
     def warn(self, text: str) -> None:
-        self.println(text, "byellow")
+        self.println(text, "warning")
 
     def error(self, text: str) -> None:
-        self.println(f"✗ {text}", "bred")
+        self.println(f"✗ {text}", "error")
 
     def blank(self) -> None:
         self.println("")
 
     def heading(self, text: str) -> None:
-        self.println(text, "bold", "bmagenta")
+        self.println(text, "bold", "heading")
 
     def table(self, rows: List[str], header: Optional[str] = None,
               footer: Optional[str] = None) -> None:
         if header:
-            self.println(header, "bold", "bcyan")
+            self.println(header, "bold", "info")
         for row in rows:
             self.println(row)
         if footer:
-            self.println(footer, "gray")
+            self.println(footer, "muted")
 
     # -- 「正在…」提示（P2-9）-----------------------------------------
     @property
@@ -254,9 +262,9 @@ class Application:
             elif kind == "track":
                 song: Song = ev[1]
                 self.println(
-                    self.theme.paint("▶ ", "bgreen", "bold")
+                    self.theme.paint("▶ ", "success", "bold")
                     + f"{song.name} - {song.artist} "
-                    + self.theme.paint(f"({fmt_time(song.duration_s)})", "gray"))
+                    + self.theme.paint(f"({fmt_time(song.duration_s)})", "muted"))
                 reasons.append("track")
             elif kind == "lyric":
                 sheet: LyricSheet = ev[1]
@@ -318,7 +326,7 @@ class Application:
             self.error(t('命令执行出错：{exc}', exc=exc))
             if os.environ.get("NCM_DEBUG"):
                 import traceback
-                self.println(traceback.format_exc(), "gray")
+                self.println(traceback.format_exc(), "muted")
         # 本次输出行数 = 缓冲里多出来的 + 期间被裁掉的（裁掉的是本次输出也
         # 算 —— 否则一条打印上千行的命令会被算成 600 行）
         dropped = self._dropped_lines - dropped_before
@@ -330,14 +338,17 @@ class Application:
     # -- 启动流程 ------------------------------------------------------
     def startup(self) -> None:
         self.println(
-            self.theme.paint(f" {APP_NAME} ", "bold", "bcyan")
-            + self.theme.paint(f"v{APP_VERSION}", "gray")
+            self.theme.paint(f" {APP_NAME} ", "bold", "accent")
+            + self.theme.paint(f"v{APP_VERSION}", "muted")
             + "   "
             + self.theme.paint(t('help 查看命令 · PgUp/Ctrl-B 回看输出 · quit 退出'),
-                               "gray"))
+                               "muted"))
         if self.cfg_notice:
             # 配置目录退回到程序目录（便携模式）时必须让用户看见
             self.warn(self.cfg_notice)
+        if self.theme_notice:
+            # 主题读不出来时已经回退到单色主题，必须让用户看见
+            self.warn(self.theme_notice)
         # 播放内核探测
         chosen = type(self.engine.backend) if self.engine.backend else None
         if chosen and chosen.name == "sim":
@@ -357,7 +368,7 @@ class Application:
         # 启动参数 -c 预置的命令
         while self.pending_commands:
             cmd_line = self.pending_commands.pop(0)
-            self.println(self.theme.paint(f"> {cmd_line}", "bgreen", "bold"))
+            self.println(self.theme.paint(f"> {cmd_line}", "success", "bold"))
             self.execute(cmd_line)
 
     def _load_profile_quiet(self) -> None:

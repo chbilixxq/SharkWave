@@ -69,7 +69,7 @@ def cmd_info(app: Application, args: List[str], raw: str) -> None:
             tags.append(t('含翻译'))
         if tr.has_roman:
             tags.append(t('含罗马音'))
-        app.println(t('歌词：') + (list_sep().join(tags) if tags else t('有')), "gray")
+        app.println(t('歌词：') + (list_sep().join(tags) if tags else t('有')), "muted")
 
 
 @command("lyric", t('歌词控制'),
@@ -106,9 +106,9 @@ def cmd_lyric(app: Application, args: List[str], raw: str) -> None:
             if tr.has_translation and cfg.get("translation", True) and ln.trans:
                 text = f"{text}　{ln.trans}"
             if i == idx:
-                app.println(f"› {text}", "byellow", "bold")
+                app.println(f"› {text}", "warning", "bold")
             else:
-                app.println(f"  {text}", "gray")
+                app.println(f"  {text}", "muted")
         return
     key = args[0].lower()
     if key in ("on", "off"):
@@ -127,7 +127,7 @@ def cmd_lyric(app: Application, args: List[str], raw: str) -> None:
     elif key == "offset":
         if len(args) < 2:
             app.error(t('用法：lyric offset <±秒>'))
-            app.println(t('    例：lyric offset +0.5 / lyric offset -0.3'), "gray")
+            app.println(t('    例：lyric offset +0.5 / lyric offset -0.3'), "muted")
             return
         try:
             delta = float(args[1])

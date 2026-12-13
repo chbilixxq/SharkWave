@@ -209,10 +209,10 @@ def cmd_artist(app: Application, args: List[str], raw: str) -> None:
     if info.get("fansCount"):
         bits.append(t('粉丝 {_info__fansCount__}', _info__fansCount__=info['fansCount']))
     if bits:
-        app.println(" · ".join(bits), "gray")
+        app.println(" · ".join(bits), "muted")
     brief = str(info.get("briefDesc") or "").strip()
     if brief:
-        app.println(slice_disp(brief.replace("\n", " "), out_width(app)), "gray")
+        app.println(slice_disp(brief.replace("\n", " "), out_width(app)), "muted")
     app.results = ResultSet(kind="tracks", items=songs, total=len(songs),
                             query=name)
     print_songs(app, songs, 1, footer=t('play <序号> / play all 播放'))
@@ -239,7 +239,7 @@ def cmd_album(app: Application, args: List[str], raw: str) -> None:
     artist = (info.get("artist") or {}).get("name", "")
     app.heading(f"{artist}《{name}》" if artist else name)
     if info.get("publishTime"):
-        app.println(t('{_len_songs_} 首 · 发行 {_info_get__publishTime__}', _len_songs_=len(songs), _info_get__publishTime__=info.get('publishTime')), "gray")
+        app.println(t('{_len_songs_} 首 · 发行 {_info_get__publishTime__}', _len_songs_=len(songs), _info_get__publishTime__=info.get('publishTime')), "muted")
     app.results = ResultSet(kind="tracks", items=songs, total=len(songs),
                             query=name)
     app.al_meta = (alid, name, str(info.get("picUrl") or ""))

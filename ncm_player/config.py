@@ -19,7 +19,7 @@ class Config:
         "quality": "exhigh",      # 音质偏好（服务端按权限实际下发）
         "volume": 80,
         "mode": "list",           # list / one / seq / shuffle
-        "theme": "color",         # color / mono
+        "theme": "color",         # 主题 id（ncm_player/theme/*.json 的文件名主干）
         "translation": True,      # 显示歌词翻译
         "roman": False,           # 显示罗马音
         "page_size": 30,

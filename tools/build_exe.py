@@ -29,7 +29,11 @@
 4. **路径**：打包后 ``ncm_player/constants.py`` 的 ``_app_root()`` 会改用
    可执行文件所在目录，所以 ``download/`` 落在程序旁边而不是临时解压目录。
 
-5. **CPU 指令集**：必须用 **baseline 指令集**（``-march=x86-64``）编译的 Python。
+5. **主题文件**：``ncm_player/theme/*.json`` 不是 Python 模块，静态分析发现不了，
+   必须用 ``--add-data`` 原样带进产物 —— 主题目录是「主题列表的唯一来源」，
+   少了它打包版就一个主题都看不到。
+
+6. **CPU 指令集**：必须用 **baseline 指令集**（``-march=x86-64``）编译的 Python。
    PyInstaller 会把构建时的 ``libpython`` 原封不动塞进产物，若该 Python 是用
    x86-64-v3（AVX2 / BMI2 / FMA）编译的，产物在老 CPU 上会在 Python 初始化
    瞬间 SIGILL（退出码 132）。Ubuntu / Debian 官方构建的 Python 是 baseline，
@@ -94,6 +98,12 @@ EXCLUDES: List[str] = [
     "venv",
     "site",
 ]
+
+# --------------------------------------------------------------------------
+# 主题文件（ncm_player/theme/*.json）：主题目录是「主题列表的唯一来源」，
+# 打包时必须原样带进产物，否则打包版启动时找不到任何主题。
+# --------------------------------------------------------------------------
+THEME_DIR = os.path.join(ROOT, "ncm_player", "theme")
 
 
 def run(cmd: List[str], **kw) -> None:
@@ -193,6 +203,8 @@ def main() -> int:
         "--workpath", os.path.join(ROOT, "build"),
         "--specpath", os.path.join(ROOT, "build"),
         # 动态导入的语言目录
+        # 主题文件（非 Python 模块，静态分析发现不了，必须显式带数据）
+        "--add-data", "%s%s%s" % (THEME_DIR, os.pathsep, "ncm_player/theme"),
     ]
     for mod in HIDDEN_IMPORTS:
         cmd += ["--hidden-import", mod]

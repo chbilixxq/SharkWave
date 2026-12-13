@@ -126,7 +126,7 @@ def cmd_search(app: Application, args: List[str], raw: str) -> None:
         return
     if kind not in SEARCH_KINDS:
         app.error(t('未知搜索类型'))
-        app.println(t('    可选：') + list_sep().join(SEARCH_KINDS), "gray")
+        app.println(t('    可选：') + list_sep().join(SEARCH_KINDS), "muted")
         return
     if page < 1:
         app.error(t('页码应为正整数'))

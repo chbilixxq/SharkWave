@@ -26,9 +26,9 @@ def _download_dir_command(app: Application, rest: List[str]) -> None:
     if not rest:
         custom = bool(str(app.cfg.get("download_dir", "") or "").strip())
         app.println(t('下载目录：{_app_download_dir}（{__自定义__if_custom_else__默认_}）', _app_download_dir=app.download_dir, __自定义__if_custom_else__默认_='自定义' if custom else '默认'))
-        app.println(t('默认音质：{_app_cfg_get__quality____exhigh__}（用 quality 命令修改；单次下载可用 -q 覆盖）', _app_cfg_get__quality____exhigh__=app.cfg.get('quality', 'exhigh')), "gray")
+        app.println(t('默认音质：{_app_cfg_get__quality____exhigh__}（用 quality 命令修改；单次下载可用 -q 覆盖）', _app_cfg_get__quality____exhigh__=app.cfg.get('quality', 'exhigh')), "muted")
         app.println(t('修改：download dir <路径>；恢复默认：download dir default'),
-                    "gray")
+                    "muted")
         return
     raw = " ".join(rest).strip()
     if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
@@ -172,7 +172,7 @@ def _parse_download_options(app: Application,
         if low in ("-q", "--quality"):
             if i + 1 >= len(args):
                 app.error(t('用法：download ... -q <音质>'))
-                app.println(t('    可选：') + list_sep().join(DOWNLOAD_QUALITIES), "gray")
+                app.println(t('    可选：') + list_sep().join(DOWNLOAD_QUALITIES), "muted")
                 return None
             quality = args[i + 1].lower()
             i += 2

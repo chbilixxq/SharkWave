@@ -63,17 +63,17 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
         # 纯文本模式（TTY）：逐行打印，依赖终端自然滚动
         app.heading(t('扫码登录'))
         app.println(t('请用网易云音乐 App 扫描下方二维码，或在浏览器打开链接确认'),
-                    "white")
+                    "text")
         for ln in lines:
             app.println(center_ansi(ln, out_width(app)))
-        app.println(url, "bcyan")
-        app.println(t('等待扫码…（二维码 3 分钟内有效）'), "gray")
+        app.println(url, "info")
+        app.println(t('等待扫码…（二维码 3 分钟内有效）'), "muted")
         view_ok = True
 
     if not view_ok:
         # 二维码放不下 / 无彩色 → 给出可直接打开的登录链接与明确原因
         app.heading(t('扫码登录'))
-        app.println(url, "bcyan")
+        app.println(url, "info")
         if not lines:
             if app.theme.enabled:
                 reason = t('终端过窄（宽度不足以容纳二维码）')
@@ -84,7 +84,7 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
         else:
             reason = t('终端行数不足（需约 {need} 行，当前 {_app_screen_rows} 行）', need=need, _app_screen_rows=app.screen_rows)
         app.info(t('二维码未显示：{reason}。请放大终端后重试 login qr，或用手机打开上面的链接完成确认', reason=reason))
-        app.println(t('    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie（按提示掩码粘贴 MUSIC_U）'), "gray")
+        app.println(t('    说明：在电脑浏览器打开链接登录的是网页版（登录态留在浏览器）；想让程序内也登录，可执行 login cookie（按提示掩码粘贴 MUSIC_U）'), "muted")
 
     def poll() -> None:
         deadline = time.time() + 180
@@ -108,7 +108,7 @@ def start_qr_login(app: Application, poll_id: Optional[int] = None) -> None:
                     if not net_warned:
                         net_warned = True
                         app.warn(t('网络错误，正在重试扫码登录…'))
-                        app.println(exc.message, "gray")
+                        app.println(exc.message, "muted")
                     time.sleep(2)
                     continue
                 net_warned = False
@@ -172,8 +172,8 @@ def import_browser_cookie(app: Application, token: str) -> None:
         # 一遍遍重新登录（P3-20）。这一支必须排在 `except ApiError` 前面 ——
         # NetworkError 是 ApiError 的子类。
         app.error(t('网络错误，暂时无法验证 Cookie 是否有效'))
-        app.println(exc.message, "gray")
-        app.println(t('    提示：这是网络抖动，不是登录状态的问题 —— 网络恢复后重试 login cookie 即可，不必重新登录'), "gray")
+        app.println(exc.message, "muted")
+        app.println(t('    提示：这是网络抖动，不是登录状态的问题 —— 网络恢复后重试 login cookie 即可，不必重新登录'), "muted")
         return
     except ApiError as exc:
         app.error(exc.message)
@@ -210,7 +210,7 @@ def do_sms_login(app: Application, phone: str, code: str,
     msg = str(res.get("message") or res.get("msg") or "")
     app.error(t('登录失败：') + friendly_code_message(res.get("code"), msg))
     if res.get("code") in (406, 405, 412, -460, -462):
-        app.println(t('    提示：可能需要图形验证码或触发了风控，可稍后再试，或改用 login qr / login cookie'), "gray")
+        app.println(t('    提示：可能需要图形验证码或触发了风控，可稍后再试，或改用 login qr / login cookie'), "muted")
 
 
 # --------------------------------------------------------------------------
@@ -312,8 +312,8 @@ def _login_sms(app: Application, args: List[str]) -> None:
     code = args[2].strip() if len(args) > 2 else ""
     if not phone:
         app.error(t('用法：login sms <手机号> [验证码]'))
-        app.println(t('    不带验证码时会先发送短信，然后在程序内输入收到的验证码完成登录'), "gray")
-        app.println(t('    国家码默认 86；如需其它国家码请用 +区号 手机号（如 +852…）'), "gray")
+        app.println(t('    不带验证码时会先发送短信，然后在程序内输入收到的验证码完成登录'), "muted")
+        app.println(t('    国家码默认 86；如需其它国家码请用 +区号 手机号（如 +852…）'), "muted")
         return
     country = "86"
     if phone.startswith("+"):
@@ -347,8 +347,8 @@ def _login_cookie(app: Application, args: List[str]) -> None:
             app.info(t('已从环境变量 NCM_MUSIC_U 读取凭证'))
         else:
             # 都没有 → 先说明怎么拿，再掩码输入（不回显、不进历史）
-            app.println(t('    浏览器登录 music.163.com 后按 F12 →应用/存储 → Cookie → 复制 MUSIC_U 的值（可连 __csrf 一起整段粘贴）'), "gray")
-            app.println(t('    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录'), "gray")
+            app.println(t('    浏览器登录 music.163.com 后按 F12 →应用/存储 → Cookie → 复制 MUSIC_U 的值（可连 __csrf 一起整段粘贴）'), "muted")
+            app.println(t('    粘贴后按回车确认；输入过程不会回显，也不会写入历史记录'), "muted")
 
             def on_token(value: str) -> None:
                 value = value.strip()
@@ -459,7 +459,7 @@ def cmd_login(app: Application, args: List[str], raw: str) -> None:
         _login_password(app, args, email_mode=True)
         return
     app.error(t('用法：login [qr|sms <手机号> [验证码]|pass <手机号>|email <邮箱>|cookie [MUSIC_U]]'))
-    app.println(t('    详情见 help login'), "gray")
+    app.println(t('    详情见 help login'), "muted")
 
 
 @command("logout", t('退出登录'), "logout", aliases=("登出",),
@@ -504,7 +504,7 @@ def cmd_me(app: Application, args: List[str], raw: str) -> None:
     if data.get("profile"):
         app.table(rows)
     app.println(t('cookie 已保存至 {_app_api_credential_path}',
-                  _app_api_credential_path=app.api.credential_path), "gray")
+                  _app_api_credential_path=app.api.credential_path), "muted")
 
 
 # -- 界面 / 设置 ---------------------------------------------------------

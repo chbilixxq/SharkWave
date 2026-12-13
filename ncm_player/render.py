@@ -102,7 +102,7 @@ def _head_text(title: str, avail: int, border_w: int) -> str:
 
 
 def build_box(title: str, content: List[str], width: int, theme: "Theme",
-              style: str = "cyan", height: int = 0,
+              style: str = "border", height: int = 0,
               border: bool = True) -> List[str]:
     """圆角边框盒子；content 会被补齐/截断到 height 行。
 
@@ -144,7 +144,7 @@ def build_box(title: str, content: List[str], width: int, theme: "Theme",
 
 
 def progress_bar(ratio: float, width: int, theme: "Theme",
-                 style: str = "green") -> str:
+                 style: str = "progress") -> str:
     """[████░░░░] 形式的进度条（宽度含方括号，按显示列数换算）。
 
     █ 与 ░ 都是歧义宽度字符（CJK Windows 上占 2 列），按**字符个数**分配，
@@ -161,7 +161,7 @@ def progress_bar(ratio: float, width: int, theme: "Theme",
     filled_cells = max(0, min(cells, filled_cells))
     filled = repeat_disp("█", filled_cells * cw)
     empty = repeat_disp("░", (cells - filled_cells) * cw)
-    return "[" + theme.paint(filled, style) + theme.paint(empty, "gray") + "]"
+    return "[" + theme.paint(filled, style) + theme.paint(empty, "faint") + "]"
 
 
 def render_player_panel(engine: PlayerEngine, width: int, height: int,
@@ -171,12 +171,12 @@ def render_player_panel(engine: PlayerEngine, width: int, height: int,
     content: List[str] = []
     song = engine.current
     if not song:
-        content.append(theme.paint(t('未在播放'), "gray"))
-        content.append(theme.paint(t('输入 help 查看命令，s <关键词> 搜索歌曲'), "gray"))
+        content.append(theme.paint(t('未在播放'), "muted"))
+        content.append(theme.paint(t('输入 help 查看命令，s <关键词> 搜索歌曲'), "muted"))
     else:
         icon = engine.status_icon()
-        style = {"playing": "bgreen", "paused": "byellow",
-                 "loading": "bcyan"}.get(engine.state, "gray")
+        style = {"playing": "success", "paused": "warning",
+                 "loading": "info"}.get(engine.state, "muted")
         # 歌名与歌手共用盒子的 inner 列：按比例裁剪，谁都不把对方挤出去
         head_w = disp_width(icon) + 1
         sep_w = 3                                   # " - "
@@ -185,15 +185,15 @@ def render_player_panel(engine: PlayerEngine, width: int, height: int,
         artist_max = max(0, budget - name_max)
         title = (theme.paint(f"{icon} ", style, "bold")
                  + theme.paint(slice_disp(song.name, name_max), "bold")
-                 + theme.paint(" - ", "cyan")
-                 + theme.paint(slice_disp(song.artist, artist_max), "cyan"))
+                 + theme.paint(" - ", "symbol")
+                 + theme.paint(slice_disp(song.artist, artist_max), "symbol"))
         content.append(title)
         flag = song.playable_flag
         meta_bits = []
         if flag:
-            meta_bits.append(theme.paint(f"[{flag}]", "byellow"))
+            meta_bits.append(theme.paint(f"[{flag}]", "warning"))
         if song.album:
-            meta_bits.append(theme.paint(t('专辑 {_slice_disp_song_album__14_}', _slice_disp_song_album__14_=slice_disp(song.album, 14)), "gray"))
+            meta_bits.append(theme.paint(t('专辑 {_slice_disp_song_album__14_}', _slice_disp_song_album__14_=slice_disp(song.album, 14)), "muted"))
         if meta_bits:
             content.append(" ".join(meta_bits))
 
@@ -203,31 +203,31 @@ def render_player_panel(engine: PlayerEngine, width: int, height: int,
         pct_txt = f"{pct:>3}%"
         bar_w = max(8, inner - disp_width(time_txt) - disp_width(pct_txt) - 2)
         bar = progress_bar(engine.progress(), bar_w, theme)
-        content.append(f"{theme.paint(time_txt, 'yellow')} {bar} "
-                       f"{theme.paint(pct_txt, 'gray')}")
+        content.append(f"{theme.paint(time_txt, 'value')} {bar} "
+                       f"{theme.paint(pct_txt, 'muted')}")
 
         vol = t('♪ 音量 {_engine_volume}%', _engine_volume=engine.volume)
         mode = t('模式 {_PLAY_MODE_NAMES_get_engine_mode__engine_mode_}', _PLAY_MODE_NAMES_get_engine_mode__engine_mode_=PLAY_MODE_NAMES.get(engine.mode, engine.mode))
         back = t('内核 {_engine_backend_name}', _engine_backend_name=engine.backend_name)
-        info_line = f"{theme.paint(vol, 'cyan')}  {theme.paint(mode, 'magenta')}  " \
-                    f"{theme.paint(back, 'gray')}"
+        info_line = f"{theme.paint(vol, 'value')}  {theme.paint(mode, 'label')}  " \
+                    f"{theme.paint(back, 'muted')}"
         content.append(ansi_cut(info_line, inner))
 
     # 接下来
     upcoming = engine.upcoming(4 if height >= 14 else 2)
     if upcoming and height >= 10:
-        content.append(theme.paint(repeat_disp("─", inner), "gray"))
+        content.append(theme.paint(repeat_disp("─", inner), "border"))
         for idx, item in upcoming:
             num = f"{idx + 1:>3}. "
             dur_txt = fmt_time(item.duration_s)
             name_max = max(4, inner - disp_width(num) - disp_width(dur_txt) - 1)
             txt = slice_disp(item.name, name_max)
-            line = theme.paint(num, "gray") + txt
+            line = theme.paint(num, "muted") + txt
             gap = inner - disp_width(line) - disp_width(dur_txt)
-            line += " " * max(1, gap) + theme.paint(dur_txt, "gray")
+            line += " " * max(1, gap) + theme.paint(dur_txt, "muted")
             content.append(line)
 
-    box = build_box(t('正在播放'), content, width, theme, "cyan", height=height)
+    box = build_box(t('正在播放'), content, width, theme, "border", height=height)
     return box
 
 
@@ -242,11 +242,11 @@ def render_lyric_panel(engine: PlayerEngine, width: int, height: int,
     marker = "› "
     marker_w = disp_width(marker)
     if sheet is None or sheet.empty():
-        content.append(theme.paint(t('（暂无歌词）'), "gray"))
+        content.append(theme.paint(t('（暂无歌词）'), "muted"))
         if engine.lyric_loading:
-            content.append(theme.paint(t('歌词加载中…'), "gray"))
+            content.append(theme.paint(t('歌词加载中…'), "muted"))
         if engine.current:
-            content.append(theme.paint(t('纯音乐或暂无歌词的歌曲'), "gray"))
+            content.append(theme.paint(t('纯音乐或暂无歌词的歌曲'), "muted"))
     else:
         idx = sheet.index_at(engine.position())
         show_trans = bool(cfg.get("translation", True)) and sheet.has_translation
@@ -272,16 +272,16 @@ def render_lyric_panel(engine: PlayerEngine, width: int, height: int,
             cut = max(4, inner - marker_w)
             body = slice_disp(text, cut)
             if cur:
-                content.append(theme.paint(marker + body, "byellow", "bold"))
+                content.append(theme.paint(marker + body, "warning", "bold"))
             else:
-                content.append(theme.paint(" " * marker_w + body, "gray"))
+                content.append(theme.paint(" " * marker_w + body, "muted"))
         if idx < 0 and sheet.lines:
             content = content[:max(1, height - 2)]
 
     title = t('歌词')
     if sheet is not None and sheet.has_translation and cfg.get("translation", True):
         title = t('歌词 · 双语')
-    return build_box(title, content, width, theme, "magenta", height=height)
+    return build_box(title, content, width, theme, "border", height=height)
 
 
 def adaptive_layout(cols: int, rows: int, bottom_rows: int = 1) -> Dict[str, Any]:

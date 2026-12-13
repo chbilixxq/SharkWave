@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, List
 
 from ..backends import FALLBACK_PATH, available_backends, backend_platforms
 from ..i18n import list_sep, t
+from ..theme import scan_themes
 from .helpers import reject_extra_args, reject_unknown_value
 from .registry import command
 
@@ -44,28 +44,43 @@ def cmd_clear(app: Application, args: List[str], raw: str) -> None:
     app.scroll = 0
 
 
-@command("theme", t('主题切换'), "theme [color|mono]", subcmds=["color", "mono"],
-         aliases=("主题",),
+@command("theme", t('主题切换'), "theme [主题名]", aliases=("主题",),
          params=[
-             (t('（省略）'), t('显示当前主题')),
-             ("color", t('彩色输出（默认）')),
-             ("mono", t('单色输出：禁用所有 ANSI 颜色')),
+             (t('（省略）'), t('显示当前主题与全部可用主题')),
+             (t('主题名'), t('切换到指定主题（主题目录里的文件名主干）')),
          ],
          detail=[t('设置写入配置，下次启动继续生效。'),
-                 t('环境变量 NO_COLOR 或启动参数 --mono 也会强制关闭颜色。')],
-         examples=["theme", "theme color", "theme mono"],
+                 t('环境变量 NO_COLOR 或启动参数 --mono 也会强制关闭颜色。'),
+                 t('主题文件损坏或丢失时会自动回退到单色主题，程序照常启动。')],
+         examples=["theme", "theme mono", "theme amethyst"],
          notes=[t('mono 下二维码无法靠底色渲染，login qr 会自动改用登录链接。')],
          see_also=["backend", "quality", "about"])
 def cmd_theme(app: Application, args: List[str], raw: str) -> None:
+    # 重新扫一遍目录：用户刚放进来的主题文件不用重启就能看到
+    themes, errors = scan_themes()
+    current = app.theme.spec.id
     if not args:
-        app.println(t('当前主题：') + app.cfg.get("theme", "color") + "（color/mono）")
+        app.println(t('当前主题：{name}', name=current))
+        for one in sorted(themes.values(), key=lambda item: item.id):
+            mark = t('（当前）') if one.id == current else ""
+            app.println("  %-12s %s%s" % (one.id, one.label(), mark), "muted")
+        for err in errors:
+            app.warn(err)
         return
     val = args[0].lower()
-    if not reject_unknown_value(app, val, ("color", "mono"), t('主题')):
+    spec = themes.get(val)
+    if spec is None:
+        app.error(t('未知主题：{name}', name=val))
+        app.println(t('可用主题：') + list_sep().join(sorted(themes)), "muted")
+        for err in errors:
+            app.warn(err)
         return
     app.cfg.set("theme", val)
-    app.theme.enable(val == "color" and not os.environ.get("NO_COLOR"))
-    app.println(t('主题已切换为 {val}', val=val))
+    app.theme.set_spec(spec)
+    app.println(t('主题已切换为 {name}', name=val))
+    if spec.is_light:
+        app.warn(t('这是浅色终端主题，请把终端背景调成浅色（建议 {bg}），否则正文看不清',
+                   bg=spec.terminal.get("background", "#FFFFFF")))
 
 
 @command("backend", t('查看/切换播放内核'), "backend [auto|mpv|ffmpeg|mpg123|sim]",
@@ -91,9 +106,9 @@ def cmd_backend(app: Application, args: List[str], raw: str) -> None:
     if not args:
         app.println(t('当前：') + app.engine.backend_info())
         pool = [c.label for c in available_backends()]
-        app.println(t('可用：') + list_sep().join(pool) if pool else t('（无）'), "gray")
-        app.println(t('回退顺序：{_path}', _path=" → ".join(FALLBACK_PATH)), "gray")
-        app.println(t('切换：backend mpv / ffmpeg / mpg123 / sim / auto'), "gray")
+        app.println(t('可用：') + list_sep().join(pool) if pool else t('（无）'), "muted")
+        app.println(t('回退顺序：{_path}', _path=" → ".join(FALLBACK_PATH)), "muted")
+        app.println(t('切换：backend mpv / ffmpeg / mpg123 / sim / auto'), "muted")
         return
     name = args[0].lower()
     if not reject_unknown_value(
@@ -131,7 +146,7 @@ def cmd_provider(app: Application, args: List[str], raw: str) -> None:
     if not args:
         current = str(app.cfg.get("provider", DEFAULT_PROVIDER) or DEFAULT_PROVIDER)
         app.println(t('当前音源：{name}', name=current))
-        app.println(t('可用：') + list_sep().join(pool) if pool else t('（无）'), "gray")
+        app.println(t('可用：') + list_sep().join(pool) if pool else t('（无）'), "muted")
         return
     name = args[0].lower()
     if not reject_unknown_value(app, name, tuple(pool), t('音源')):

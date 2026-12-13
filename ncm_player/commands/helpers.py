@@ -20,7 +20,7 @@ def reject_extra_args(app: Application, args: Sequence[str],
         return True
     app.error(t('这条命令不接受参数（收到：{_____join_args_}）', _____join_args_=' '.join(args)))
     if usage:
-        app.println(t('    用法：') + usage, "gray")
+        app.println(t('    用法：') + usage, "muted")
     return False
 
 
@@ -30,7 +30,7 @@ def reject_unknown_value(app: Application, token: str,
     if str(token) in allowed:
         return True
     app.error(t('未知{what}：{token}', what=what, token=token))
-    app.println(t('    可选：') + list_sep().join(allowed), "gray")
+    app.println(t('    可选：') + list_sep().join(allowed), "muted")
     return False
 
 

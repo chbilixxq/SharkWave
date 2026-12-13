@@ -39,7 +39,7 @@ def _visible_aliases(name: str) -> List[str]:
 def _help_section(app: Application, title: str) -> None:
     head = f"── {title} "
     app.println(head + repeat_disp("─", max(0, out_width(app) - disp_width(head))),
-                "gray")
+                "muted")
 
 
 def _help_wrap(text: str, width: int) -> List[str]:
@@ -91,17 +91,17 @@ def _help_one(app: Application, name: str, fn: Callable[..., None]) -> None:
 
     alias = _visible_aliases(name)
     if alias:
-        app.println(t('别名：') + list_sep().join(alias), "gray")
+        app.println(t('别名：') + list_sep().join(alias), "muted")
 
     usage = getattr(fn, "usage", "")
     if usage:
         _help_section(app, t('用法'))
-        _help_lines(app, str(usage).split("\n"), "bcyan")
+        _help_lines(app, str(usage).split("\n"), "info")
 
     subcmds = getattr(fn, "subcmds", [])
     if subcmds:
         _help_section(app, t('子命令'))
-        _help_lines(app, [list_sep().join(subcmds)], "white")
+        _help_lines(app, [list_sep().join(subcmds)], "text")
 
     params = getattr(fn, "params", [])
     if params:
@@ -112,38 +112,38 @@ def _help_one(app: Application, name: str, fn: Callable[..., None]) -> None:
         for key, text in params:
             kw = disp_width(str(key))
             if kw > key_w:
-                app.println(f"  {key}", "bcyan")
+                app.println(f"  {key}", "info")
                 for part in _help_wrap(str(text), max(20, out_width(app) - 4)):
-                    app.println("    " + part, "white")
+                    app.println("    " + part, "text")
                 continue
             head = f"  {key}{' ' * (key_w - kw)}  "
             parts = _help_wrap(str(text), body)
-            app.println(head + parts[0], "white")
+            app.println(head + parts[0], "text")
             for extra in parts[1:]:
-                app.println(" " * disp_width(head) + extra, "white")
+                app.println(" " * disp_width(head) + extra, "text")
 
     detail = getattr(fn, "detail", [])
     if detail:
         _help_section(app, t('说明'))
-        _help_lines(app, detail, "white")
+        _help_lines(app, detail, "text")
 
     examples = getattr(fn, "examples", [])
     if examples:
         _help_section(app, t('示例'))
-        _help_lines(app, examples, "bgreen")
+        _help_lines(app, examples, "success")
 
     notes = getattr(fn, "notes", [])
     if notes:
         _help_section(app, t('注意'))
-        _help_lines(app, notes, "byellow")
+        _help_lines(app, notes, "warning")
 
     see_also = getattr(fn, "see_also", [])
     if see_also:
         _help_section(app, t('相关命令'))
-        _help_lines(app, [list_sep().join(see_also)], "gray")
+        _help_lines(app, [list_sep().join(see_also)], "muted")
 
     if not any([usage, subcmds, params, detail, examples, notes, see_also]):
-        app.println(t('（这条命令没有更多细节）'), "gray")
+        app.println(t('（这条命令没有更多细节）'), "muted")
 
 
 def _help_groups() -> List[Tuple[str, List[str]]]:
@@ -219,17 +219,17 @@ def cmd_help(app: Application, args: List[str], raw: str) -> None:
     for title, names in groups:
         head = f"── {title} "
         app.println(head + repeat_disp("─", max(0, out_width(app) - disp_width(head))),
-                    "gray")
+                    "muted")
         for name in names:
             fn = COMMANDS.get(name)
             if not fn:
                 continue
             alias = _visible_aliases(name)
             left = name + (f"/{alias[0]}" if alias else "")
-            app.println(f"  {left:<14}{getattr(fn, 'desc', '')}", "white")
+            app.println(f"  {left:<14}{getattr(fn, 'desc', '')}", "text")
     app.blank()
-    app.println(t('  细节：help <命令>；补全：Tab；PgUp/Ctrl-B 全屏回看输出（q 返回）；退出：quit'), "gray")
-    app.println(t('  例：search 海阔天空 → play 2 → lyric → list'), "gray")
+    app.println(t('  细节：help <命令>；补全：Tab；PgUp/Ctrl-B 全屏回看输出（q 返回）；退出：quit'), "muted")
+    app.println(t('  例：search 海阔天空 → play 2 → lyric → list'), "muted")
 
 
 @command("about", t('关于本程序'), "about", aliases=("version",),
@@ -241,14 +241,14 @@ def cmd_about(app: Application, args: List[str], raw: str) -> None:
     if not reject_extra_args(app, args, "about"):
         return
     app.heading(f"{APP_NAME} v{APP_VERSION}")
-    app.println(t('一个网易云音乐播放器'), "white")
-    app.println(t('配置文件：{_app_cfg_path}', _app_cfg_path=app.cfg.path), "gray")
-    app.println(t('下载目录：{_app_download_dir}', _app_download_dir=app.download_dir), "gray")
-    app.println(t('播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()), "gray")
-    app.println(t('接口地址：{API_HOST}', API_HOST=API_HOST), "gray")
+    app.println(t('一个网易云音乐播放器'), "text")
+    app.println(t('配置文件：{_app_cfg_path}', _app_cfg_path=app.cfg.path), "muted")
+    app.println(t('下载目录：{_app_download_dir}', _app_download_dir=app.download_dir), "muted")
+    app.println(t('播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()), "muted")
+    app.println(t('接口地址：{API_HOST}', API_HOST=API_HOST), "muted")
     # 版权行：输出末端单独一行，标红
     app.println(t('{APP_NAME} Copyright (C) {COPYRIGHT_YEAR} SharkWave contributors.',
-                   APP_NAME=APP_NAME, COPYRIGHT_YEAR=COPYRIGHT_YEAR), "red")
+                   APP_NAME=APP_NAME, COPYRIGHT_YEAR=COPYRIGHT_YEAR), "copyright")
 
 
 # -- 搜索 ---------------------------------------------------------------

@@ -54,8 +54,13 @@ packages = [
     "ncm_player.locale",
     "ncm_player.providers",
     "ncm_player.qrcode",
+    "ncm_player.theme",
     "ncm_player.ui",
 ]
+
+# 主题文件（*.json）与主题开发说明要跟着包一起装：主题目录是主题列表的唯一来源
+[tool.setuptools.package-data]
+"ncm_player.theme" = ["*.json", "*.md"]
 
 # --------------------------------------------------------------------------
 # 静态检查

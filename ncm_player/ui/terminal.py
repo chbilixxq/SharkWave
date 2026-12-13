@@ -311,8 +311,8 @@ class TerminalUI:
         app.qr_active = False
         if app.qr_url and app.qr_status and t('过期') not in app.qr_status \
                 and t('成功') not in app.qr_status:
-            app.println(t('（二维码视图已关闭，后台仍会继续等待扫码；输入 login qr 可重新打开视图）'), "gray")
-            app.println(t('备用：在手机浏览器/App 打开 {_app_qr_url} 完成确认；若在电脑浏览器打开，会登录网页版（登录态留在浏览器），可用 login cookie <MUSIC_U> 导入程序', _app_qr_url=app.qr_url), "gray")
+            app.println(t('（二维码视图已关闭，后台仍会继续等待扫码；输入 login qr 可重新打开视图）'), "muted")
+            app.println(t('备用：在手机浏览器/App 打开 {_app_qr_url} 完成确认；若在电脑浏览器打开，会登录网页版（登录态留在浏览器），可用 login cookie <MUSIC_U> 导入程序', _app_qr_url=app.qr_url), "muted")
 
     def _handle_qr_event(self, ev: KeyEvent) -> None:
         # 二维码视图只负责“看”：q / Esc / Enter 返回，其余忽略
@@ -335,20 +335,20 @@ class TerminalUI:
         lines = app.qr_lines
         need = app.qr_need_rows or (len(lines) + 3)
         header = self.theme.paint(center_ansi(
-            t(' {APP_NAME} · 扫码登录 ', APP_NAME=APP_NAME), cols), "bold", "bcyan")
+            t(' {APP_NAME} · 扫码登录 ', APP_NAME=APP_NAME), cols), "bold", "accent")
         status = (
             self.theme.paint(" ", "bold")
-            + self.theme.paint(app.qr_status or t('等待扫码…'), "byellow", "bold")
-            + self.theme.paint(t('\u3000· 约 3 分钟有效 · q 返回（后台继续等待）'), "gray")
+            + self.theme.paint(app.qr_status or t('等待扫码…'), "warning", "bold")
+            + self.theme.paint(t('\u3000· 约 3 分钟有效 · q 返回（后台继续等待）'), "muted")
         )
         avail_qr = rows - 3          # 表头 + 链接 + 状态
         if len(lines) > avail_qr:
             # 中途被缩小窗口：宁可显示“放不下”的说明，也不给半截二维码
             frame[0] = header
             warn = self.theme.paint(
-                t(' 终端行数不足：二维码需约 {need} 行，当前 {rows} 行，显示不完整将无法扫描。请放大终端后重新 login qr', need=need, rows=rows), "bred")
+                t(' 终端行数不足：二维码需约 {need} 行，当前 {rows} 行，显示不完整将无法扫描。请放大终端后重新 login qr', need=need, rows=rows), "error")
             frame[1] = center_ansi(ansi_cut(warn, cols - 2), cols)
-            frame[2] = center_ansi(self.theme.paint(app.qr_url, "bcyan"), cols)
+            frame[2] = center_ansi(self.theme.paint(app.qr_url, "info"), cols)
             frame[rows - 1] = fit_line(status, cols)
             return frame
         frame[0] = header
@@ -370,7 +370,7 @@ class TerminalUI:
         app.cm_composing = False
         song = app.cm_song
         if song:
-            app.println(t('（评论页已关闭：《{_song_name} - {_song_artist}》共 {_app_cm_total} 条，输入 cm 可再次打开）', _song_name=song.name, _song_artist=song.artist, _app_cm_total=app.cm_total), "gray")
+            app.println(t('（评论页已关闭：《{_song_name} - {_song_artist}》共 {_app_cm_total} 条，输入 cm 可再次打开）', _song_name=song.name, _song_artist=song.artist, _app_cm_total=app.cm_total), "muted")
 
     def _cm_page_rows(self) -> int:
         return max(1, self.rows - 3)
@@ -476,8 +476,8 @@ class TerminalUI:
             meta = t('共 {_app_cm_total} 条 · 已加载 {_len_app_cm_comments_}', _app_cm_total=app.cm_total, _len_app_cm_comments_=len(app.cm_comments))
             if app.cm_loading:
                 meta += t(' · 加载中…')
-        header = (theme.paint(slice_disp(title, max(12, cols // 2)), "bold", "bmagenta")
-                  + theme.paint(slice_disp("· " + meta, cols // 2), "gray"))
+        header = (theme.paint(slice_disp(title, max(12, cols // 2)), "bold", "heading")
+                  + theme.paint(slice_disp("· " + meta, cols // 2), "muted"))
         frame[0] = fit_line(header, cols)
 
         avail = max(1, rows - 3)
@@ -487,11 +487,11 @@ class TerminalUI:
         for i in range(avail):
             frame[1 + i] = fit_line(window[i] if i < len(window) else "", cols)
 
-        status = (theme.paint(" ", "gray")
-                  + theme.paint(app.cm_status or " ", "byellow"))
+        status = (theme.paint(" ", "muted")
+                  + theme.paint(app.cm_status or " ", "warning"))
         frame[rows - 2] = fit_line(status, cols)
         if app.cm_composing:
-            compose = (theme.paint(t(' 发表评论 > '), "bgreen", "bold")
+            compose = (theme.paint(t(' 发表评论 > '), "success", "bold")
                        + app.cm_input)
             frame[rows - 1] = fit_line(ansi_cut(compose, cols - 1)
                                        if ansi_width(compose) >= cols else compose,
@@ -505,7 +505,7 @@ class TerminalUI:
                 (5, t('r 刷新')),
                 (0, t('q 返回')),
             ])
-            frame[rows - 1] = fit_line(theme.paint(hint, "gray"), cols)
+            frame[rows - 1] = fit_line(theme.paint(hint, "muted"), cols)
         return frame
 
     # -- 全屏浏览（翻页） ----------------------------------------------
@@ -906,7 +906,7 @@ class TerminalUI:
         first = offset + 1 if total else 0
         last = offset + len(window)
         status = (
-            self.theme.paint(t(' 浏览 '), "bold", "bmagenta")
+            self.theme.paint(t(' 浏览 '), "bold", "heading")
             + self.theme.paint(t('{first}-{last}/{total} 行', first=first, last=last, total=total), "bold")
         )
         frame[rows - 2] = fit_line(status, cols)
@@ -917,7 +917,7 @@ class TerminalUI:
             (4, t('Ctrl-P/Ctrl-N 历史')),
             (0, t('q 返回')),
         ])
-        frame[rows - 1] = fit_line(self.theme.paint(hint, "gray"), cols)
+        frame[rows - 1] = fit_line(self.theme.paint(hint, "muted"), cols)
         return frame
 
     def _mini_line(self, idx: int, cols: int, live_h: int) -> str:
@@ -925,9 +925,9 @@ class TerminalUI:
         if idx == 0:
             song = engine.current
             if not song:
-                return self.theme.paint(t('未在播放 · help 查看命令'), "gray")
+                return self.theme.paint(t('未在播放 · help 查看命令'), "muted")
             icon = engine.status_icon()
-            return (self.theme.paint(icon, "bgreen", "bold")
+            return (self.theme.paint(icon, "success", "bold")
                     + f" {slice_disp(song.name, max(4, cols - 12))} - "
                     + slice_disp(song.artist, max(4, cols // 3)))
         if idx == 1:
@@ -944,7 +944,7 @@ class TerminalUI:
             time_txt = f"{fmt_time(pos)}/{fmt_time(dur)}"
             bar_w = max(8, cols - disp_width(time_txt) - 2)
             bar = progress_bar(engine.progress(), bar_w, self.theme)
-            return (self.theme.paint(time_txt, "yellow") + " " + bar)
+            return (self.theme.paint(time_txt, "value") + " " + bar)
         sheet = engine.lyric
         n = idx - 2
         if sheet and not sheet.empty():
@@ -959,8 +959,8 @@ class TerminalUI:
                 text = slice_disp(sheet.lines[li].main or "…",
                                   max(4, cols - marker_w - 1))
                 if cur:
-                    return self.theme.paint(marker + " " + text, "byellow", "bold")
-                return self.theme.paint(" " * marker_w + " " + text, "gray")
+                    return self.theme.paint(marker + " " + text, "warning", "bold")
+                return self.theme.paint(" " * marker_w + " " + text, "muted")
         return ""
 
     def _shortcut_line(self, cols: int) -> str:
@@ -979,7 +979,7 @@ class TerminalUI:
         ]
         avail = max(0, cols - 1)          # 开头留一个空格，别贴着行首
         return self.theme.paint(
-            " " + fold_segments(segs, avail, sep=" | "), "gray")
+            " " + fold_segments(segs, avail, sep=" | "), "muted")
 
     def _prompt_line(self, cols: int) -> str:
         if self.app.secret_active:
@@ -988,9 +988,9 @@ class TerminalUI:
                 echo = "●" * len(self.app.secret_buf)
             else:
                 echo = self.app.secret_buf
-            line = self.theme.paint(label, "byellow") + echo
+            line = self.theme.paint(label, "warning") + echo
         else:
-            prompt = self.theme.paint("> ", "bgreen", "bold")
+            prompt = self.theme.paint("> ", "success", "bold")
             text = self.input_text
             before, at, after = text[:self.cursor], text[self.cursor:self.cursor + 1], text[self.cursor + 1:]
             body = before + (self.theme.paint(at, "reverse") if at else "") + after
@@ -1019,7 +1019,7 @@ class TerminalUI:
         # “⟳”是 East_Asian_Width=N 的字符，任何终端都占 1 列
         prefix = self.BUSY_ICON
         text = slice_disp(busy, avail - disp_width(prefix))
-        badge = self.theme.paint(prefix + text, "byellow")
+        badge = self.theme.paint(prefix + text, "warning")
         gap = cols - 1 - used - ansi_width(badge)
         if gap < 1:
             return line

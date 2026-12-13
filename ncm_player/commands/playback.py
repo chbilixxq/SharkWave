@@ -192,7 +192,7 @@ def cmd_retry(app: Application, args: List[str], raw: str) -> None:
 def cmd_seek(app: Application, args: List[str], raw: str) -> None:
     if not args:
         app.error(t('用法：seek <+秒|-秒|秒|mm:ss|百分比>'))
-        app.println(t('    例：seek 90 / seek -15 / seek 1:30 / seek 50%'), "gray")
+        app.println(t('    例：seek 90 / seek -15 / seek 1:30 / seek 50%'), "muted")
         return
     token = args[0]
     eng = app.engine
@@ -248,7 +248,7 @@ def cmd_vol(app: Application, args: List[str], raw: str) -> None:
             value = int(token)
     except (ValueError, IndexError):
         app.error(t('用法：vol [0-100|+N|-N]'))
-        app.println(t('    例：vol 80 / vol +5 / vol -10'), "gray")
+        app.println(t('    例：vol 80 / vol +5 / vol -10'), "muted")
         return
     app.println(app.engine.set_volume(value))
 

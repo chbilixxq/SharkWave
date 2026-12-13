@@ -44,14 +44,14 @@ def comment_page_lines(app: Application) -> List[str]:
             ip = str(loc.get("location") or "").strip()
         else:
             ip = str(loc or "").strip()
-        head = f"{i + 1:>3}. " + theme.paint(slice_disp(user, 24), "cyan", "bold") \
-            + theme.paint(f" ♥{liked}", "magenta")
+        head = f"{i + 1:>3}. " + theme.paint(slice_disp(user, 24), "info", "bold") \
+            + theme.paint(f" ♥{liked}", "label")
         if replies:
-            head += theme.paint(t(' 回复{replies}', replies=replies), "gray")
+            head += theme.paint(t(' 回复{replies}', replies=replies), "muted")
         if date:
-            head += theme.paint(f"  {date}", "gray")
+            head += theme.paint(f"  {date}", "muted")
         if ip:
-            head += theme.paint(t(' 来自{_slice_disp_ip__10_}', _slice_disp_ip__10_=slice_disp(ip, 10)), "gray")
+            head += theme.paint(t(' 来自{_slice_disp_ip__10_}', _slice_disp_ip__10_=slice_disp(ip, 10)), "muted")
         lines.append(head)
         content = str(c.get("content") or "")
         for wrapped in wrap_display(content, width - 5):

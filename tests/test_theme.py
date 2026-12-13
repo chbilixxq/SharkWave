@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""主题系统的回归测试（``ncm_player/theme/``）。
+
+主题系统是 v1.0.6 的一次重做：主题从「写死在代码里的 color / mono 两套」
+变成「``ncm_player/theme/*.json`` 文件，目录是主题列表的**唯一来源**」。
+
+这里钉住的是**容易被改坏的地方**：
+
+1. **主题目录是唯一来源** —— 代码里不许再出现硬编码的主题表，
+   也不许出现第二个「内置主题清单」；
+2. **每个主题文件都必须合法** —— ``id`` 要等于文件名主干、必需角色要齐全；
+3. **坏文件不许连累别人** —— 一个坏 JSON 只该被跳过，其余主题照常可用；
+4. **用户选的主题坏了不许让程序起不来** —— 必须自动回退到单色主题；
+5. **默认主题的观感不许变** —— ``color.json`` 的角色 → 槽位映射钉成金标准。
+"""
+from __future__ import annotations
+
+import ast
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from ncm_player.theme import (
+    DEFAULT_PALETTE,
+    REQUIRED_ROLES,
+    Color,
+    Theme,
+    ThemeSpec,
+    fallback_spec,
+    load_theme,
+    load_theme_file,
+    parse_color,
+    scan_themes,
+    theme_dir,
+)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+THEME_DIR = os.path.join(ROOT, "ncm_player", "theme")
+
+#: 内置主题的 id（目录里必须有这些文件）
+EXPECTED_IDS = (
+    "amethyst", "color", "ember", "foundry", "hearth",
+    "marlin", "mono", "nebula", "slate", "solar", "sorbet",
+)
+
+#: ``color.json`` 的角色 → ANSI 槽位（金标准：默认主题的观感不许变）
+COLOR_GOLDEN = {
+    "text": 7, "heading": 13, "muted": 8, "faint": 8, "border": 6,
+    "focus": 6, "accent": 14, "selection": 10, "success": 10,
+    "error": 9, "warning": 11, "info": 14, "label": 5, "symbol": 6,
+    "progress": 2, "value": 3,
+    "directory": 4, "executable": 2, "diff_add": 2, "diff_del": 9,
+    "copyright": 1,
+}
+
+
+def _make_app():
+    """造一个最小可用的 Application（不联网）。"""
+    from ncm_player.app import Application
+
+    args = type("Args", (), {"backend": "sim", "mono": False,
+                             "command": [], "plain": False})()
+    return Application(args)
+
+
+# --------------------------------------------------------------------------
+# 1. 目录是主题列表的唯一来源
+# --------------------------------------------------------------------------
+
+def test_theme_dir_contains_all_builtin_json_files():
+    """内置主题必须是**文件**，不是代码里的常量。"""
+    files = sorted(os.path.basename(p) for p in os.listdir(THEME_DIR)
+                   if p.endswith(".json"))
+    assert files == sorted("%s.json" % name for name in EXPECTED_IDS)
+
+
+def test_old_theme_module_is_gone():
+    """旧的 ``ncm_player/theme.py`` 必须已经变成包。"""
+    assert not os.path.exists(os.path.join(ROOT, "ncm_player", "theme.py"))
+    assert os.path.isdir(THEME_DIR)
+
+
+def test_no_hardcoded_theme_table_in_code():
+    """代码里不许再出现「主题名 → 颜色表」的硬编码字典。
+
+    以前 ``ncm_player/theme.py`` 里有 ``_CODES``（color / mono 两套映射）。
+    现在主题只在 JSON 文件里 —— 扫描源码，发现「字典字面量的键里同时有
+    ``color`` 和 ``mono``、值是 ANSI 转义序列」就判失败。
+    """
+    suspects = []
+    for base, dirs, files in os.walk(os.path.join(ROOT, "ncm_player")):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for fname in files:
+            if not fname.endswith(".py"):
+                continue
+            path = os.path.join(base, fname)
+            with open(path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), filename=path)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Dict):
+                    continue
+                keys = []
+                values = []
+                for key, value in zip(node.keys, node.values):
+                    if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                        keys.append(key.value)
+                    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                        values.append(value.value)
+                if not keys or not values:
+                    continue
+                if "color" in keys and "mono" in keys:
+                    suspects.append("%s:%d" % (os.path.relpath(path, ROOT),
+                                               node.lineno))
+    assert not suspects, "代码里仍有硬编码主题表：%s" % ", ".join(suspects)
+
+
+def test_theme_list_comes_only_from_the_directory(tmp_path, monkeypatch):
+    """临时目录里放一个新主题 → 必须立刻出现在主题表里。
+
+    这条是「目录是唯一来源」的正向断言：主题表不是任何写死的清单。
+    """
+    from ncm_player.theme import core
+
+    extra = tmp_path / "zz-test-theme.json"
+    extra.write_text(json.dumps({
+        "id": "zz-test-theme",
+        "name": "测试主题",
+        "roles": dict.fromkeys(REQUIRED_ROLES, "none"),
+    }), encoding="utf-8")
+    monkeypatch.setattr(core, "theme_dir", lambda: tmp_path)
+
+    themes, errors = scan_themes()
+    assert errors == []
+    assert "zz-test-theme" in themes
+
+
+# --------------------------------------------------------------------------
+# 2. 每个主题文件都必须合法
+# --------------------------------------------------------------------------
+
+def test_every_theme_file_parses():
+    """目录里每个 JSON 都要能解析成一个合法主题。"""
+    themes, errors = scan_themes()
+    assert errors == []
+    assert sorted(themes) == sorted(EXPECTED_IDS)
+
+
+def test_theme_id_equals_filename_stem():
+    """``id`` 必须等于文件名主干（``foo.json`` → ``foo``）。"""
+    for name in os.listdir(THEME_DIR):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(THEME_DIR, name)
+        spec = load_theme_file(Path(path))
+        assert spec.id == name[:-5]
+
+
+def test_every_theme_has_all_required_roles():
+    """必需角色一个都不能少。"""
+    themes, _ = scan_themes()
+    for theme_id, spec in themes.items():
+        for role in REQUIRED_ROLES:
+            assert role in spec.roles, "%s 缺角色 %s" % (theme_id, role)
+
+
+def test_color_theme_matches_golden_slots():
+    """默认主题的观感不许变（角色 → 槽位金标准）。"""
+    spec = load_theme_file(Path(os.path.join(THEME_DIR, "color.json")))
+    actual = {role: color.slot for role, color in spec.roles.items()}
+    assert actual == COLOR_GOLDEN
+
+
+def test_theme_id_mismatch_is_rejected(tmp_path):
+    """``id`` 与文件名对不上 → 判为坏文件。"""
+    path = tmp_path / "mismatch.json"
+    path.write_text(json.dumps({
+        "id": "other", "name": "X",
+        "roles": dict.fromkeys(REQUIRED_ROLES, "none"),
+    }), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_theme_file(path)
+
+
+def test_missing_required_role_is_rejected(tmp_path):
+    """少一个必需角色 → 判为坏文件（宁可不加载，也不要半残的主题）。"""
+    roles = dict.fromkeys(REQUIRED_ROLES, "none")
+    roles.pop("error")
+    path = tmp_path / "broken.json"
+    path.write_text(json.dumps({"id": "broken", "name": "X", "roles": roles}),
+                    encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_theme_file(path)
+
+
+# --------------------------------------------------------------------------
+# 3. 坏文件不许连累别人
+# --------------------------------------------------------------------------
+
+def test_broken_theme_file_does_not_affect_the_others(tmp_path, monkeypatch):
+    """一个坏 JSON 只该被跳过，其余主题照常可用。"""
+    from ncm_player.theme import core
+
+    good = {"id": "good", "name": "好主题",
+            "roles": dict.fromkeys(REQUIRED_ROLES, "none")}
+    (tmp_path / "good.json").write_text(json.dumps(good), encoding="utf-8")
+    (tmp_path / "bad.json").write_text("{ 这不是 JSON", encoding="utf-8")
+    (tmp_path / "halfbad.json").write_text(json.dumps({"id": "halfbad"}),
+                                           encoding="utf-8")
+    monkeypatch.setattr(core, "theme_dir", lambda: tmp_path)
+
+    themes, errors = scan_themes()
+    assert "good" in themes
+    assert "bad" not in themes and "halfbad" not in themes
+    assert len(errors) == 2
+
+
+# --------------------------------------------------------------------------
+# 4. 渲染
+# --------------------------------------------------------------------------
+
+def test_truecolor_output():
+    """真彩终端 → 24 位色序列。"""
+    spec = ThemeSpec(id="t", name="t", roles=dict.fromkeys(
+        REQUIRED_ROLES, Color(kind="rgb", rgb=(237, 230, 242))))
+    theme = Theme(spec, truecolor=True)
+    assert theme.paint("测试", "text") == "\x1b[38;2;237;230;242m测试\x1b[0m"
+
+
+def test_ansi_slot_output():
+    """``ansi:N`` → 16 色槽位序列（跟随终端自己的调色板）。"""
+    spec = ThemeSpec(id="t", name="t", roles=dict.fromkeys(
+        REQUIRED_ROLES, Color(kind="ansi", slot=7)))
+    theme = Theme(spec, truecolor=True)
+    assert theme.paint("测试", "text") == "\x1b[37m测试\x1b[0m"
+
+
+def test_hex_falls_back_to_nearest_ansi_slot():
+    """终端不支持真彩 → 降级到色距最近的 16 色槽位。"""
+    spec = ThemeSpec(id="t", name="t", roles=dict.fromkeys(
+        REQUIRED_ROLES, Color(kind="rgb", rgb=(255, 0, 0))))
+    theme = Theme(spec, truecolor=False)
+    assert theme.paint("红", "text") == "\x1b[31m红\x1b[0m"
+
+
+def test_palette_is_used_for_the_fallback():
+    """主题自带 ``palette`` 时，降级按它来。"""
+    spec = ThemeSpec(
+        id="t", name="t",
+        roles=dict.fromkeys(REQUIRED_ROLES, Color(kind="rgb", rgb=(0, 0, 255))),
+        palette={"blue": (0, 0, 255), "white": (255, 255, 255)})
+    theme = Theme(spec, truecolor=False)
+    assert theme.paint("蓝", "text") == "\x1b[34m蓝\x1b[0m"
+
+
+def test_mono_theme_disables_colour():
+    """单色主题 → 整个界面不着色。"""
+    themes, _ = scan_themes()
+    theme = Theme(themes["mono"])
+    assert theme.enabled is False
+    assert theme.paint("测试", "text") == "测试"
+
+
+def test_fallback_spec_is_mono_and_safe():
+    """代码里保留的基础单色主题 —— 最后一道保险。"""
+    spec = fallback_spec()
+    assert spec.mono is True
+    theme = Theme(spec)
+    assert theme.enabled is False
+    assert theme.paint("测试", "text") == "测试"
+
+
+def test_no_color_escape_for_none():
+    """``none`` → 不着色。"""
+    assert parse_color("none").is_none is True
+    spec = ThemeSpec(id="t", name="t", roles=dict.fromkeys(
+        REQUIRED_ROLES, Color()))
+    theme = Theme(spec, truecolor=True)
+    assert theme.paint("测试", "text") == "测试"
+
+
+def test_reverse_attribute_is_not_supported_yet():
+    """P3-25：``reverse``（反显）目前**不支持** —— 输入光标的反显一直没生效。
+
+    这是改前就有的老问题（老 ``theme.py`` 的 ``_CODES`` 里就没有 ``reverse``），
+    本轮**只登记不修**。真要修的时候，把这条断言改成「支持 reverse」即可 ——
+    修法是在 ``Theme._ATTRS`` 里补一行 ``"reverse": "7"``。
+    """
+    spec = ThemeSpec(id="t", name="t",
+                     roles=dict.fromkeys(REQUIRED_ROLES, Color()))
+    theme = Theme(spec, truecolor=True)
+    assert theme.paint("x", "reverse") == "x"
+
+
+def test_default_palette_covers_all_16_slots():
+    """内置降级调色板必须覆盖 16 个槽位。"""
+    assert len(DEFAULT_PALETTE) == 16
+
+
+# --------------------------------------------------------------------------
+# 5. 装载与回退
+# --------------------------------------------------------------------------
+
+def test_load_theme_by_id():
+    themes, _ = scan_themes()
+    spec, reason = load_theme("amethyst")
+    assert spec is not None and reason == ""
+    assert spec.id == "amethyst"
+    assert themes["amethyst"].id == spec.id
+
+
+def test_load_missing_theme_reports_reason():
+    """主题文件不存在 → 返回原因（由调用方决定回退）。"""
+    spec, reason = load_theme("no-such-theme")
+    assert spec is None
+    assert reason
+
+
+def test_load_theme_rejects_illegal_id():
+    """主题名不合法（路径穿越等）→ 直接拒绝。"""
+    spec, reason = load_theme("../../etc/passwd")
+    assert spec is None
+    assert reason
+
+
+def test_config_with_broken_theme_falls_back_to_mono(monkeypatch):
+    """用户选的主题坏了 → 程序照常启动，并回退到单色主题。"""
+    from ncm_player import i18n
+
+    i18n.set_language("zh_CN")
+    app = _make_app()
+    app.cfg.set("theme", "no-such-theme")
+    app.cfg.save()
+
+    app2 = _make_app()
+    assert app2.theme.enabled is False        # 已回退到单色
+    assert app2.theme_notice                 # 并且给了用户一句提示
+    assert app2.theme.spec.id == "mono"
+
+
+def test_theme_command_lists_and_switches():
+    """``theme`` 命令：列出全部主题；``theme <名>`` 切换。"""
+    from ncm_player import i18n
+
+    i18n.set_language("zh_CN")
+    app = _make_app()
+    app.execute("theme")
+    text = "\n".join(app.messages)
+    for theme_id in EXPECTED_IDS:
+        assert theme_id in text
+
+    app.execute("theme mono")
+    assert app.theme.enabled is False
+    assert app.cfg.get("theme") == "mono"
+
+    app.execute("theme amethyst")
+    assert app.theme.theme_id == "amethyst"
+    assert app.theme.enabled is True
+
+
+def test_theme_command_rejects_unknown_name():
+    """未知主题名 → 报错并列出可用主题，不改配置。"""
+    from ncm_player import i18n
+
+    i18n.set_language("zh_CN")
+    app = _make_app()
+    before = app.cfg.get("theme")
+    app.execute("theme no-such-theme")
+    assert app.cfg.get("theme") == before
+    assert any("✗" in line for line in app.messages)
+
+
+def test_light_theme_warns_user():
+    """浅色主题 → 提示用户把终端背景调成浅色。"""
+    from ncm_player import i18n
+
+    i18n.set_language("zh_CN")
+    app = _make_app()
+    app.execute("theme sorbet")
+    assert app.theme.spec.is_light is True
+    assert any("浅色" in line for line in app.messages)
