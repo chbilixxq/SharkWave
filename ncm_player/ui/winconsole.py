@@ -14,6 +14,12 @@ POSIX 上原始模式靠 ``termios`` / ``tty``，Windows 上没有这两个模�
    ANSI 序列后交给 :func:`ncm_player.keys.parse_input`，这样按键处理逻辑
    在两个平台上完全一致。
 
+   ``'\\x00'`` 本身有**两种**含义：「特殊键的前缀」和「Ctrl-Space
+   （= Ctrl-@，NUL）」，光看返回值分不开 —— 得回头看控制台输入记录里的
+   虚拟键码。而且**不能只看第一条记录**：MSVCRT 读键时会跳过修饰键
+   （Shift / Ctrl / Alt）的按下事件，所以 Ctrl+Space 的第一条记录其实是
+   Ctrl 自己的按下事件。详见 :meth:`WinConsole._target_key`。
+
 本模块只在 Windows 上被使用；其它平台导入它也只是定义常量，不会有副作用。
 """
 from __future__ import annotations
@@ -94,8 +100,33 @@ _ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
 
 # 控制键状态位（见 Windows SDK 的 CONTROL_KEY_STATE）
 _LEFT_CTRL_PRESSED = 0x0008
+_RIGHT_CTRL_PRESSED = 0x0004
+#: 「Ctrl 被按住」的两种状态位（右 Ctrl / 左 Ctrl）
+_CTRL_MASK = _LEFT_CTRL_PRESSED | _RIGHT_CTRL_PRESSED
 # 虚拟键码：空格
 _VK_SPACE = 0x20
+
+#: 修饰键的虚拟键码 —— **MSVCRT 读键时会跳过它们**（不产生字符）。
+#:
+#: Shift=0x10、Ctrl=0x11、Alt=0x12、左 Win=0x5B、右 Win=0x5C；
+#: CapsLock=0x14、NumLock=0x90、ScrollLock=0x91 是状态键，一并算上。
+_MODIFIER_VKS = frozenset((0x10, 0x11, 0x12, 0x14, 0x5B, 0x5C, 0x90, 0x91))
+
+#: **特殊键**的虚拟键码 —— 这些键在控制台里没有字符（UnicodeChar 为 0），
+#: MSVCRT 用 ``'\\x00'`` / ``'\\xe0'`` + 扫描码两字节来表示它们。
+#:
+#: 覆盖：PgUp / PgDn / End / Home / ← ↑ → ↓ / Insert / Delete、
+#: F1–F12、小键盘的运算键与小键盘数字（NumLock 关掉时）。
+#: 判定「是不是特殊键」必须看这张表：只有表里的键才会带扫描码，
+#: 表外的键带 ``'\\x00'`` 一定是控制字符（如 Ctrl+@），
+#: 把它当扫描码去读就会**吃掉用户接下来按的键**。
+_EXTENDED_VKS = frozenset(
+    (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28,   # PgUp PgDn End Home ← ↑ → ↓
+     0x2D, 0x2E,                                        # Insert Delete
+     0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F)                 # 小键盘 * + 分隔 - . /
+    + tuple(range(0x60, 0x6A))                           # 小键盘 0-9
+    + tuple(range(0x70, 0x7C))                           # F1-F12
+)
 
 
 class WinConsole:
@@ -250,6 +281,28 @@ class WinConsole:
         except Exception:
             return None
 
+    @staticmethod
+    def _target_key(peeked: List[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+        """从待读记录里找出**真正对应当前这个字符**的那一条。
+
+        MSVCRT 读键时会**跳过修饰键**（Shift / Ctrl / Alt / Win）的按下
+        事件 —— 它们不产生字符。所以「输入缓冲区里的第一条记录」未必是
+        当前这个字符的来源：Ctrl+Space 时第一条是 **Ctrl 自己的按下事件**，
+        真正对应该字符的是**空格**那一条。
+
+        拿第一条去判断会把 Ctrl-Space 误当成「特殊键前缀」，
+        于是去读扫描码 —— 把用户接下来按的那个键当扫描码吃掉。
+        表现就是：Windows 上按 Ctrl-Space **毫无反应**。
+
+        返回 ``(虚拟键码, 控制键状态)``；全是修饰键时返回 None
+        （说明当前没有真正待读的字符）。
+        """
+        for vk, ctrl_state in peeked:
+            if vk in _MODIFIER_VKS:
+                continue
+            return vk, ctrl_state
+        return None
+
     def read_keys(self) -> List[str]:
         """读取当前可用的按键，返回 ANSI 序列 / 普通字符的字符串列表。
 
@@ -263,6 +316,7 @@ class WinConsole:
             return []
         out: List[str] = []
         while True:
+            target: Optional[Tuple[int, int]] = None
             try:
                 # 先 Peek 再 getwch：Ctrl-Space 与「特殊键前缀」在
                 # getwch() 的返回值上都是 '\x00'，只有输入记录里分得开。
@@ -273,16 +327,29 @@ class WinConsole:
                         break
                 elif not peeked:
                     break
+                else:
+                    target = self._target_key(peeked)
+                    if target is None:
+                        # 输入缓冲区里只有修饰键的按下事件。MSVCRT 会跳过
+                        # 它们、不产生字符 —— 现在就 getwch() 会在 CRT 里
+                        # **阻塞**（一直等下一个真字符），白白吃掉用户接下来
+                        # 按的那个键。所以这里不读，直接返回，等下一轮再看。
+                        break
                 ch = msvcrt.getwch()
             except Exception:
                 break
-            if ch == "\x00" and peeked:
+            if ch == "\x00" and target is not None:
                 # Ctrl-Space 在 Windows 控制台里是 NUL（= Ctrl-@），
                 # 和「特殊键前缀」撞车。虚拟键码是空格且按住了 Ctrl
                 # → 它就是 Ctrl-Space，原样交给 parse_input 判定。
-                vk, ctrl_state = peeked[0]
-                if vk == _VK_SPACE and (ctrl_state & _LEFT_CTRL_PRESSED):
+                vk, ctrl_state = target
+                if vk == _VK_SPACE and (ctrl_state & _CTRL_MASK):
                     out.append("\x00")
+                    continue
+                if vk not in _EXTENDED_VKS:
+                    # 既不是 Ctrl-Space，也不是特殊键前缀 —— 是别的控制字符
+                    # （Ctrl+@ 之类）。丢掉即可，**不能**去读扫描码，
+                    # 否则会吃掉用户接下来按的键。
                     continue
             if ch in ("\x00", "\xe0"):
                 # 特殊键（方向键等）：紧接着还有一个扫描码。

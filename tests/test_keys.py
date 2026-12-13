@@ -375,6 +375,159 @@ def test_winconsole_special_key_prefix_is_not_mistaken_for_ctrl_space(monkeypatc
     assert rest == b""
 
 
+# -- Windows：Ctrl-Space 之前为什么无效 -------------------------------------
+#
+# MSVCRT 读键时会**跳过修饰键**（Shift / Ctrl / Alt）的按下事件 ——
+# 它们不产生字符。所以按 Ctrl+Space 时，控制台输入缓冲区里是两条记录：
+#
+#   ① Ctrl 自己的按下事件（虚拟键码 0x11）
+#   ② 空格的按下事件（虚拟键码 0x20，控制键状态里带 Ctrl）
+#
+# 以前只拿**第一条**记录去判断「这是不是 Ctrl-Space」，拿到的偏偏是 ①，
+# 于是把 Ctrl-Space 误当成「特殊键的前缀」，转头去读扫描码 ——
+# 把用户接下来按的那个键当扫描码吃掉了。
+#
+# 用户看到的现象就是：**Windows 上按 Ctrl-Space 毫无反应**
+# （而且紧接着按的那个键也凭空没了）。
+
+def _fake_msvcrt_chars(monkeypatch, chars):
+    """装一个假的 msvcrt：按顺序吐出字符，并记录 getwch 被调用了几次。"""
+    fake = types.ModuleType("msvcrt")
+    q = list(chars)
+    calls = []
+
+    def kbhit():
+        return bool(q)
+
+    def getwch():
+        calls.append(q[0] if q else None)
+        if not q:
+            raise OSError("no key available")
+        return q.pop(0)
+
+    fake.kbhit = kbhit
+    fake.getwch = getwch
+    fake.calls = calls
+    monkeypatch.setitem(sys.modules, "msvcrt", fake)
+    return fake
+
+
+def _fake_peek_seq(monkeypatch, console, seq):
+    """让 Peek 依次返回给定的记录序列（用完之后返回空列表）。"""
+    it = iter(seq)
+
+    def peek():
+        try:
+            return list(next(it))
+        except StopIteration:
+            return []
+
+    monkeypatch.setattr(console, "_peek_key_events", peek)
+
+
+def test_winconsole_ctrl_space_with_the_ctrl_keydown_record_first(monkeypatch):
+    """Ctrl+Space：输入缓冲区里第一条是 **Ctrl 自己的按下事件**。
+
+    这正是以前失效的原因 —— 拿第一条记录去判断，分不出「Ctrl-Space」
+    和「特殊键前缀」，于是去读扫描码，把下一个键吃掉了。
+    """
+    from ncm_player.ui import winconsole
+
+    fake = _fake_msvcrt_chars(monkeypatch, ["\x00"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    _fake_peek_seq(monkeypatch, console, [
+        [(0x11, 0x0000), (0x20, 0x0008)],      # Ctrl 按下 + 空格（带 Ctrl）
+    ])
+
+    chunks = console.read_keys()
+    assert chunks == ["\x00"]
+    # 只读了一个字符：没有把「扫描码」那个位置也读掉
+    assert fake.calls == ["\x00"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "ctrl-space")]
+    assert rest == b""
+
+
+def test_winconsole_ctrl_space_with_the_right_ctrl_key(monkeypatch):
+    """右 Ctrl（RIGHT_CTRL_PRESSED）也算 Ctrl，不能只认左 Ctrl。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_chars(monkeypatch, ["\x00"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    _fake_peek_seq(monkeypatch, console, [
+        [(0x11, 0x0000), (0x20, 0x0004)],      # 右 Ctrl + 空格
+    ])
+
+    chunks = console.read_keys()
+    assert chunks == ["\x00"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "ctrl-space")]
+    assert rest == b""
+
+
+def test_winconsole_ctrl_space_does_not_swallow_the_next_key(monkeypatch):
+    """按一次 Ctrl-Space，后面按的那个键**不能**被当扫描码吃掉。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_chars(monkeypatch, ["\x00", "x"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    _fake_peek_seq(monkeypatch, console, [
+        [(0x11, 0x0000), (0x20, 0x0008)],      # Ctrl + 空格
+        [(0x58, 0x0000)],                      # 接着按的 x
+    ])
+
+    chunks = console.read_keys()
+    assert chunks == ["\x00", "x"]
+
+
+def test_winconsole_does_not_read_when_only_modifiers_are_pending(monkeypatch):
+    """缓冲区里只有修饰键的按下事件时**不能**去 getwch。
+
+    MSVCRT 会跳过修饰键、不产生字符 —— 这时候 getwch() 会在 CRT 里
+    **阻塞**到用户按下下一个真键为止，那个键就被白白吃掉了。
+    """
+    from ncm_player.ui import winconsole
+
+    fake = _fake_msvcrt_chars(monkeypatch, ["\x00"])
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    _fake_peek_seq(monkeypatch, console, [
+        [(0x11, 0x0000)],                      # 只有 Ctrl 的按下事件
+    ])
+
+    assert console.read_keys() == []
+    assert fake.calls == [], "只有修饰键时不该去读字符"
+
+
+def test_winconsole_arrow_key_still_works_after_a_ctrl_keydown(monkeypatch):
+    """前面挂着一个 Ctrl 的按下事件时，方向键照样要能用。"""
+    from ncm_player.ui import winconsole
+
+    _fake_msvcrt_split(monkeypatch, ["\x00"], ["K"])   # K = 左
+    monkeypatch.setattr(winconsole, "IS_WINDOWS", True)
+
+    console = winconsole.WinConsole()
+    _fake_peek_seq(monkeypatch, console, [
+        [(0x11, 0x0000), (0x25, 0x0000)],      # Ctrl 按下 + 左方向键
+    ])
+
+    chunks = console.read_keys()
+    assert chunks == ["\x1b[D"]
+
+    events, rest = parse_input("".join(chunks).encode("utf-8"))
+    assert [(e.kind, e.name) for e in events] == [("key", "left")]
+    assert rest == b""
+
+
 def test_winconsole_unknown_scan_code_is_dropped_not_emptied(monkeypatch):
     """没收录的扫描码直接丢掉，但不许塞空串（空串等于静默吞键）。"""
     from ncm_player.ui import winconsole
