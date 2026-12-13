@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "amethyst",
-  "name": "💎 Amethyst",
-  "description": "品红与宝蓝",
+  "name": "Amethyst",
+  "description": {
+    "zh_CN": "品红与宝蓝",
+    "en": "Magenta and royal blue",
+    "zh_TW": "品紅與寶藍"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

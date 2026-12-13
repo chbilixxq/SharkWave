@@ -1,8 +1,16 @@
 {
   "schema": 1,
   "id": "mono",
-  "name": " ⬜ 白板",
-  "description": "淳朴，简单",
+  "name": {
+    "zh_CN": "白板",
+    "en": "Plain",
+    "zh_TW": "白板"
+  },
+  "description": {
+    "zh_CN": "淳朴，简单",
+    "en": "Simple and plain",
+    "zh_TW": "淳樸，簡單"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

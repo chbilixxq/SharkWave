@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "foundry",
-  "name": "⚙ Foundry",
-  "description": "水泥灰与钢铁橙",
+  "name": "Foundry",
+  "description": {
+    "zh_CN": "水泥灰与钢铁橙",
+    "en": "Concrete grey and steel orange",
+    "zh_TW": "水泥灰與鋼鐵橙"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

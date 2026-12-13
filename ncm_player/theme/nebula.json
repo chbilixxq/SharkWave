@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "nebula",
-  "name": "🌌 Nebula",
-  "description": "彼即星辰",
+  "name": "Nebula",
+  "description": {
+    "zh_CN": "彼即星辰",
+    "en": "Where the stars are",
+    "zh_TW": "彼即星辰"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

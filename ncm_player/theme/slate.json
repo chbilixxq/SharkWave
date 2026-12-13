@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "slate",
-  "name": "🪨 Slate",
-  "description": "降彩度的红绿黄",
+  "name": "Slate",
+  "description": {
+    "zh_CN": "降彩度的红绿黄",
+    "en": "Desaturated red, green and yellow",
+    "zh_TW": "降彩度的紅綠黃"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

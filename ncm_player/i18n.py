@@ -39,7 +39,7 @@ import importlib
 import os
 import sys
 import threading
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 # --------------------------------------------------------------------------
 # 语言登记表
@@ -384,6 +384,41 @@ def language_locale_examples() -> Dict[str, str]:
 def list_sep() -> str:
     """列表项之间的分隔符（中文用顿号，英语用逗号）。"""
     return LIST_SEP.get(current_language(), LIST_SEP[DEFAULT_LANG])
+
+
+def language_aliases(lang: str) -> List[str]:
+    """某个语言可用的等价语言（按优先级）。
+
+    ``zh_HK`` 的消息目录与 ``zh_TW`` 共用，因此它俩互为等价。
+    """
+    module = CATALOG_MODULE.get(lang)
+    if module and module != lang:
+        return [lang, module]
+    return [lang]
+
+
+def localized_text(mapping: Dict[str, str], fallback: str = "") -> str:
+    """从 ``{语言: 文本}`` 里按当前语言取一条文本。
+
+    查找顺序：当前语言 → 它的等价语言 → 默认语言（英语）→ 简体中文（源码语言）
+    → ``fallback``。取不到就返回 ``fallback``（调用方给的原文）。
+
+    这是**给数据文件用的**多语言入口 —— 主题文件里的 ``name`` / ``description``
+    就是一个 ``{语言: 文本}`` 字典；它们的文案不在源码里，
+    因此不进消息目录（:func:`t` 只服务源码里的文案）。
+    """
+    chain: List[str] = []
+    for code in language_aliases(current_language()):
+        if code not in chain:
+            chain.append(code)
+    for code in (DEFAULT_LANG, "zh_CN"):
+        if code not in chain:
+            chain.append(code)
+    for code in chain:
+        text = mapping.get(code)
+        if text:
+            return text
+    return fallback
 
 
 # --------------------------------------------------------------------------

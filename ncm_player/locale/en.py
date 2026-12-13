@@ -683,6 +683,7 @@ MESSAGES: Dict[str, str] = {
     '没有这条命令：{_args_0_}': 'no such command: {_args_0_}',
     '沿用上一次 search 的关键词、类型与每页条数。': 'Reuse the keyword, type and page size from the previous search.',
     '注意': 'Notes',
+    '浅色终端': 'Light terminal',
     '测试歌手': 'Test Artist',
     '测试歌曲': 'Test Song',
     '消息目录无缺口（无静默回退）': '(message catalogs have no gaps — no silent fallback)',

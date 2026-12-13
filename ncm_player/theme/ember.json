@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "ember",
-  "name": "🔥 Ember",
-  "description": "炽热橘玫",
+  "name": "Ember",
+  "description": {
+    "zh_CN": "炽热橘玫",
+    "en": "Blazing orange and rose",
+    "zh_TW": "熾熱橘玫"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

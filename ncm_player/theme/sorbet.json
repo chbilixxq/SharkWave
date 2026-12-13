@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "sorbet",
-  "name": "🍧 Sorbet",
-  "description": "蜜桃与抹茶",
+  "name": "Sorbet",
+  "description": {
+    "zh_CN": "蜜桃与抹茶",
+    "en": "Peach and matcha",
+    "zh_TW": "蜜桃與抹茶"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "light",

@@ -10,8 +10,12 @@
     {
       "schema": 1,
       "id": "amethyst",              # 必须等于文件名主干
-      "name": "💎 Amethyst",
-      "description": "双性恋配色",
+      "name": "Amethyst",            # 或 {"zh_CN": ..., "en": ..., "zh_TW": ...}
+      "description": {               # 一句话说明（同样支持多语言写法）
+        "zh_CN": "品红与宝蓝",
+        "en": "Magenta and royal blue",
+        "zh_TW": "品紅與寶藍"
+      },
       "appearance": "dark",          # dark | light
       "mono": false,
       "terminal": {"background": "#14121E", "surface": "#1C1929"},
@@ -33,6 +37,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+from ..i18n import localized_text, t
 
 #: ANSI 16 槽位名 → 槽位号（0-7 普通色，8-15 亮色）
 ANSI_SLOTS: Dict[str, int] = {
@@ -131,6 +137,36 @@ def parse_hex(value: Any) -> Optional[Tuple[int, int, int]]:
     return color.rgb if color.kind == "rgb" else None
 
 
+def _parse_localized(value: Any) -> Tuple[str, Dict[str, str]]:
+    """解析一个「可多语言」的字段。
+
+    两种写法都认：
+
+    * ``"品红与宝蓝"`` —— 纯文本，所有语言共用；
+    * ``{"zh_CN": "品红与宝蓝", "en": "Magenta and royal blue"}`` —— 多语言。
+
+    返回 ``(默认文本, {语言: 文本})``：默认文本取 ``zh_CN``，
+    没有 ``zh_CN`` 就取字典里的第一条（插入顺序）。
+    """
+    if value is None:
+        return "", {}
+    if isinstance(value, str):
+        return value.strip(), {}
+    if isinstance(value, dict):
+        table: Dict[str, str] = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or not isinstance(item, str):
+                continue
+            text = item.strip()
+            if text:
+                table[key.strip()] = text
+        default = table.get("zh_CN", "")
+        if not default and table:
+            default = next(iter(table.values()))
+        return default, table
+    raise ValueError("字段写法不对：%s" % value)
+
+
 @dataclass
 class ThemeSpec:
     """一个主题的完整描述。"""
@@ -146,6 +182,9 @@ class ThemeSpec:
     palette: Dict[str, Tuple[int, int, int]] = field(default_factory=dict)
     terminal: Dict[str, str] = field(default_factory=dict)
     source: str = ""
+    #: 多语言版本（``{"zh_CN": ..., "en": ..., "zh_TW": ...}``）；没有就是纯文本
+    name_i18n: Dict[str, str] = field(default_factory=dict)
+    description_i18n: Dict[str, str] = field(default_factory=dict)
 
     @property
     def is_light(self) -> bool:
@@ -162,13 +201,22 @@ class ThemeSpec:
             return self.roles.get(fallback)
         return None
 
+    def display_name(self) -> str:
+        """按当前语言取显示名（没有多语言版本时就是原文）。"""
+        return localized_text(self.name_i18n, self.name)
+
+    def display_description(self) -> str:
+        """按当前语言取说明文字。"""
+        return localized_text(self.description_i18n, self.description)
+
     def label(self) -> str:
-        """一行展示名：``💎 Amethyst · 双性恋配色``。"""
-        parts = [self.name]
-        if self.description:
-            parts.append(self.description)
+        """一行展示名：``Amethyst · 品红与宝蓝``（跟随界面语言）。"""
+        parts = [self.display_name()]
+        description = self.display_description()
+        if description:
+            parts.append(description)
         if self.is_light:
-            parts.append("浅色终端")
+            parts.append(t('浅色终端'))
         return " · ".join(parts)
 
 
@@ -184,10 +232,9 @@ def parse_theme(data: Any, fallback_id: str = "") -> ThemeSpec:
     if fallback_id and theme_id != fallback_id:
         raise ValueError("id（%s）与文件名（%s）对不上" % (theme_id, fallback_id))
 
-    name = data.get("name")
-    if not isinstance(name, str) or not name.strip():
+    name, name_i18n = _parse_localized(data.get("name"))
+    if not name:
         raise ValueError("缺少 name")
-    name = name.strip()
 
     raw_roles = data.get("roles")
     if not isinstance(raw_roles, dict):
@@ -220,17 +267,21 @@ def parse_theme(data: Any, fallback_id: str = "") -> ThemeSpec:
             if isinstance(value, str):
                 terminal[key] = value
 
+    description, description_i18n = _parse_localized(data.get("description"))
+
     return ThemeSpec(
         id=theme_id,
         name=name,
         roles=roles,
-        description=str(data.get("description", "") or ""),
+        description=description,
         author=str(data.get("author", "") or ""),
         version=str(data.get("version", "") or ""),
         appearance=appearance,
         mono=bool(data.get("mono", False)),
         palette=palette,
         terminal=terminal,
+        name_i18n=name_i18n,
+        description_i18n=description_i18n,
     )
 
 

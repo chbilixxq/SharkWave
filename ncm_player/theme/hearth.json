@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "hearth",
-  "name": "🕯 Hearth",
-  "description": "麦芒金与暮霭蓝",
+  "name": "Hearth",
+  "description": {
+    "zh_CN": "麦芒金与暮霭蓝",
+    "en": "Wheat gold and dusk blue",
+    "zh_TW": "麥芒金與暮靄藍"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "solar",
-  "name": "🌅 Solar",
-  "description": "橘与霓虹",
+  "name": "Solar",
+  "description": {
+    "zh_CN": "橘与霓虹",
+    "en": "Orange and neon",
+    "zh_TW": "橘與霓虹"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

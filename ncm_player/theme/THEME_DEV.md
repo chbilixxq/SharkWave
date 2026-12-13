@@ -34,8 +34,12 @@ python3 main.py -c "theme"            # 列出全部可用主题
 {
   "schema": 1,
   "id": "amethyst",
-  "name": "💎 Amethyst",
-  "description": "双性恋配色 · 品红与宝蓝",
+  "name": "Amethyst",
+  "description": {
+    "zh_CN": "品红与宝蓝",
+    "en": "Magenta and royal blue",
+    "zh_TW": "品紅與寶藍"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",
@@ -59,8 +63,8 @@ python3 main.py -c "theme"            # 列出全部可用主题
 | --- | --- | --- |
 | `schema` | 否 | 格式版本号，固定 `1` |
 | `id` | **是** | 主题标识，**必须等于文件名主干**（`amethyst.json` → `amethyst`） |
-| `name` | **是** | 显示名（`theme` 命令里展示的那一行），可用 emoji |
-| `description` | 否 | 一句话说明 |
+| `name` | **是** | 显示名（`theme` 命令里展示的那一行）。**不要用 emoji**（见下） |
+| `description` | 否 | 一句话说明。**不要用 emoji**（见下） |
 | `author` | 否 | 作者署名 |
 | `version` | 否 | 主题版本 |
 | `appearance` | 否 | `dark`（默认）/ `light`。浅色主题会提示用户把终端背景调成浅色 |
@@ -71,6 +75,29 @@ python3 main.py -c "theme"            # 列出全部可用主题
 
 > `roles` 里出现**不认识的角色名**会被忽略（留给以后扩展用）；
 > 但**缺少任何必需角色**（§4）会让整个文件被判为坏文件。
+
+### 2.1 ⚠️ 不要用 emoji
+
+主题名与描述是**直接打在终端里**的文字。终端字体未必装得下 emoji，
+缺字体的终端会把它显示成方块（豆腐），观感很差。
+因此约定：**主题文件里的 `name` 与 `description` 一律不用 emoji**
+（`tests/test_theme.py` 有一条断言盯着这件事）。
+
+### 2.2 多语言写法
+
+`name` 与 `description` 都支持两种写法：
+
+| 写法 | 含义 |
+| --- | --- |
+| `"Amethyst"` | 纯文本，**所有语言共用** |
+| `{"zh_CN": "...", "en": "...", "zh_TW": "..."}` | 每种语言各一条 |
+
+多语言表按当前界面语言取值，取不到时依次退到 **英语 → 简体中文 → 原文**；
+`zh_HK` 与 `zh_TW` 共用同一份繁体文案。
+
+> 主题的文案住在 **JSON 数据文件**里，不在源码里，
+> 因此它**不进消息目录**（`locale/en.py` / `zh_TW.py` 只放源码里的文案）。
+> 想换文案，改 JSON 就行，不用动任何 Python 文件。
 
 ---
 
@@ -209,6 +236,7 @@ python3 main.py -c "theme"            # 列出全部可用主题
 
 - [ ] 文件名主干 == `id`（`foo.json` → `"id": "foo"`）
 - [ ] `name` 非空
+- [ ] `name` / `description` 里**没有 emoji**（§2.1）
 - [ ] `roles` 里 **16 个必需角色齐全**
 - [ ] 每个颜色值都是 `#RGB` / `#RRGGBB` / `ansi:N` / `ansi:名字` / `none`
 - [ ] JSON 能被标准库 `json.load()` 直接解析（**不要加注释、不要加尾逗号**）
@@ -231,19 +259,19 @@ print('全部主题文件 id 与文件名一致')
 
 ## 9. 内置主题一览
 
-| id | 说明 |
-| --- | --- |
-| `color` | 默认主题。全部使用 `ansi:N`，跟随终端调色板，观感与旧版一致 |
-| `mono` | 单色主题（`mono: true`），等价于旧版的 mono 模式 |
-| `amethyst` | 💎 品红 × 宝蓝 |
-| `ember` | 🔥 暖橙 × 深红 |
-| `foundry` | ⚙ 工业灰 × 钢蓝 |
-| `hearth` | 🕯 暖棕 × 烛光黄 |
-| `marlin` | 🐟 海蓝 × 浅青 |
-| `nebula` | 🌌 深紫 × 星蓝 |
-| `slate` | 🪨 石板灰 × 冷白 |
-| `solar` | 🌅 日落橙 × 暮紫 |
-| `sorbet` | 🍧 **浅色**主题（需要浅色终端背景） |
+| id | 说明 | 描述（简体 / English / 繁體） |
+| --- | --- | --- |
+| `color` | 默认主题。全部使用 `ansi:N`，跟随终端调色板，观感与旧版一致 | 跟随心的方向 / Follow your heart / 跟隨心的方向 |
+| `mono` | 单色主题（`mono: true`），等价于旧版的 mono 模式 | 淳朴，简单 / Simple and plain / 淳樸，簡單 |
+| `amethyst` | 品红 × 宝蓝 | 品红与宝蓝 / Magenta and royal blue / 品紅與寶藍 |
+| `ember` | 暖橙 × 深红 | 炽热橘玫 / Blazing orange and rose / 熾熱橘玫 |
+| `foundry` | 工业灰 × 钢蓝 | 水泥灰与钢铁橙 / Concrete grey and steel orange / 水泥灰與鋼鐵橙 |
+| `hearth` | 暖棕 × 烛光黄 | 麦芒金与暮霭蓝 / Wheat gold and dusk blue / 麥芒金與暮靄藍 |
+| `marlin` | 海蓝 × 浅青 | 青绿与浅蓝 / Teal and pale blue / 青綠與淺藍 |
+| `nebula` | 深紫 × 星蓝 | 彼即星辰 / Where the stars are / 彼即星辰 |
+| `slate` | 石板灰 × 冷白 | 降彩度的红绿黄 / Desaturated red, green and yellow / 降彩度的紅綠黃 |
+| `solar` | 日落橙 × 暮紫 | 橘与霓虹 / Orange and neon / 橘與霓虹 |
+| `sorbet` | **浅色**主题（需要浅色终端背景） | 蜜桃与抹茶 / Peach and matcha / 蜜桃與抹茶 |
 
 ---
 

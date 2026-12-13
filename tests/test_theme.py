@@ -472,3 +472,138 @@ def test_packaging_carries_the_theme_files():
             text = fh.read()
         assert "--add-data" in text, "%s 没有 --add-data" % rel
         assert "ncm_player/theme" in text, "%s 没有带上主题目录" % rel
+
+
+# --------------------------------------------------------------------------
+# 7. 主题名与描述的多语言
+# --------------------------------------------------------------------------
+#
+# 主题的 ``name`` / ``description`` 住在 **JSON 数据文件**里（不在源码里），
+# 所以它们不进消息目录，而是各自带一张 ``{语言: 文本}`` 表。
+# 界面语言变了，展示出来的文案也得跟着变。
+
+def test_localized_text_follows_the_current_language():
+    """``localized_text`` 按当前语言取值，并按既定顺序回落。"""
+    from ncm_player import i18n
+
+    table = {"zh_CN": "品红与宝蓝", "en": "Magenta and royal blue",
+             "zh_TW": "品紅與寶藍"}
+    i18n.set_language("zh_CN")
+    assert i18n.localized_text(table) == "品红与宝蓝"
+    i18n.set_language("en")
+    assert i18n.localized_text(table) == "Magenta and royal blue"
+    i18n.set_language("zh_TW")
+    assert i18n.localized_text(table) == "品紅與寶藍"
+    # 繁体香港与繁体中文共用一份目录
+    i18n.set_language("zh_HK")
+    assert i18n.localized_text(table) == "品紅與寶藍"
+
+
+def test_localized_text_falls_back_when_language_is_missing():
+    """当前语言没有 → 依次退到英语、简体中文、原文（与 ``t()`` 同一套顺序）。"""
+    from ncm_player import i18n
+
+    table = {"en": "Only English"}
+    i18n.set_language("zh_CN")
+    assert i18n.localized_text(table) == "Only English"
+    # 繁体界面没有繁体文案、英语也没有 → 退到简体中文（源码语言）
+    i18n.set_language("zh_TW")
+    assert i18n.localized_text({"zh_CN": "只有简体"}) == "只有简体"
+    # 表是空的 → 用调用方给的兜底
+    assert i18n.localized_text({}, "兜底") == "兜底"
+
+
+def test_every_builtin_theme_has_multilingual_description():
+    """内置主题的描述必须给至少两种语言（不许只有一种）。"""
+    themes, errors = scan_themes()
+    assert errors == []
+    for theme_id, spec in themes.items():
+        assert spec.description_i18n, "%s 的描述没有多语言表" % theme_id
+        assert "zh_CN" in spec.description_i18n, "%s 缺 zh_CN 描述" % theme_id
+        assert len(spec.description_i18n) >= 2, \
+            "%s 的描述只有一种语言" % theme_id
+
+
+def test_theme_description_follows_the_interface_language():
+    """界面语言变了，主题描述跟着变。"""
+    from ncm_player import i18n
+
+    themes, _ = scan_themes()
+    spec = themes["amethyst"]
+    i18n.set_language("zh_CN")
+    assert spec.display_description() == "品红与宝蓝"
+    i18n.set_language("en")
+    assert spec.display_description() == "Magenta and royal blue"
+    i18n.set_language("zh_TW")
+    assert spec.display_description() == "品紅與寶藍"
+
+
+def test_theme_label_uses_the_localized_description():
+    """``theme`` 命令列出的那一行用当前语言的描述。"""
+    from ncm_player import i18n
+
+    themes, _ = scan_themes()
+    spec = themes["amethyst"]
+    i18n.set_language("en")
+    label = spec.label()
+    assert "Magenta and royal blue" in label
+    assert "品红与宝蓝" not in label
+
+
+def test_theme_name_can_be_multilingual():
+    """``name`` 也支持多语言写法（``color`` / ``mono`` 两套中文名就是）。"""
+    from ncm_player import i18n
+
+    themes, _ = scan_themes()
+    color = themes["color"]
+    i18n.set_language("zh_CN")
+    assert color.display_name() == "默认彩色"
+    i18n.set_language("en")
+    assert color.display_name() == "Default Color"
+    i18n.set_language("zh_TW")
+    assert color.display_name() == "預設彩色"
+
+
+def test_plain_string_name_still_works(tmp_path):
+    """``name`` / ``description`` 写成纯文本时照旧能用（向后兼容）。"""
+    from ncm_player import i18n
+    from ncm_player.theme import spec as spec_mod
+
+    plain = spec_mod._parse_localized("纯文本")
+    assert plain == ("纯文本", {})
+    i18n.set_language("en")
+    assert spec_mod._parse_localized({"en": "Plain"})[1] == {"en": "Plain"}
+
+
+def test_theme_files_have_no_emoji():
+    """主题文件里不许有 emoji —— 终端字体未必装得下。
+
+    主题的展示名与描述都直接打在终端里，emoji 在缺字体的终端上会变成
+    方块（豆腐），所以约定：**主题文件里一律不用 emoji**。
+    """
+    for name in os.listdir(THEME_DIR):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(THEME_DIR, name)
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        for field in ("name", "description"):
+            value = data.get(field)
+            texts = [value] if isinstance(value, str) else list(
+                (value or {}).values())
+            for text in texts:
+                assert not _has_emoji(text), \
+                    "%s 的 %s 里还有 emoji：%r" % (name, field, text)
+
+
+def _has_emoji(text: str) -> bool:
+    """文本里有没有 emoji（按 Unicode 区段粗判，够用即可）。"""
+    for ch in text or "":
+        code = ord(ch)
+        if 0x1F000 <= code <= 0x1FAFF:      # 绝大多数 emoji 与符号
+            return True
+        if 0x2600 <= code <= 0x27BF:        # 杂项符号与 dingbat
+            return True
+        if code in (0x2B50, 0x2B55, 0xFE0F, 0x203C, 0x2049):
+            return True
+    return False

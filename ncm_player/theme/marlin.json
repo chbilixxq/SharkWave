@@ -1,8 +1,12 @@
 {
   "schema": 1,
   "id": "marlin",
-  "name": "🐟 Marlin",
-  "description": "青绿与浅蓝",
+  "name": "Marlin",
+  "description": {
+    "zh_CN": "青绿与浅蓝",
+    "en": "Teal and pale blue",
+    "zh_TW": "青綠與淺藍"
+  },
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",
