@@ -52,6 +52,22 @@ from .winconsole import WinConsole
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
 
+#: 输入行为空时的**音量快捷键** → 实际执行的命令。
+#:
+#: 注册四个符号而不是只有 ``+`` / ``-``：没有小键盘的机器上，
+#: ``+`` 要按 Shift+``=``、``-`` 要按 Shift+``_``，终端送过来的是
+#: ``=`` / ``_`` —— 只认 ``+`` / ``-`` 的话，这类键盘根本按不到音量快捷键。
+#:
+#: ``=`` 与 ``+`` 同义（音量+），``_`` 与 ``-`` 同义（音量-）。
+#: 这四个符号**只在输入行为空时**才是快捷键（不能作为命令的开头），
+#: 否则 ``vol +5`` / ``seek -30`` 这类命令就再也打不出来了。
+_VOLUME_KEYS = {
+    "+": "vol +5",
+    "=": "vol +5",
+    "-": "vol -5",
+    "_": "vol -5",
+}
+
 
 def _fold_hint(cols: int, groups: List[Tuple[int, str]]) -> str:
     """把全屏视图底部的按键提示折叠进 ``cols`` 列（P3-16）。
@@ -749,12 +765,18 @@ class TerminalUI:
     def _handle_char(self, char: str) -> None:
         """普通字符：输入行为空时，``+`` / ``-`` 用来调音量。
 
-        **只有输入行为空时**才拦这两个键 —— 否则 ``vol +5`` / ``seek -30``
+        **只有输入行为空时**才拦这些键 —— 否则 ``vol +5`` / ``seek -30``
         这类命令就再也打不出来了（``+`` / ``-`` 会被音量键吃掉）。
-        没有哪条命令以 ``+`` / ``-`` 开头，所以这个取舍是安全的。
+        没有哪条命令以这些符号开头，所以这个取舍是安全的。
+
+        注册的是**四个**符号 ``+ - = _``，而不是只有 ``+`` / ``-``：
+        没有小键盘的机器上，``+`` 要按 Shift+``=``、``-`` 要按 Shift+``_``，
+        终端发过来的是 ``=`` / ``_`` —— 不把它们一并注册上，
+        用户就根本按不到音量快捷键了。``=`` 与 ``+`` 同义（音量+），
+        ``_`` 与 ``-`` 同义（音量-）。
         """
-        if not self.input_text and char in ("+", "-"):
-            self.app.execute("vol +5" if char == "+" else "vol -5")
+        if not self.input_text and char in _VOLUME_KEYS:
+            self.app.execute(_VOLUME_KEYS[char])
             return
         self._insert(char)
 

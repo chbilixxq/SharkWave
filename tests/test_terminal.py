@@ -467,6 +467,52 @@ def test_plus_and_minus_adjust_the_volume_when_the_line_is_empty():
     assert app.engine.volume == max(0, before)
 
 
+def test_equals_and_underscore_also_adjust_the_volume_when_the_line_is_empty():
+    """没有小键盘的机器上，``+`` 要按 Shift+``=``、``-`` 要按 Shift+``_``。
+
+    终端送过来的是 ``=`` / ``_`` —— 它们也得是音量快捷键，
+    否则这类键盘根本按不到音量快捷键。
+    """
+    app, ui = _make_ui()
+    before = app.engine.volume
+    ui.handle_events([KeyEvent("kind_char", char="=")])
+    assert app.engine.volume == min(100, before + 5)
+    assert ui.input_text == "", "音量键不该被输进输入行"
+    ui.handle_events([KeyEvent("kind_char", char="_")])
+    assert app.engine.volume == max(0, before)
+    assert ui.input_text == "", "音量键不该被输进输入行"
+
+
+def test_equals_and_underscore_are_typed_when_the_line_is_not_empty():
+    """输入行**有内容**时，``=`` / ``_`` 照常是字符。
+
+    和 ``+`` / ``-`` 一样：只在输入行为空时才被当成音量快捷键，
+    否则 ``vol =5`` / ``seek _30`` 这类命令就再也打不出来了。
+    """
+    app, ui = _make_ui()
+    ui.handle_events([KeyEvent("kind_char", char="v"),
+                       KeyEvent("kind_char", char="o"),
+                       KeyEvent("kind_char", char="l"),
+                       KeyEvent("kind_char", char=" "),
+                       KeyEvent("kind_char", char="="),
+                       KeyEvent("kind_char", char="5")])
+    assert ui.input_text == "vol =5"
+    assert app.engine.volume == 80, "不该动音量"
+
+
+def test_the_four_volume_symbols_cannot_start_a_command():
+    """``+ - = _`` 四个符号**都不能作为命令的开头**（一律被音量键吃掉）。
+
+    代价是：想搜一个以这些符号开头的关键词做不到 ——
+    这是从 ``+`` / ``-`` 时代就有的取舍，现在扩到 ``=`` / ``_``。
+    """
+    app, ui = _make_ui()
+    for sym in ("+", "-", "=", "_"):
+        ui.input_text = ""
+        ui.handle_events([KeyEvent("kind_char", char=sym)])
+        assert ui.input_text == "", "%r 不该被输进输入行" % sym
+
+
 def test_plus_and_minus_are_typed_when_the_line_is_not_empty():
     """输入行**有内容**时，``+`` / ``-`` 照常是字符。
 
