@@ -2,7 +2,9 @@
 > Music obtained through this project remains the property of its original copyright holders; do not redistribute it or use it commercially.
 
 > ⚠️ **Windows users**: as of v1.0.4 **no pre-built Windows binary is published**; please run from source
-> (`git clone`, then `python main.py`). Ffmpeg and python need to be present in the environment variables. Windows support will remain experimental for the foreseeable future.
+> (`git clone`, then `python main.py`). Python 3.8+ and an ffmpeg that provides `ffplay` must both be on `PATH`.
+> On Windows only ffmpeg is supported — mpv and mpg123 are not supported there at all.
+> Windows support will remain experimental for the foreseeable future.
 
 # SharkWave
 
@@ -51,7 +53,7 @@ python3 main.py
 
 ## Table of Contents
 
-- **[0. Preface: why choose us](#0-preface)**
+- **[0. Preface: why choose it](#0-preface)**
 - **[1. Quick Start](#1-quick-start)**
   - [Playback backends](#playback-backends)
   - [Pre-built executables](#pre-built-executables)
@@ -89,10 +91,10 @@ python3 main.py
 
 ## 0. Preface
 
-### Why choose us
-Why choose us.
+### Why choose it
+Why choose it.
 
-I know — we are not the best `NetEase` `terminal` `player` out there. In fact, I still would not
+I know — it is not the best `NetEase` `terminal` `player` out there. In fact, I still would not
 recommend you use it, unless you are this kind of user:
 
 * you like terminal software
@@ -111,7 +113,7 @@ If that happens to be you, maybe keep reading.
 * This is a program born purely for **music**. No information flood coming at you, no recommended
   playlists dragging you forward, no gaudy animations. Everything here is designed to listen to music.
 * This is a **keyboard-only** program. No mouse needed: one input line, and you can master it.
-  I know this is not an advantage in the eyes of many — just like Vim and VSCode, what we build is
+  I know this is not an advantage in the eyes of many — just like Vim and VSCode, what I build is
   software for the people who use the former.
 * This is a purely **service-oriented** program. No messy config, no files scattered around.
   Everything lives in this small folder and in the place where configs are properly kept.
@@ -121,14 +123,13 @@ If that happens to be you, maybe keep reading.
 
 Python programs seem to be born slow. In absolute terms, Python is several orders of magnitude
 slower than Rust or C++. But software is used by people, and for people the difference is not
-between 100 ms and 1000 ms — it is between 1 second and 5 seconds. No cache, clean and simple,
-it stays this fast.
+between 100 ms and 1000 ms — it is between 1 second and 5 seconds. No cache, clean and simple.
 
 ### Because — it is AI-written
 
 This is the funniest reason of all. AI-written programs are messy, bad and unmaintainable — is that
-so? That was also one of the reasons I started this project: I wanted to see whether AI can write
-code that is not great, but at least average.
+so? That was also one of the reasons I started this project: I wanted to see how bad the code AI
+can actually write, and whether it can write code that is not great, but at least average.
 
 No reason. Like it, go; don't like it, then keep riding the train. I'm not talking about software,
 I'm talking about people.
