@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "color",
-  "name": "默认彩色",
-  "description": "跟随终端自己的调色板",
+  "name": "🌈 默认彩色",
+  "description": "跟随心的方向",
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",

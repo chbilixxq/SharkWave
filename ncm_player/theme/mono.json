@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "mono",
-  "name": "单色",
-  "description": "禁用所有颜色",
+  "name": " ⬜ 白板",
+  "description": "淳朴，简单",
   "author": "SharkWave",
   "version": "1.0",
   "appearance": "dark",
