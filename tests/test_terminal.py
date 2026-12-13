@@ -325,7 +325,7 @@ def test_mini_progress_line_is_unaffected_by_the_volume():
 
 #: 快捷键栏里的六个整段（简体中文）
 SHORTCUTS = ("Ctrl-S 搜索", "Ctrl-Space 播放/暂停", "F3 上一首",
-             "F4 下一首", "+音量+", "-音量-")
+             "F4 下一首", "+ 音量+", "- 音量-")
 
 
 def _main_frame(cols: int = 80, rows: int = 24):
