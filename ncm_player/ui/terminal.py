@@ -974,8 +974,8 @@ class TerminalUI:
             (1, t('Ctrl-Space 播放/暂停')),
             (2, t('F3 上一首')),
             (2, t('F4 下一首')),
-            (3, t('+音量+')),
-            (3, t('-音量-')),
+            (3, t('+ 音量+')),
+            (3, t('- 音量-')),
         ]
         avail = max(0, cols - 1)          # 开头留一个空格，别贴着行首
         return self.theme.paint(
