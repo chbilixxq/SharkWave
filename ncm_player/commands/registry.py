@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Callable, Dict, Sequence, Tuple
 
 from ..i18n import t
+from ..models import SONG_KINDS as SONG_KINDS
 
 # --------------------------------------------------------------------------
 # 命令系统
@@ -47,6 +48,8 @@ def command(name: str, desc: str, usage: str = "", aliases: Sequence[str] = (),
     return deco
 
 
-SONG_KINDS = {"song", "tracks", "lyric"}
+#: ``SONG_KINDS`` 定义在模型层（``ncm_player/models.py``）——
+#: 界面层也要用它，而界面层不许 import 命令层。这里转出来，
+#: 命令层内部仍然按 ``from .registry import SONG_KINDS`` 用。
 _KIND_CN = {"song": t('单曲'), "tracks": t('曲目'), "artist": t('歌手'),
             "album": t('专辑'), "playlist": t('歌单')}

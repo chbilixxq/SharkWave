@@ -179,6 +179,29 @@ class Application:
         if footer:
             self.println(footer, "muted")
 
+    # -- 搜索结果翻页 --------------------------------------------------
+    def load_more_results(self) -> List[Any]:
+        """把当前搜索结果的下一页**追加**到当前列表，返回新追加的条目。
+
+        没有可翻的结果（没搜过 / 已经到底）时返回空列表。
+
+        追加而不是替换：序号连续，``play <序号>`` 能播到后面加载出来的歌。
+        """
+        res = self.results
+        if res is None or not res.has_more:
+            return []
+        nxt = self.api.search(res.query, res.search_kind, limit=res.page_size,
+                              offset=res.offset + len(res.items))
+        nxt.query = res.query
+        if not nxt.items:
+            # 这一页是空的 —— 后面也不会再有，直接标记成到底
+            res.total = res.offset + len(res.items)
+            return []
+        res.items.extend(nxt.items)
+        res.total = nxt.total
+        res.page = nxt.page
+        return nxt.items
+
     # -- 「正在…」提示（P2-9）-----------------------------------------
     @property
     def busy(self) -> str:

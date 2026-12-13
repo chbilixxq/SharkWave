@@ -167,7 +167,7 @@ def _help_groups() -> List[Tuple[str, List[str]]]:
     """
     table: List[Tuple[str, List[str]]] = [
         (t('播放控制'), [
-            "search", "more", "play", "pause", "next", "prev", "stop",
+            "search", "play", "pause", "next", "prev", "stop",
             "seek", "vol", "mode", "retry", "list",
         ]),
         (t('发现音乐'), ["top", "pl", "artist", "album", "daily", "fm", "rec",

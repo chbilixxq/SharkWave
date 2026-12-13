@@ -535,3 +535,137 @@ def test_the_number_keys_are_not_taken_over():
     ui.handle_events([KeyEvent("kind_char", char="1"),
                        KeyEvent("kind_char", char="2")])
     assert ui.input_text == "12"
+
+
+# --------------------------------------------------------------------------
+# 搜索结果：按 l 加载更多（more 命令已移除）
+# --------------------------------------------------------------------------
+#
+# 以前「翻到下一页」是一条命令（more / nextpage）：用户得先记住命令名、
+# 再去敲它。现在和评论页一样，搜索结果页直接按 l 就加载更多 ——
+# 而且是**追加**（序号连续），不是把当前列表换成下一页。
+
+
+def _fake_search(app, total=6, per_page=2):
+    """给 app.api 装一个假的 search，返回调用记录表。
+
+    每页 ``per_page`` 条，一共 ``total`` 条；第 N 页的条目 id 从
+    ``N * per_page + 1`` 开始 —— 用来验证追加之后序号是连续的。
+    """
+    from ncm_player.models import ResultSet, Song
+
+    calls = []
+
+    def search(keyword, kind="song", limit=30, offset=0):
+        calls.append((keyword, kind, limit, offset))
+        items = [Song(id=offset + i + 1, name="歌曲%d" % (offset + i + 1),
+                      artists=["歌手"], duration=1000)
+                 for i in range(per_page)]
+        return ResultSet(kind=kind, items=items, total=total, offset=offset,
+                         page=offset // max(1, limit) + 1,
+                         page_size=limit, query=keyword)
+
+    app.api.search = search
+    return calls
+
+
+def _wait_jobs(app, timeout=5.0):
+    """等后台任务队列跑空（加载更多是在后台线程里做的）。"""
+    import time
+
+    deadline = time.time() + timeout
+    while app.has_pending_jobs() and time.time() < deadline:
+        time.sleep(0.01)
+
+
+def test_pressing_l_loads_more_search_results():
+    """搜索结果还有下一页时，按 l 加载更多。"""
+    app, ui = _make_ui()
+    calls = _fake_search(app)
+    app.results = app.api.search("海阔天空", "song", limit=2, offset=0)
+    before = len(app.results.items)
+
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+    _wait_jobs(app)
+
+    assert len(app.results.items) == before + 2, "新的一页应当追加到当前列表"
+    assert app.results.items[before].id == before + 1, "追加之后序号要连续"
+    assert calls[-1][3] == before, "第二次请求的 offset 要接在已加载的条数之后"
+    assert ui.input_text == "", "l 不该被输进输入行"
+
+
+def test_loading_more_appends_instead_of_replacing():
+    """加载更多是**追加**，不是把当前列表换成下一页。"""
+    app, ui = _make_ui()
+    _fake_search(app)
+    app.results = app.api.search("海阔天空", "song", limit=2, offset=0)
+    first_page = list(app.results.items)
+
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+    _wait_jobs(app)
+
+    assert app.results.items[:len(first_page)] == first_page, "原来那几条不能被换掉"
+    assert app.results.page == 2, "页码要跟着往后走"
+
+
+def test_l_is_a_plain_character_without_search_results():
+    """没搜过的时候，l 就是个普通字符（还得能打出 login 这种命令）。"""
+    app, ui = _make_ui()
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+    assert ui.input_text == "l"
+
+
+def test_l_is_a_plain_character_when_there_is_no_next_page():
+    """已经到底了，l 也不能被吞掉。"""
+    from ncm_player.models import ResultSet, Song
+
+    app, ui = _make_ui()
+    app.results = ResultSet(kind="song",
+                             items=[Song(id=1, name="歌", artists=["人"], duration=1)],
+                             total=1, offset=0, page=1, page_size=30,
+                             query="海阔天空")
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+    assert ui.input_text == "l"
+
+
+def test_l_is_a_plain_character_when_the_line_is_not_empty():
+    """输入行有内容时，l 照常是字符。"""
+    app, ui = _make_ui()
+    _fake_search(app)
+    app.results = app.api.search("海阔天空", "song", limit=2, offset=0)
+
+    ui.handle_events([KeyEvent("kind_char", char="s"),
+                       KeyEvent("kind_char", char="e"),
+                       KeyEvent("kind_char", char="l")])
+    assert ui.input_text == "sel"
+
+
+def test_the_swallowed_l_is_given_back_when_a_command_follows():
+    """l 被「加载更多」吃掉后，紧接着的字符能拼出命令前缀就把 l 还回去。
+
+    否则 list / login / logout / lyric 这些命令一个都输不出来
+    （它们的首字母都是 l）。
+    """
+    app, ui = _make_ui()
+    _fake_search(app)
+    app.results = app.api.search("海阔天空", "song", limit=2, offset=0)
+
+    for ch in "list":
+        ui.handle_events([KeyEvent("kind_char", char=ch)])
+    assert ui.input_text == "list"
+    _wait_jobs(app)
+
+
+def test_the_swallowed_l_is_not_given_back_for_an_ordinary_word():
+    """l 被吃掉后，接下来的字符拼不成命令前缀 —— l 就不还了。
+
+    这时用户是在输别的词（比如 search），把 l 塞回去反而碍事。
+    """
+    app, ui = _make_ui()
+    _fake_search(app)
+    app.results = app.api.search("海阔天空", "song", limit=2, offset=0)
+
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+    ui.handle_events([KeyEvent("kind_char", char="x")])
+    assert ui.input_text == "x"
+    _wait_jobs(app)

@@ -7,7 +7,7 @@
 ``commands/help.py`` 里的分组表是一份**手抄的**命令清单。抄着抄着就和
 注册表 ``COMMANDS`` 对不上了：
 
-* **漏**了 ``help`` / ``more`` / ``provider`` 三条已注册的命令
+* **漏**了 ``help`` / ``provider`` 两条已注册的命令
   —— 它们在命令一览里根本看不到；
 * **多**了 ``"n"``（其实是 ``next`` 的别名，不是命令）和 ``"quit"``
   （压根没注册，退出词是 ``app.execute()`` 里另写的一份）。
@@ -72,9 +72,9 @@ def test_help_groups_contain_no_unregistered_command():
 
 
 def test_previously_missing_commands_are_listed():
-    """历史上漏掉的三条命令必须**回到分组表里**（而不是掉进兜底组）。"""
+    """历史上漏掉的两条命令必须**回到分组表里**（而不是掉进兜底组）。"""
     curated = set(_curated_names())
-    for name in ("help", "more", "provider"):
+    for name in ("help", "provider"):
         assert name in curated, "%s 没出现在分组表里" % name
 
 
@@ -329,3 +329,15 @@ def test_the_chinese_aliases_are_still_registered():
     assert ALIASES.get("停止") == "stop"
     assert ALIASES.get("空格") == "pause"
     assert ALIASES.get("歌词") == "lyric"
+
+
+def test_the_more_command_is_removed():
+    """``more`` / ``nextpage`` 不再是命令 —— 搜索结果页按 l 加载更多。
+
+    「翻页」变成界面上的一个手势（和评论页的 l 一样），
+    就不用再让用户记一条命令名了。
+    """
+    from ncm_player.commands import ALIASES
+
+    assert "more" not in COMMANDS
+    assert "nextpage" not in ALIASES

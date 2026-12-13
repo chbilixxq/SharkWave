@@ -43,7 +43,7 @@ from ..render import (
     render_player_panel,
 )
 from ..security import is_sensitive_command, sanitize_history
-from ..textwidth import disp_width, fmt_time, fold_segments, slice_disp
+from ..textwidth import disp_width, fmt_time, fold_segments, out_width, slice_disp
 from ..util import clamp
 from .comment import comment_page_lines, load_comments, send_comment
 from .winconsole import IS_WINDOWS as _IS_WINDOWS
@@ -112,6 +112,10 @@ class TerminalUI:
         self._saved_termios: Optional[Any] = None
         self._resized = True
         self._quit_hint = False
+        # 上一个 l 被「加载更多」吃掉了（见 _handle_char）：
+        # 如果紧接着的字符能拼出某个命令的前缀，就把 l 还回去，
+        # 否则 list / login / logout / lyric 这些命令就输不出来了。
+        self._swallowed_l = False
         self._cursor_row = 1                # 光标所在的行（1 起算，见 build_frame）
         self.key_queue: "queue.Queue[List[KeyEvent]]" = queue.Queue()
         self._win = WinConsole()
@@ -586,6 +590,9 @@ class TerminalUI:
                 app.browse_offset = 0
             elif ch == "G":
                 app.browse_offset = max(0, total - self._page_rows())
+            elif ch == "l":
+                # 浏览输出时也能加载更多的搜索结果（和评论页同一个手势）
+                self._load_more_results()
             return
         name = ev.name
         if name in ("q", "esc", "ctrl-b", "ctrl-c", "enter", "backspace"):
@@ -647,6 +654,7 @@ class TerminalUI:
     def _handle_key(self, name: str) -> bool:
         """返回 False 表示请求退出循环。"""
         app = self.app
+        self._swallowed_l = False          # 非字符键：被吃掉的 l 不再补回
         if name == "enter":
             line = self.input_text
             self.input_text = ""
@@ -775,10 +783,70 @@ class TerminalUI:
         用户就根本按不到音量快捷键了。``=`` 与 ``+`` 同义（音量+），
         ``_`` 与 ``-`` 同义（音量-）。
         """
+        if self._swallowed_l:
+            # 上一个 l 被「加载更多」吃掉了。如果它加上这个字符正好是某个
+            # 命令的前缀（li / ll / ly…），说明用户其实想输命令
+            # （list / login / logout / lyric）—— 把 l 还回去。
+            self._swallowed_l = False
+            if self.app.command_candidates("l" + char):
+                self._insert("l")
+                self._insert(char)
+                return
         if not self.input_text and char in _VOLUME_KEYS:
             self.app.execute(_VOLUME_KEYS[char])
             return
+        if not self.input_text and char == "l" and self._load_more_results():
+            # 有搜索结果而且还有下一页时，l 是「加载更多」（和评论页同一个手势）
+            self._swallowed_l = True
+            return
         self._insert(char)
+
+    # -- 搜索结果：按 l 加载更多 ---------------------------------------
+    def _load_more_results(self) -> bool:
+        """按 ``l`` 加载下一页搜索结果。
+
+        返回 True 表示「l 被当成加载更多」；返回 False 表示当前**没有**可加载的
+        搜索结果 —— 这时 ``l`` 应当照常是字符（否则就输不出以 l 开头的命令了，
+        比如 login）。
+
+        以前这一步是一条命令（``more``），用户得先记住命令名、再去敲它；
+        现在和评论页一样，搜索结果页直接按 ``l`` 就加载更多。
+        """
+        app = self.app
+        res = app.results
+        if res is None or not res.has_more:
+            return False
+        app.busy = t('正在加载更多结果…')
+        app.run_job(t('加载更多'), self._load_more_results_job)
+        return True
+
+    def _load_more_results_job(self) -> None:
+        """后台线程里跑：请求下一页并追加打印。"""
+        app = self.app
+        items = app.load_more_results()
+        if not items:
+            app.warn(t('没有更多结果了'))
+            return
+        self._print_results_page(items)
+
+    def _print_results_page(self, items: List[Any]) -> None:
+        """把新加载的一页结果**追加**打印到输出区。"""
+        app = self.app
+        res = app.results
+        if res is None:
+            return
+        width = out_width(app)
+        # 追加之后 items 的序号是连续的：接着上一段的序号往下排
+        start = len(res.items) - len(items) + 1
+        rows = [item.row(start + i, width) for i, item in enumerate(items)]
+        header = t('「{_nxt_query}」第 {_nxt_page} 页（共 {_nxt_total} 条）',
+                   _nxt_query=res.query, _nxt_page=res.page, _nxt_total=res.total)
+        if res.is_song_kind:
+            footer = t('play <序号> 播放 · l 加载更多')
+        else:
+            opener = {"artist": "artist", "album": "album"}.get(res.kind, "pl")
+            footer = t('{opener} <序号> 打开 · l 加载更多', opener=opener)
+        app.table(rows, header=header, footer=footer)
 
     def _complete(self) -> None:
         """Tab 补全：命令名 / 常用子命令。"""
