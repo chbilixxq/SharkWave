@@ -164,11 +164,7 @@ chmod +x sharkwave-linux-x86_64
 ./sharkwave-linux-x86_64
 ```
 
-> **No pre-built Windows binary is published as of v1.0.4**: at release time, reading the arrow
-> keys (up / down) from a Windows console had not yet been verified on real hardware, so nothing was
-> released for Windows — nobody should get a package whose arrow keys do not work. That fix has since
-> been verified on real Windows hardware (arrow keys, layout and language detection all work), so **the
-> blocker is gone and the pre-built Windows binary can be restored at any time**.
+> **No pre-built Windows binary is published as of v1.0.4**: 
 > **Running from source on Windows
 > is unaffected** and offers exactly the same features:
 >
