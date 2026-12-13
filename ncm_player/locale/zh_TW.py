@@ -931,4 +931,10 @@ MESSAGES: Dict[str, str] = {
     '（这条命令没有更多细节）': '（這條命令沒有更多細節）',
     '，仅显示前 {cap} 首': '，僅顯示前 {cap} 首',
     '，现有 {count} 首': '，現有 {count} 首',
+    '警告：本程序不支持conhost，使用conhost在前端渲染会有很大的问题。使用conhost时遇到的任何错误不提供任何支持': '警告：本程式不支援conhost，使用conhost在前端渲染會有很大的問題。使用conhost時遇到的任何錯誤不提供任何支援',
+    '检测到当前运行在 conhost（Windows 传统控制台）下。': '檢測到目前執行於 conhost（Windows 傳統主控台）下。',
+    '本程序不支持conhost，请安装并使用Windows Terminal后再启动。': '本程式不支援conhost，請安裝並使用Windows Terminal後再啟動。',
+    'Windows Terminal 官方下载地址：https://aka.ms/terminal': 'Windows Terminal 官方下載網址：https://aka.ms/terminal',
+    '如果坚持要用conhost，可以加 --conhost 参数强制启动，但由此产生的任何错误不提供任何支持。': '如果堅持要用conhost，可以加 --conhost 參數強制啟動，但由此產生的任何錯誤不提供任何支援。',
+    '在 conhost（Windows 传统控制台）下强制启动；本程序不支持 conhost，强制启动会先显示一条警告': '在 conhost（Windows 傳統主控台）下強制啟動；本程式不支援 conhost，強制啟動會先顯示一條警告',
 }

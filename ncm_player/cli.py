@@ -100,6 +100,9 @@ def build_arg_parser() -> Any:
                         help=t("列出所有可用语言后退出"))
     parser.add_argument("--selftest", action="store_true",
                         help=t("运行离线自检并退出"))
+    parser.add_argument("--conhost", action="store_true",
+                        help=t("在 conhost（Windows 传统控制台）下强制启动；"
+                               "本程序不支持 conhost，强制启动会先显示一条警告"))
     parser.add_argument("--version", action="version",
                         version=f"{APP_NAME} {APP_VERSION}")
     # 内部使用：NCM 解密子进程的工作模式（不对外展示）
@@ -138,6 +141,55 @@ def _force_utf8_stdio() -> None:
             pass
 
 
+def _is_interactive(args: Any) -> bool:
+    """这一次运行会不会渲染交互界面。
+
+    ``--plain``、管道、重定向 → 不渲染界面（PlainUI），也就没有
+    conhost 的渲染问题。
+    """
+    return (not getattr(args, "plain", False)) \
+        and sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _guard_conhost(args: Any) -> bool:
+    """Windows + conhost 的启动守卫。
+
+    在 conhost 上**直接拒绝启动**（返回 True = 已拒绝，调用方应当退出），
+    只在用户显式给了 ``--conhost`` 时才放行 —— 放行前先打印一条醒目警告。
+
+    非 Windows、非 conhost、或不打算渲染界面（``--plain``、非 TTY）时一律放行。
+
+    界面**不会**在 conhost 上渲染：拒绝发生在建 Application 之前。
+    """
+    from ncm_player.i18n import t
+    from ncm_player.winhost import is_conhost
+
+    if not is_conhost():
+        return False
+
+    # 只有要渲染交互界面时才拦：管道 / 脚本 / 自检都不受 conhost 影响
+    if not _is_interactive(args):
+        return False
+
+    if getattr(args, "conhost", False):
+        # 用户明确要求强制启动 —— 先把话说清楚，再继续
+        print("=" * 60)
+        print(t('警告：本程序不支持conhost，'
+                '使用conhost在前端渲染会有很大的问题。'
+                '使用conhost时遇到的任何错误不提供任何支持'))
+        print("=" * 60)
+        return False
+
+    print(t('检测到当前运行在 conhost（Windows 传统控制台）下。'), file=sys.stderr)
+    print(t('本程序不支持conhost，请安装并使用Windows Terminal后再启动。'),
+          file=sys.stderr)
+    print(t('Windows Terminal 官方下载地址：https://aka.ms/terminal'),
+          file=sys.stderr)
+    print(t('如果坚持要用conhost，可以加 --conhost 参数强制启动，'
+            '但由此产生的任何错误不提供任何支持。'), file=sys.stderr)
+    return True
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     # 必须在任何输出之前统一编码：--lang 校验失败时马上要往 stderr 打印
     _force_utf8_stdio()
@@ -174,6 +226,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.selftest:
         from ncm_player.selftest import run_selftest
         return run_selftest()
+
+    # Windows + conhost：直接拒绝启动，不渲染界面（--conhost 可强制放行）
+    if _guard_conhost(args):
+        return 2
 
     # -c 里的凭证会留在用户 shell 的历史里 —— 明确提示更安全的用法
     from ncm_player.security import is_sensitive_command

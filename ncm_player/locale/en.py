@@ -930,4 +930,10 @@ MESSAGES: Dict[str, str] = {
     '（这条命令没有更多细节）': '(this command has no further details)',
     '，仅显示前 {cap} 首': ', showing only the first {cap} tracks',
     '，现有 {count} 首': ', {count} tracks now',
+    '警告：本程序不支持conhost，使用conhost在前端渲染会有很大的问题。使用conhost时遇到的任何错误不提供任何支持': 'Warning: this program does not support conhost; rendering the interface under conhost causes many problems. No support is provided for any error encountered while using conhost',
+    '检测到当前运行在 conhost（Windows 传统控制台）下。': 'Detected that the program is running under conhost (the classic Windows console host).',
+    '本程序不支持conhost，请安装并使用Windows Terminal后再启动。': 'This program does not support conhost. Please install and use Windows Terminal, then start again.',
+    'Windows Terminal 官方下载地址：https://aka.ms/terminal': 'Official Windows Terminal download: https://aka.ms/terminal',
+    '如果坚持要用conhost，可以加 --conhost 参数强制启动，但由此产生的任何错误不提供任何支持。': 'If you insist on using conhost, add the --conhost option to force startup; no support is provided for any error that results.',
+    '在 conhost（Windows 传统控制台）下强制启动；本程序不支持 conhost，强制启动会先显示一条警告': 'Force startup under conhost (the classic Windows console host); this program does not support conhost, and forcing startup shows a warning first',
 }
