@@ -22,7 +22,7 @@ and it switches automatically between a *wide two-column*, *stacked* and *minima
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.5**
+**Current version: v1.0.6**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -60,6 +60,7 @@ python3 main.py
   - [Interface and miscellaneous](#interface-and-miscellaneous)
   - [Command syntax conventions](#command-syntax-conventions)
 - **[3. Interface Details](#3-interface-details)**
+  - [3.1 Themes](#31-themes)
 - **[4. Configuration and Data](#4-configuration-and-data)**
   - [Data storage paths per platform](#data-storage-paths-per-platform)
   - [4.1 Interface Language](#41-interface-language)
@@ -241,7 +242,8 @@ some antivirus products.
 ## 2. Command Overview
 
 Type `help` inside the interface for a command overview; type `help <command>` for the **detailed help**
-(usage, parameters, notes, examples, caveats, related commands). Tab completion, up/down history and PgUp/PgDn output scrolling are supported.
+(usage, parameters, notes, examples, caveats, related commands). Tab completion, up/down history and PgUp/PgDn output scrolling are supported
+(in the browse / comment views `↑`/`↓` scroll by one line instead; recall a history command with `Ctrl-P` / `Ctrl-N`).
 
 ### Playback control
 | Command | Description |
@@ -356,7 +358,7 @@ reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are 
 | `fm` (`fm trash`) | Private FM (`trash` drops the current track) |
 | `rec` | Recommended playlists |
 | `mine`, `likes` | My playlists / My favourite music (login required) |
-| `add <index｜song ID>` | **Add a song from the current list to a playlist** (login required) |
+| `add [index｜song ID]` | **Add a song from the current list to a playlist** (login required); **without an argument the song being played is used** |
 
 #### add: adding a song to a playlist
 
@@ -375,6 +377,7 @@ add 1               # select the 1st song and list "my playlists"
 | ---- | ---- |
 | `<index>` | The Nth song of the current list (`search` / `pl` / `likes` / …) |
 | `<song ID>` | A plain number greater than 100000, added directly by NetEase song ID |
+| omitted | **The song that is currently playing is used** (when nothing is playing the player says so) |
 | Input | A playlist number matching the order of the `mine` list; an empty input or Esc cancels |
 
 * Login is required, and only playlists **you created** can be modified.
@@ -411,11 +414,19 @@ add 1               # select the 1st song and list "my playlists"
 > `history.txt`, and plain-text records left by older versions are cleaned up
 > automatically after upgrading. Without arguments (`login pass`, `login sms`)
 > the line contains nothing personal, so it is recorded normally.
+>
+> **A network failure is not an invalid credential**: when `login cookie` cannot
+> reach the server the player reports a **network error** and tells you that
+> **re-logging in is not necessary** — only a server that actually answers
+> "invalid credential" requires a new login. A network hiccup during QR-code
+> login makes the player **keep polling** instead of reporting "QR login aborted".
 
 ### Interface and miscellaneous
-`clear`, `view`, `theme color|mono`, `backend auto|mpv|ffmpeg|mpg123|sim`,
+`clear`, `view`, `theme [name]` (list / switch themes, see §3.1), `backend auto|mpv|ffmpeg|mpg123|sim`,
 `provider [name]` (show / switch music provider), `quality lower|standard|higher|exhigh|hires|lossless`,
 `about`, `quit`
+
+> The **last line of `about` is the copyright notice, printed in red**.
 
 ### Command syntax conventions
 
@@ -450,15 +461,64 @@ Validation is uniform as well:
   terminal multiplexers and containers that do not deliver SIGWINCH.
 * **Output buffering and paging**: list-style commands (`list` / `search` / `likes` / `top` / `pl` / `daily` / …)
   always print **every entry**; when the output exceeds the window height the player **switches to full-screen browsing**
-  and positions itself at the start of that output — `j/k` scrolls by line, `PgUp/PgDn/Space` pages, `g/G` jumps to the ends,
+  and positions itself at the start of that output — `j/k` scrolls by line, `↑`/`↓` **also scroll by one line**,
+  `PgUp/PgDn/Space` pages, `g/G` jumps to the ends,
   `q` returns. Browsing can also be entered manually at any time with `PgUp` / `Ctrl-B` (or the `view` command);
-  `Ctrl-L` redraws. Pressing `↑` / `↓` inside the full-screen browser **leaves the browser and recalls a history
-  command** — the arrow keys only ever recall history, in every screen.
+  `Ctrl-L` redraws. **Recalling a history command is done with `Ctrl-P` / `Ctrl-N`** (also inside the browser).
 * **Shortcuts**: `↑↓` history, `Tab` completion, `Ctrl-A/E` start/end of line, `Ctrl-U` clear the line,
   `Ctrl-W` delete a word, `Ctrl-C` clear the input, `Ctrl-D` quit, `quit/exit/q` quit.
+* **Shortcut bar**: the bottom of the main screen carries a line listing
+  `Ctrl-S` search · `Ctrl-Space` play / pause · `F3` previous · `F4` next ·
+  `+` / `-` volume (**only when the input line is empty**).
+  The bottom of the main screen is therefore **two lines**: the command line (second from the bottom)
+  plus the shortcut bar (last line); the cursor still sits on the command line.
+* **Narrow terminals**: when the key-hint line of a full-screen view is too long it is **folded whole
+  segments by priority** (not hard-cut on the right) — "how to quit" always stays visible.
 * **Wide characters**: CJK text is counted as 2 columns, so tables, progress bars and panel borders stay aligned in mixed Chinese/English output.
 * **In-place selection**: after `add` lists the playlists it **does not return to the main screen** — the input line changes to
   "Playlist number:"; confirming returns to the main screen. An empty input or `Esc` cancels.
+
+### 3.1 Themes
+
+A theme is a **JSON file** living in `ncm_player/theme/` next to the program —
+**that directory is the single source of the theme list**, so dropping a valid JSON file in is
+enough; no code has to be touched.
+
+```bash
+theme                  # list the current theme and every available theme
+theme mono             # switch to the monochrome theme (nothing is coloured)
+theme amethyst         # switch to any of the built-in themes
+```
+
+**11 themes** ship with the player:
+
+| id | Description |
+| --- | --- |
+| `color` | The default theme. Follows the terminal's own palette and looks exactly like the old build |
+| `mono` | Monochrome (nothing is coloured) — good for accessibility and for redirecting to a file |
+| `amethyst` 💎 / `ember` 🔥 / `foundry` ⚙ / `hearth` 🕯 / `marlin` 🐟 / `nebula` 🌌 / `slate` 🪨 / `solar` 🌅 | Dark themes |
+| `sorbet` 🍧 | A **light** theme — the terminal background has to be light as well |
+
+**A broken theme never keeps the program from starting**:
+
+* a corrupted theme file is **skipped** — the other themes stay usable
+  (the error is shown by the `theme` command);
+* the theme you selected is missing or corrupted → the player **falls back to the monochrome
+  theme** and prints one warning line;
+* even if the whole directory is broken, the code still carries a **basic monochrome theme**
+  as the last line of defence.
+
+Further notes:
+
+* the environment variable `NO_COLOR` and the startup flag `--mono` **disable colours entirely**;
+* colours may be written as `#RRGGBB` (true colour) / `#RGB` / `ansi:N` (one of the 16 ANSI
+  slots) / `none`; on a terminal without true-colour support a theme is **degraded to the
+  nearest ANSI slot** according to its own `palette`;
+* the interface code only names **semantic roles** (`error` / `muted` / `border` / `success` …)
+  and the theme file decides which colour each role gets — so **making your own theme
+  requires no Python code at all**;
+* the file format, the role table and a validation checklist are documented in
+  `ncm_player/theme/THEME_DEV.md`.
 
 ---
 
@@ -724,7 +784,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (449 checks)
+tests/                   # pytest suite (598 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -773,7 +833,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 | `version` | The **single source** of the version number (`__version__`); `constants` and `pyproject.toml` both read from it |
 | `cli` | Command-line argument parsing + `main()` (used by `main.py` and `python -m ncm_player`) |
 | `textwidth` | Wide-character width, display-width truncation / padding / centring, time and size formatting, control-character sanitising |
-| `theme` | Colour themes (colour / mono) and ANSI colour wrappers |
+| `theme/` | Theme system: `spec.py` parsing and validation · `core.py` loading and rendering · the `*.json` theme files (**the single source of the theme list**) · `THEME_DEV.md` (authoring guide) |
 | `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / configuration-directory resolution / user data directory |
 | `crypto` | AES-128-CBC / ECB (T-table implementation), RSA modular exponentiation, weapi encryption + optional C acceleration backend |
 | `decryptor` | Process isolation for NCM decryption: computed in a subprocess, keeping the main process's GIL free |
@@ -803,7 +863,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (449 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (598 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)
@@ -849,7 +909,7 @@ Implementation notes:
 * **Directory name sanitising**: playlist and album subdirectory names work on both NTFS and ext4 — illegal and
   control characters are filtered out, reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are
   avoided, and the length is truncated by bytes.
-* **Adding to a playlist**: `add <index|song ID>` selects the song, lists "my playlists", and lets you type the playlist
+* **Adding to a playlist**: `add [index|song ID]` selects the song, lists "my playlists", and lets you type the playlist
   number on the input line to finish (without returning to the main screen). Under the hood it calls
   `/api/playlist/manipulate/tracks` over the weapi channel; `trackIds` must be a JSON array string, and the server
   distinguishes "song already present" / "no permission" / "song delisted" with 502 / 404 / 400.

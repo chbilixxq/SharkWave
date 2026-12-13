@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.5 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.6 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 16100 行（实测 16093 行 / 63 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 22 个文件 + `tools/` 13 个脚本 |
+| 代码规模 | `ncm_player/` 约 17200 行（实测 17196 行 / 65 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 27 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 449 项（`tests/` 22 个文件；无加速后端时 445 passed + 4 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 598 项（`tests/` 27 个文件；无加速后端时 593 passed + 5 skipped）+ `--selftest` 16 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -42,13 +42,18 @@ python3 -m ncm_player            # 等价入口（打包后依然可用）
 SharkWave/
 ├── main.py                  # 入口：转发到 ncm_player.cli:main
 ├── pyproject.toml           # 打包 + ruff / mypy / pytest 配置
-├── ncm_player/              # 实现全部在这里（63 个模块）
+├── ncm_player/              # 实现全部在这里（65 个模块）
 │   ├── __main__.py          # 支持 `python -m ncm_player`
 │   ├── cli.py               # 参数解析 + main()（真正的入口逻辑在这里）
 │   ├── version.py           # 版本号的**唯一来源**（__version__）
 │   ├── constants.py         # 全局常量：APP_NAME/APP_ROOT/API_HOST/weapi 密钥/音质阶梯
 │   ├── textwidth.py         # 全角文本排版：disp_width / pad_disp / slice_disp / fmt_time
-│   ├── theme.py             # ANSI 主题（color / mono）
+│   ├── theme/              # 主题系统（**主题列表的唯一来源** = 本目录的 *.json）
+│   │   ├── spec.py        #   主题 JSON 的解析与校验（角色 / 颜色 / 必需角色检查）
+│   │   ├── core.py        #   目录扫描、装载、渲染（Theme.paint / strip_ansi）
+│   │   ├── __init__.py    #   对外导出
+│   │   ├── *.json         #   11 套主题文件（color / mono / amethyst / …）
+│   │   └── THEME_DEV.md   #   主题开发说明（格式 / 角色表 / 降级 / 校验清单）
 │   ├── util.py              # clamp / ensure_dir / safe_json / config_home / data_home
 │   ├── crypto.py            # AES-CBC/ECB（T 查表）、RSA、weapi_encrypt、md5_hex + 可选加速后端
 │   ├── decryptor.py         # NCM 解密的**进程隔离**（子进程解密，不占主进程 GIL）
@@ -98,11 +103,11 @@ SharkWave/
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，890 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，918 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（449 项，CI 每次都跑）
+├── tests/                   # pytest 套件（598 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
@@ -117,13 +122,18 @@ SharkWave/
 │   ├── test_repo_hygiene.py # 死代码清理 + 测试产物不许落进仓库
 │   ├── test_textwidth.py    # 歧义宽度判定 + 边框/进度条按列排版
 │   ├── test_render.py       # 面板排版：盒子/面板每行等宽 + 歌词文字对齐 + 列表行等宽
-│   ├── test_history.py      # 上下键找回历史命令（含浏览视图里不被吞掉）
+│   ├── test_history.py      # 上下键找回历史命令（浏览视图里 ↑↓ 滚一行，Ctrl-P/Ctrl-N 回填）
 │   ├── test_engine.py       # 队列 / 歌词 / 缓存 / 编排层的公开 API
 │   ├── test_providers.py    # 音源注册表 / 工厂 / 抽象接口
 │   ├── test_cli.py          # 参数解析 + 三种入口 + 版本号单一来源
 │   ├── test_selftest.py     # 内置自检的 pytest 包装
 │   ├── test_compat.py       # 3.8 源码降级 + stdout/stderr 编码归一化
 │   ├── test_client.py      # SSL 上下文（打包版根证书回退）+ 证书失败的提示
+│   ├── test_terminal.py     # 全屏视图的按键提示行按优先级整段折叠（P3-16）
+│   ├── test_login.py        # 登录验证处网络故障 ≠ 凭证无效（P3-20）
+│   ├── test_busy.py         # app.busy 的读写与清除
+│   ├── test_command_split.py # cmd_download / cmd_login 拆分后接口与行为不变
+│   ├── test_theme.py        # 主题目录是唯一来源 + 坏主题自动回退单色
 │   └── test_legacy_tools.py # 把 tools/*_test.py 接进 pytest
 ├── tools/                   # 开发工具（不进运行时）
 │   ├── download_test.py     # 28 项：download 命令离线测试
@@ -261,7 +271,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | 命令 | 别名 | 用法 |
 | --- | --- | --- |
 | `about` | `version` | `about` |
-| `add` | `添加` `加入` | `add <序号\|歌曲ID>` |
+| `add` | `添加` `加入` | `add [序号\|歌曲ID]`（**不带参数＝当前正在播放的歌曲**） |
 | `album` | `专辑` | `album <序号\|专辑ID>` |
 | `artist` | `歌手` | `artist <序号\|歌手ID>` |
 | `backend` | `内核` | `backend [auto\|mpv\|ffmpeg\|mpg123\|sim]` |
@@ -293,7 +303,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | `search` | `s` `搜索` | `search <关键词> [-t <类型>] [-p <页码>]` |
 | `seek` | `跳转` | `seek <+秒\|-秒\|秒\|mm:ss\|百分比>` |
 | `stop` | `停止` | `stop` |
-| `theme` | `主题` | `theme [color\|mono]` |
+| `theme` | `主题` | `theme [主题名]`（主题 id = `ncm_player/theme/*.json` 的文件名主干） |
 | `top` | `toplist` `排行榜` | `top [序号]` |
 | `view` | `pager` `浏览` | `view` |
 | `vol` | `volume` `音量` | `vol [0-100\|+N\|-N]` |
@@ -357,6 +367,12 @@ def request(self, path, data=None, weapi=False, method=None,
 
 `playlist_add_tracks` 有**专属**语义（覆盖通用映射）：
 502 = 歌单里已有该歌曲 · 404 = 歌单不存在或无权限 · 400 = 歌曲已下架。
+
+> **`ApiError`（服务端给了应答）vs `NetworkError`（压根没拿到应答）**：
+> `client.NetworkError` 是 `ApiError` 的子类，专门表示**传输层失败**
+> （DNS / 连接 / 超时 —— 服务端**根本没应答**）。
+> 两者必须**分开报**：混在一起会让用户以为凭证失效而**反复重新登录**（P3-20 已修）。
+> 提供方层（`providers/netease.py`）不许把网络故障压成 `None`。
 
 ### 3.5 端点清单（`providers/netease.py` + `client.py`）
 
@@ -430,7 +446,7 @@ def request(self, path, data=None, weapi=False, method=None,
 | `quality` | `"exhigh"` | `lower`/`standard`/`higher`/`exhigh`/`hires`/`lossless` | 音质偏好 |
 | `volume` | `80` | 0–100 | 音量 |
 | `mode` | `"list"` | `list`/`one`/`seq`/`shuffle` | 播放模式 |
-| `theme` | `"color"` | `color`/`mono` | 主题 |
+| `theme` | `"color"` | 主题 id | 主题；id = `ncm_player/theme/*.json` 的**文件名主干**（`color` / `mono` / `amethyst` / …）。主题文件损坏或丢失时**自动回退单色主题** |
 | `translation` | `true` | bool | 显示歌词翻译 |
 | `roman` | `false` | bool | 显示罗马音 |
 | `page_size` | `30` | int | 搜索每页条数 |
@@ -706,7 +722,9 @@ app.user      # 账号信息
 app.messages  # 输出缓冲（供 view 翻页）
 
 # 输出
-app.println(text, *styles)   # styles: "white" / "gray" / "red" / ...
+app.println(text, *styles)   # styles: **语义角色**（"text" / "muted" / "border" /
+                             # "error" / "success" / "warning" / "info" / "focus" …）
+                             # 具体颜色由当前主题决定，见 §8.4
 app.heading(text)  app.ok(text)  app.warn(text)  app.error(text)  app.info(text)
 app.table(rows, header=None, footer=None)  app.blank()
 
@@ -774,6 +792,41 @@ POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向
 
 常用交互键：`q`/`esc` 退出全屏视图 · `PgUp` 回看输出（`ctrl-b` 同义）· `ctrl-l` 重绘 · `g` 跳到最顶部。
 
+**浏览页 / 评论页里 `↑` / `↓` 是「滚一行」**，不是回填历史；
+**回填历史命令用 `Ctrl-P` / `Ctrl-N`**（在浏览页内同样有效）。
+主页面底部还有一行**快捷键栏**：`Ctrl-S` 搜索 · `Ctrl-Space` 播放 / 暂停 ·
+`F3` 上一首 · `F4` 下一首 · `+` / `-` 调音量（**输入行为空时**才生效）。
+
+---
+
+### 8.4 主题（`ncm_player/theme/`）
+
+主题系统从 v1.0.6 起是**文件驱动**的：
+
+| 文件 | 职责 |
+| --- | --- |
+| `ncm_player/theme/spec.py` | JSON 解析与校验（`parse_color` / `parse_theme` / `load_theme_file`） |
+| `ncm_player/theme/core.py` | 目录扫描、装载、渲染（`Theme.paint` / `strip_ansi` / `fallback_spec`） |
+| `ncm_player/theme/__init__.py` | 对外导出 |
+| `ncm_player/theme/*.json` | **11 套主题文件** —— **主题列表的唯一来源** |
+| `ncm_player/theme/THEME_DEV.md` | **主题开发说明**（格式 / 角色表 / 降级 / 限制 / 校验清单） |
+
+规矩（`tests/test_theme.py` 盯着）：
+
+1. **代码里不许再出现主题清单** —— 主题表从目录扫描得来，
+   `test_no_hardcoded_theme_table_in_code` 用 AST 扫字典字面量；
+2. **界面代码只许喊语义角色**（`text` / `muted` / `border` / `error` / `success` /
+   `warning` / `info` / `focus` / `selection` / `accent` / `label` / `symbol` /
+   `progress` / `value` / `heading` / `faint` 共 16 个必需角色，
+   外加 `directory` / `executable` / `diff_add` / `diff_del` / `copyright` 5 个选填角色），
+   **不许喊颜色名** —— 颜色由主题文件决定；
+3. **坏 JSON 只跳过**（`scan_themes()` 返回 `(themes, errors)`），不连累其它主题；
+4. **用户选的主题读不出来必须回退**到 `core.fallback_spec()`（代码级基础单色主题）
+   并给一行警告，**绝不许让程序起不来**；
+5. `Theme._ATTRS` 目前**故意没有 `reverse`**（SGR 7）—— 输入光标反显的老问题
+   按项目方决定**只记录不修**（见 1.0.6 已知问题清单 **P3-25**）；
+   修法是补一行 `"reverse": "7"`。
+
 ---
 
 ## 9. 命名约定：给人看的 vs 给机器看的
@@ -807,12 +860,12 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 449 项
+python3 -m pytest -v                # 598 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 449 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **445 passed + 4 skipped**，跳过的 4 项是需联网/真实播放内核的
+> 598 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **593 passed + 5 skipped**，跳过的 5 项是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
@@ -838,7 +891,11 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_client.py` | SSL 上下文：OpenSSL 默认路径失效时仍能从系统加载根证书（打包版的处境）、证书与主机名校验必须开启、客户端必须用显式上下文、证书失败要给出含 `SSL_CERT_FILE` 的提示且不重试 |
 | `tests/test_textwidth.py` | 歧义宽度判定（1/2 列切换、Windows 代码页探测）、边框与进度条按列排版 |
 | `tests/test_render.py` | 盒子 / 实况面板每行的显示列数一致、内容不被截断、歌词文字左对齐、双栏不溢出、列表行等宽且时长列对齐（1/2 列两种歧义宽度各跑一遍） |
-| `tests/test_history.py` | 上/下键找回历史命令；**浏览视图里的上下键退出浏览并回填历史**；`j`/`k`/`g`/`G` 仍能翻行；手输字符后历史位置清零 |
+| `tests/test_history.py` | 上/下键找回历史命令；**浏览视图里的上下键滚一行，`Ctrl-P`/`Ctrl-N` 才是回填历史**；`j`/`k`/`g`/`G` 仍能翻行；手输字符后历史位置清零 |
+| `tests/test_terminal.py` | 全屏视图的按键提示行**按优先级整段折叠**，窄终端下「怎么退出」永远可见（P3-16） |
+| `tests/test_login.py` | 登录验证处**网络抖动 ≠ 未登录**（P3-20）：`NetworkError` 与 `ApiError` 分开 |
+| `tests/test_command_split.py` | `cmd_download` / `cmd_login` 拆成小函数后**接口与行为不变**（含「命令不许再变胖」的防回退断言） |
+| `tests/test_theme.py` | **主题目录是唯一来源**（代码里不许有硬编码主题表）；坏 JSON 只跳过不连累别人；用户选的主题坏了**自动回退单色**并照常启动；默认主题 `color.json` 的角色 → 槽位映射是**金标准**（观感不许变）；`reverse` 目前**不支持**（P3-25，只钉现状） |
 
 `tests/conftest.py` 里的 `isolated_config` fixture 负责把
 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录、固定语言为 `zh_CN`、
@@ -933,6 +990,12 @@ python3 -m pytest tests/test_crypto.py -v
 | ESC 是两义的 | `ESC` 既是独立按键也是 CSI 序列的前缀，字节层面分不出来。`parse_input` **不能**把末尾的孤立 ESC 直接丢掉 —— 必须留着，由读键线程按 `keys.ESC_TIMEOUT` 判定（见 §8.3）。丢掉了就等于「按 Esc 取消」永远不生效 |
 | Windows 上别在读键线程里抛异常 | 读键线程抛 `KeyboardInterrupt` 会让线程直接死掉，表现为「按 Ctrl-C 整个程序退出」。要中断就转成 `ctrl-c` 按键事件交给上层。Windows 控制台的 Ctrl-C 要靠清掉 `ENABLE_PROCESSED_INPUT` 才会进输入缓冲区（POSIX 的 raw 模式同样清了 `ISIG`） |
 | Windows 方向键的扫描码 `kbhit()` 看不到 | MSVCRT 读特殊键时**先**返回 `'\x00'` / `'\xe0'`，扫描码由**下一次** `getwch()` 给出，而它缓存在 CRT **内部**、并不排在控制台输入队列里 —— `msvcrt.kbhit()` 看不到。取到前缀后**必须无条件**把扫描码读出来，用 `kbhit()` 判断「还有没有下一个字符」会把整个方向键丢掉（症状：Windows 上上下键找不回历史命令）。另外部分 CRT 的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的 `UnicodeChar` 是 0，会被整条漏掉 —— 判断「有没有键」要自己 `PeekConsoleInput` 数 `KEY_EVENT(bKeyDown)` |
+| 主题目录是唯一来源 | 主题列表**只能**从 `ncm_player/theme/*.json` 扫描得来，代码里不许再有「主题名 → 颜色表」的硬编码字典（`tests/test_theme.py` 用 AST 扫）。坏 JSON **只跳过**（`scan_themes()` 返回 `(themes, errors)`），不连累其它主题；用户选的主题丢失 / 损坏 → **自动回退 `core.fallback_spec()`**（代码级基础单色主题）+ 一行警告，**绝不许让程序起不来** |
+| 颜色名 vs 语义角色 | 界面代码只许喊**语义角色**（`error` / `muted` / `border` / `success` …，16 个必需 + 5 个选填），**不许喊颜色名**（`red` / `gray`）。颜色由主题文件决定 —— 想改配色只改 JSON，不改 Python |
+| 主题文件要 `--add-data` | `ncm_player/theme/*.json` **不是 Python 模块**，PyInstaller 静态分析发现不了。打包时必须 `--add-data "<目录><os.pathsep>ncm_player/theme"`（`tools/build_exe.py` 已加），否则**打包版一个主题都看不到**。`pyproject.toml` 也要把 `ncm_player.theme` 列进 `packages` 并配 `package-data` |
+| 提示行不许从右边硬切 | 全屏视图底部的按键提示太长时，要**按优先级整段折叠**（`textwidth.fold_segments()`），优先级 0（「怎么退出」）必留。从右边硬切会把最该看见的那句切掉 |
+| 传输层失败不许和业务错误一起吞 | `except Exception` 会把「网络没通」压成「凭证无效」，用户被诱导**反复重新登录**。传输层失败用 `client.NetworkError`（`ApiError` 的子类）单独标出，界面明确区分（P3-20 已修） |
+| 命令函数只做分发 | `cmd_download` / `cmd_login` 拆成小函数后，`@command` 的元数据、参数语法、界面文案**一个字都不许动**；改行为要另起一轮（`tests/test_command_split.py` 有「命令不许再变胖」的防回退断言） |
 | 打包版可能找不到根证书 | PyInstaller 把**构建容器里的 libcrypto** 一起打进产物，它找根证书靠的是**编译期写死**的默认路径 + 同一份 `openssl.cnf`，这俩都不会被打包 → 用户机器上落到空信任库 → 登录报 `CERTIFICATE_VERIFY_FAILED`。`client.build_ssl_context()` 显式再加载一遍常见发行版的 CA 包路径；**绝不能**改成不校验证书（等于把登录凭证送给中间人） |
 
 ---
@@ -1011,6 +1074,10 @@ macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
 8. **`--strip` 只在 Linux / macOS 用**：Windows 的 PE 文件用不了 `strip`，
    加上去只会在日志里刷一堆 "Failed to run strip" 警告，减不了体积。
    Windows 档走 `--onedir`，本来就不需要 `strip` / `objcopy`。
+9. **主题文件必须 `--add-data`**：`ncm_player/theme/*.json` 不是 Python 模块，
+   静态分析发现不了，必须原样带进产物（`--add-data "<目录><os.pathsep>ncm_player/theme"`，
+   见 `tools/build_exe.py`）。少了它**打包版一个主题都看不到** ——
+   主题目录是「主题列表的唯一来源」，没有目录就没有主题。
 
 ---
 
