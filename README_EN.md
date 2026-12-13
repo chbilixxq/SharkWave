@@ -16,9 +16,18 @@
 
 **English** | [简体中文](README.md)
 
-A **pure Python standard library** command-line player for NetEase Cloud Music.
-It provides the complete feature set in the terminal: **search, playlists, charts, daily recommendations, private FM, QR-code / password login, line-by-line lyrics, the play queue, and song downloads**,
-and it switches automatically between a *wide two-column*, *stacked* and *minimal* layout depending on the terminal size.
+A NetEase Cloud Music terminal player driven entirely by **Python**. Throw away the mouse —
+commands and keyboard navigation do everything.
+It adapts to many sizes: from a small window in the corner to a full-screen immersive view, SharkWave
+fits each one with its own TUI flavour.
+There is no big-data feed pushing you forward; it is as plain as the software of the internet pioneer era.
+The program body has **not a single third-party Python library** — every feature is implemented in-house.
+Drop the pile of heavy pip dependencies: all you need is the source, Python and mpv, and it runs.
+
+> The program body only uses the pure-standard-library part of `python-qrcode` to generate the QR code
+> for the QR-code login; the source is bundled. This is the only third-party code in the program.
+
+![SharkWave narrow minimal layout](screenshots/preview-narrow.png)
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
@@ -42,6 +51,7 @@ python3 main.py
 
 ## Table of Contents
 
+- **[0. Preface: why choose us](#0-preface)**
 - **[1. Quick Start](#1-quick-start)**
   - [Playback backends](#playback-backends)
   - [Pre-built executables](#pre-built-executables)
@@ -74,6 +84,57 @@ python3 main.py
   - [Application icon](#application-icon)
   - [Third-party components](#third-party-components)
   - [Disclaimer](#disclaimer)
+
+---
+
+## 0. Preface
+
+### Why choose us
+Why choose us.
+
+I know — we are not the best `NetEase` `terminal` `player` out there. In fact, I still would not
+recommend you use it, unless you are this kind of user:
+
+* you like terminal software
+* you like a clean interface
+* you hate flashy stuff
+* you just want to sit quietly and listen to music on your own
+* you don't want to be swept along by NetEase's feed — you want to decide what to listen to
+
+If that happens to be you, maybe keep reading.
+
+### Because — it is pure
+
+* This is a pure Python program. Not a single line of C++, Go, Java, Rust or any other language.
+  Everything you see — the characters jumping in the window, the retro wave progress bar, the
+  familiar scrolling lyrics — is done by Python.
+* This is a program born purely for **music**. No information flood coming at you, no recommended
+  playlists dragging you forward, no gaudy animations. Everything here is designed to listen to music.
+* This is a **keyboard-only** program. No mouse needed: one input line, and you can master it.
+  I know this is not an advantage in the eyes of many — just like Vim and VSCode, what we build is
+  software for the people who use the former.
+* This is a purely **service-oriented** program. No messy config, no files scattered around.
+  Everything lives in this small folder and in the place where configs are properly kept.
+  You can spend two minutes installing it, and one minute deleting it — completely, leaving no trace.
+
+### Because — it is fast
+
+Python programs seem to be born slow. In absolute terms, Python is several orders of magnitude
+slower than Rust or C++. But software is used by people, and for people the difference is not
+between 100 ms and 1000 ms — it is between 1 second and 5 seconds. No cache, clean and simple,
+it stays this fast.
+
+### Because — it is AI-written
+
+This is the funniest reason of all. AI-written programs are messy, bad and unmaintainable — is that
+so? That was also one of the reasons I started this project: I wanted to see whether AI can write
+code that is not great, but at least average.
+
+No reason. Like it, go; don't like it, then keep riding the train. I'm not talking about software,
+I'm talking about people.
+
+(P.S.: this paragraph was written during an outbreak of chuunibyou madness. Since it is quite funny,
+it is kept here for your amusement.)
 
 ---
 
@@ -369,6 +430,11 @@ add 1               # select the 1st song and list "my playlists"
 ✓ Added "海阔天空" to playlist "Old Songs", 12 tracks now
 ```
 
+```text
+play 1              # "海阔天空" is playing
+add                 # no argument → the song currently playing is selected
+```
+
 | Convention | Meaning |
 | ---- | ---- |
 | `<index>` | The Nth song of the current list (`search` / `pl` / `likes` / …) |
@@ -514,7 +580,9 @@ Further notes:
   and the theme file decides which colour each role gets — so **making your own theme
   requires no Python code at all**;
 * the file format, the role table and a validation checklist are documented in
-  `ncm_player/theme/THEME_DEV.md`.
+  `ncm_player/theme/THEME_DEV.md`;
+* the pre-built binaries (single-file programs for Linux / macOS) **bundle all themes**, so the
+  theme directory does not have to be copied alongside them.
 
 ---
 
@@ -905,7 +973,7 @@ Implementation notes:
 * **Directory name sanitising**: playlist and album subdirectory names work on both NTFS and ext4 — illegal and
   control characters are filtered out, reserved device names (`CON` / `PRN` / `AUX` / `NUL` / `COM1-9` / `LPT1-9`) are
   avoided, and the length is truncated by bytes.
-* **Adding to a playlist**: `add [index|song ID]` selects the song, lists "my playlists", and lets you type the playlist
+* **Adding to a playlist**: `add <index|song ID>` selects the song, lists "my playlists", and lets you type the playlist
   number on the input line to finish (without returning to the main screen). Under the hood it calls
   `/api/playlist/manipulate/tracks` over the weapi channel; `trackIds` must be a JSON array string, and the server
   distinguishes "song already present" / "no permission" / "song delisted" with 502 / 404 / 400.
