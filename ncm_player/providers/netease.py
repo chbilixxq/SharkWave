@@ -362,11 +362,6 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
         self.save_cookies()
         return profile
 
-    def login_status(self) -> Dict[str, Any]:
-        res = self.request("/api/w/nuser/account/get", {}, weapi=True)
-        self.check(res, t('获取登录状态失败'))
-        return res.get("data") or res
-
     def user_playlists(self, uid: int, limit: int = 100,
                        offset: int = 0) -> List[Playlist]:
         res = self.request("/api/user/playlist", {
@@ -424,13 +419,6 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
         res = self.request("/api/v1/discovery/recommend/resource", {}, weapi=True)
         self.check(res, t('获取每日推荐歌单失败'))
         return [Playlist.from_api(p) for p in (res.get("recommend") or [])]
-
-    def recommend_playlists(self) -> List[Playlist]:
-        """未登录时的推荐歌单。"""
-        res = self.request("/api/personalized/playlist",
-                           {"limit": 12, "total": "true", "n": 12}, weapi=True)
-        self.check(res, t('获取推荐歌单失败'))
-        return [Playlist.from_api(p) for p in (res.get("result") or [])]
 
     def personal_fm(self) -> List[Song]:
         res = self.request("/api/v1/radio/get", {}, weapi=True)

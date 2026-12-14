@@ -1083,7 +1083,11 @@ class TerminalUI:
             prompt = self.theme.paint("> ", "success", "bold")
             text = self.input_text
             before, at, after = text[:self.cursor], text[self.cursor:self.cursor + 1], text[self.cursor + 1:]
-            body = before + (self.theme.paint(at, "reverse") if at else "") + after
+            # 光标：反显（SGR 7）。光标**落在已有字符上**时反显那个字符；
+            # 光标在**行尾**（最常见的情况：命令行还是空的）时反显一个空格 ——
+            # 否则没有字符可反显，光标等于没画（P3-25）。
+            cursor = self.theme.paint(at or " ", "reverse")
+            body = before + cursor + after
             line = prompt + body
         # 右端贴“正在…”提示（P2-9）：用户终于看得到程序在忙什么
         line = self._with_busy(line, cols)

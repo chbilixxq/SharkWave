@@ -124,8 +124,8 @@ def load_theme(theme_id: str) -> Tuple[Optional[ThemeSpec], str]:
 class Theme:
     """终端配色。
 
-    颜色来自主题文件（``ThemeSpec``）；``bold`` / ``dim`` / ``underline``
-    这类**属性**是 ANSI 标准，不归主题管（``reverse`` 暂未支持，见 P3-25）。
+    颜色来自主题文件（``ThemeSpec``）；``bold`` / ``dim`` / ``underline`` /
+    ``reverse`` 这类**属性**是 ANSI 标准，不归主题管。
 
     兼容旧用法：``Theme(enabled=True)`` 仍然可用 —— 此时用的是目录里的
     默认主题（``color.json``），行为与改动前一致。
@@ -134,10 +134,11 @@ class Theme:
     #: ANSI 属性码（不属于主题配色，是终端标准）
     _ATTRS: Dict[str, str] = {
         "reset": "0", "bold": "1", "dim": "2", "underline": "4",
-        # 注意：**没有 "reverse"**（SGR 7）。输入光标的反显
-        # （ui/terminal.py 里的 paint(at, "reverse")）因此一直不生效 ——
-        # 这是改前就有的老问题，本轮**只登记不修**（见 1.0.6 已知问题清单 P3-25）。
-        # 修法：在这一行加上 "reverse": "7" 即可（单独一行改动，等另行决定）。
+        # "reverse"（SGR 7）= 反显（前景 / 背景对调）。
+        # 输入光标就是靠它画的（ui/terminal.py 里的 paint(at, "reverse")）——
+        # 以前这里**没有**这一项，于是光标那一下「反显」根本没生效，
+        # 输入行里的光标看不见（P3-25）。
+        "reverse": "7",
     }
 
     def __init__(self, spec: Optional[ThemeSpec] = None, enabled: bool = True,

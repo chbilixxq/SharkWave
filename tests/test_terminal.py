@@ -669,3 +669,53 @@ def test_the_swallowed_l_is_not_given_back_for_an_ordinary_word():
     ui.handle_events([KeyEvent("kind_char", char="x")])
     assert ui.input_text == "x"
     _wait_jobs(app)
+
+
+# --------------------------------------------------------------------------
+# 输入光标：反显（SGR 7）必须真的生效（P3-25）
+# --------------------------------------------------------------------------
+
+def test_the_input_cursor_is_visible():
+    """输入行的光标要画得出来 —— 改前它「反显」但根本没反显。
+
+    ``ui/terminal.py`` 用 ``theme.paint(at, "reverse")`` 画光标，
+    而 ``Theme._ATTRS`` 里以前**没有** ``reverse`` 这一项，
+    于是 ``paint`` 找不到样式就原样返回 —— 光标字符跟旁边的字长得一模一样，
+    用户根本看不出光标在哪。
+    """
+    app, ui = _make_ui()
+    ui.input_text = "abc"
+    ui.cursor = 1
+
+    line = ui._prompt_line(80)
+
+    assert "\x1b[7m" in line, "输入行没有反显（SGR 7）—— 光标看不见"
+    assert "b" in strip_ansi(line)
+
+
+def test_the_input_cursor_is_reverse_painted_at_the_cursor_position():
+    """反显要落在光标所在的那个字符上。"""
+    app, ui = _make_ui()
+    ui.input_text = "abc"
+    ui.cursor = 2
+
+    line = strip_ansi(ui._prompt_line(80))
+    assert "abc" in line
+    # 反显段落在原始串里，紧挨着光标字符
+    raw = ui._prompt_line(80)
+    idx = raw.index("\x1b[7m")
+    assert raw[idx + 4] == "c"      # ESC[7m 是 4 个字符
+
+
+def test_the_input_cursor_is_visible_on_an_empty_input_line():
+    """命令行是空的（最常见的情况）时光标也得看得见。
+
+    没有字符可反显时，光标会**整个消失** —— 所以行尾画一个反显的空格。
+    """
+    app, ui = _make_ui()
+    ui.input_text = ""
+    ui.cursor = 0
+
+    line = ui._prompt_line(80)
+
+    assert "\x1b[7m" in line, "空命令行上光标也要画出来"

@@ -273,3 +273,209 @@ def test_qr_login_survives_a_network_blip(monkeypatch):
     text = _text(app)
     assert "登录成功" in text, "网络抖动之后扫码登录应当照常完成：%r" % (text,)
     assert "扫码登录中断" not in text
+
+
+# --------------------------------------------------------------------------
+# P3-21：启动时读账号失败不许被静默吞掉
+# --------------------------------------------------------------------------
+
+def test_a_network_failure_while_reading_the_account_is_shown(monkeypatch):
+    """启动时读账号失败 —— 界面上**必须有字**。
+
+    改前 ``app._load_profile_quiet()`` 写的是 ``except Exception: pass``：
+    失败被**静默吞掉**，``app.user`` 一直为空，界面上一个字都没有 ——
+    用户根本不知道程序读不到账号。
+    """
+    app = _make_app()
+
+    def boom():
+        raise client.NetworkError("网络请求失败：boom")
+
+    monkeypatch.setattr(app.api, "account", boom)
+
+    app._load_profile_quiet(report=True)
+
+    text = _text(app)
+    assert "读取账号失败" in text, "读取账号失败必须让用户看见：%r" % (text,)
+    assert "网络" in text
+    assert "不必重新登录" in text, "要说明：这是网络问题，不必重新登录"
+
+
+def test_a_business_error_while_reading_the_account_is_shown(monkeypatch):
+    """业务错误（凭证可能失效）也要说清楚，并告诉用户怎么重新登录。"""
+    app = _make_app()
+
+    def boom():
+        raise client.ApiError("账号未登录")
+
+    monkeypatch.setattr(app.api, "account", boom)
+
+    app._load_profile_quiet(report=True)
+
+    text = _text(app)
+    assert "读取账号失败" in text
+    assert "login cookie" in text, "要告诉用户怎么重新登录"
+
+
+def test_a_successful_account_read_shows_the_account(monkeypatch):
+    """读到了就把账号显示出来 —— 不是只往 ``app.user`` 里塞。"""
+    app = _make_app()
+
+    monkeypatch.setattr(app.api, "account",
+                        lambda: {"profile": {"userId": 42, "nickname": "小明"}})
+
+    app._load_profile_quiet(report=True)
+
+    text = _text(app)
+    assert "小明" in text
+    assert "42" in text
+    assert app.user["nickname"] == "小明"
+
+
+def test_startup_tells_the_user_when_not_logged_in():
+    """没登录时也要有字 —— 不能只有一片空白（P3-21 的验收）。"""
+    app = _make_app()
+    assert not app.api.logged_in        # 测试环境没有 Cookie
+
+    app.startup()
+
+    text = _text(app)
+    assert "未登录" in text, "没登录时界面上必须有字：%r" % (text,)
+    assert "login qr" in text, "要告诉用户怎么登录"
+
+
+def test_the_quiet_account_read_stays_silent(monkeypatch):
+    """登录成功后的那次读取保持安静（别刷屏）。"""
+    app = _make_app()
+
+    def boom():
+        raise client.NetworkError("网络请求失败：boom")
+
+    monkeypatch.setattr(app.api, "account", boom)
+
+    app._load_profile_quiet()
+
+    assert "读取账号失败" not in _text(app)
+
+
+# --------------------------------------------------------------------------
+# P3-22：短信登录遇网络故障，前半截不许写「登录失败」
+# --------------------------------------------------------------------------
+
+def test_a_network_failure_during_sms_login_does_not_say_login_failed(monkeypatch):
+    """网络故障时前半截必须是「网络故障」，不是「登录失败」。
+
+    「登录失败」会把人往「验证码打错了 / 号码不对」上引，
+    真相（网络）只占后半截 —— 措辞与 P3-20 的凭证校验拉齐。
+    """
+    app = _make_app()
+
+    def boom(phone, password="", captcha="", countrycode="86"):
+        raise client.NetworkError("网络请求失败：boom")
+
+    monkeypatch.setattr(app.api, "login_cellphone", boom)
+
+    account_cmd.do_sms_login(app, "13800138000", "123456")
+
+    text = _text(app)
+    assert "网络故障" in text, "前半截应当写「网络故障」：%r" % (text,)
+    assert "登录失败" not in text, "网络故障不是「登录失败」：%r" % (text,)
+    assert "不必重新登录" in text
+
+
+def test_a_rejected_sms_code_still_says_login_failed(monkeypatch):
+    """真的验证码错 → 照旧提示「登录失败」，别被网络分支抢走。"""
+    app = _make_app()
+
+    def rejected(phone, password="", captcha="", countrycode="86"):
+        raise client.ApiError("验证码错误")
+
+    monkeypatch.setattr(app.api, "login_cellphone", rejected)
+
+    account_cmd.do_sms_login(app, "13800138000", "123456")
+
+    text = _text(app)
+    assert "登录失败" in text
+    assert "网络故障" not in text
+
+
+def test_a_network_failure_while_sending_the_code_does_not_say_send_failed(monkeypatch):
+    """发验证码那一步同理：网络故障别写成「发送验证码失败」。"""
+    app = _make_app()
+
+    def boom(phone, ctcode="86"):
+        raise client.NetworkError("网络请求失败：boom")
+
+    monkeypatch.setattr(app.api, "send_captcha", boom)
+
+    account_cmd._prompt_sms_code(app, "13800138000", "86")
+    _wait_jobs(app)
+
+    text = _text(app)
+    assert "网络故障" in text, "前半截应当写「网络故障」：%r" % (text,)
+    assert "发送验证码失败" not in text
+
+
+# --------------------------------------------------------------------------
+# P3-24：`login sms +852…` 走程序内输入验证码时，国家码不能丢
+# --------------------------------------------------------------------------
+
+def test_the_country_code_survives_the_in_program_code_entry(monkeypatch):
+    """``login sms +85212345678``（不带验证码）→ 程序内输验证码 → 国家码必须还在。
+
+    改前 ``_prompt_sms_code()`` 的 ``on_code`` 闭包只传了手机号和验证码，
+    ``do_sms_login()`` 退回默认的 ``country="86"`` —— 国际号码被当成
+    中国大陆号码提交，登不进去。
+    """
+    app = _make_app()
+    seen = {}
+
+    def fake_login(phone, password="", captcha="", countrycode="86"):
+        seen["phone"] = phone
+        seen["captcha"] = captcha
+        seen["countrycode"] = countrycode
+        return {"code": 200}
+
+    monkeypatch.setattr(app.api, "login_cellphone", fake_login)
+    monkeypatch.setattr(app.api, "send_captcha",
+                        lambda phone, ctcode="86": {"code": 200})
+    # 后台任务同步跑，别等线程
+    monkeypatch.setattr(app, "run_job", lambda name, fn: fn())
+    # 验证码输入：直接喂一个
+    monkeypatch.setattr(account_cmd, "prompt_secret",
+                        lambda app, label, cb, secure=True: cb("123456"))
+
+    account_cmd._login_sms(app, ["sms", "+85212345678"])
+
+    assert seen.get("countrycode") == "852", \
+        "国家码丢了：%r" % (seen,)
+    assert seen.get("phone") == "12345678", "手机号应当去掉国家码：%r" % (seen,)
+    assert seen.get("captcha") == "123456"
+
+
+def test_the_country_code_is_kept_when_the_code_is_given_on_the_command_line(monkeypatch):
+    """命令行直接带验证码的那条路（本来就对）别被改坏。"""
+    app = _make_app()
+    seen = {}
+
+    def fake_login(phone, password="", captcha="", countrycode="86"):
+        seen["countrycode"] = countrycode
+        seen["phone"] = phone
+        return {"code": 200}
+
+    monkeypatch.setattr(app.api, "login_cellphone", fake_login)
+    monkeypatch.setattr(app, "run_job", lambda name, fn: fn())
+
+    account_cmd._login_sms(app, ["sms", "+85212345678", "123456"])
+
+    assert seen.get("countrycode") == "852"
+    assert seen.get("phone") == "12345678"
+
+
+def _wait_jobs(app, timeout: float = 10.0):
+    """等后台任务队列跑空。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not app.has_pending_jobs():
+            return
+        time.sleep(0.05)

@@ -281,17 +281,22 @@ def test_no_color_escape_for_none():
     assert theme.paint("测试", "text") == "测试"
 
 
-def test_reverse_attribute_is_not_supported_yet():
-    """P3-25：``reverse``（反显）目前**不支持** —— 输入光标的反显一直没生效。
+def test_reverse_attribute_is_supported():
+    """P3-25 已修：``reverse``（SGR 7 反显）现在**支持**了。
 
-    这是改前就有的老问题（老 ``theme.py`` 的 ``_CODES`` 里就没有 ``reverse``），
-    本轮**只登记不修**。真要修的时候，把这条断言改成「支持 reverse」即可 ——
-    修法是在 ``Theme._ATTRS`` 里补一行 ``"reverse": "7"``。
+    改前 ``Theme._ATTRS`` 里没有 ``reverse``，于是输入光标那一
+    ``paint(at, "reverse")`` 返回的只是原字符 —— **光标根本看不见**。
+    现在 ``_ATTRS`` 补了 ``"reverse": "7"``，反显真的生效。
     """
     spec = ThemeSpec(id="t", name="t",
                      roles=dict.fromkeys(REQUIRED_ROLES, Color()))
     theme = Theme(spec, truecolor=True)
-    assert theme.paint("x", "reverse") == "x"
+    assert theme.paint("x", "reverse") == "\x1b[7mx\x1b[0m"
+
+
+def test_the_reverse_attribute_code_is_sgr_7():
+    """反显的 ANSI 属性码就是 SGR 7（前景 / 背景对调）。"""
+    assert Theme._ATTRS["reverse"] == "7"
 
 
 def test_default_palette_covers_all_16_slots():

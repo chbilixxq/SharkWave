@@ -189,3 +189,104 @@ def test_config_dir_env_is_not_pointing_inside_the_repo():
 
 if __name__ == "__main__":       # pragma: no cover
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+# --------------------------------------------------------------------------
+# P3-23：音源实现里的公有方法不许是死代码
+# --------------------------------------------------------------------------
+
+def _provider_interface_methods():
+    """``providers/base.py`` 的 ``MusicProvider`` 声明了哪些公有方法。
+
+    这些是**接口**：实现方必须提供，但「当前没人调用」不算死代码
+    （接口是契约，不是实现细节）。
+    """
+    path = os.path.join(ROOT, "ncm_player", "providers", "base.py")
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), filename=path)
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if (isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and not item.name.startswith("_")):
+                    names.add(item.name)
+    return names
+
+
+def _provider_impl_methods():
+    """音源实现文件（``providers/*.py``，不含 base.py）里定义的公有方法。"""
+    pkg = os.path.join(ROOT, "ncm_player", "providers")
+    out = []
+    for name in sorted(os.listdir(pkg)):
+        if not name.endswith(".py") or name in ("base.py", "__init__.py"):
+            continue
+        path = os.path.join(pkg, name)
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if (isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and not item.name.startswith("_")):
+                        out.append((name, node.name, item.name, item.lineno))
+    return out
+
+
+def _name_reads():
+    """全项目每个名字被「读取」了多少次（属性访问 / 名字引用 / import）。"""
+    files = []
+    for sub in ("ncm_player", "tests"):
+        base = os.path.join(ROOT, sub)
+        for dirpath, dirs, names in os.walk(base):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in sorted(names):
+                if name.endswith(".py"):
+                    files.append(os.path.join(dirpath, name))
+    reads = {}
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), filename=path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                reads[node.id] = reads.get(node.id, 0) + 1
+            elif isinstance(node, ast.Attribute):
+                reads[node.attr] = reads.get(node.attr, 0) + 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    key = alias.asname or alias.name
+                    reads[key] = reads.get(key, 0) + 1
+    return reads
+
+
+def test_no_dead_public_method_in_the_provider_implementation():
+    """音源实现里不许留「没人调用、又不在接口里」的公有方法。
+
+    ``providers/netease.py::login_status()`` 就是这么来的：
+    全项目没有调用者，``MusicProvider`` 接口里也没声明它 ——
+    纯负担，而 CI 扫不到（死代码扫描只看模块级私有字典常量）。
+
+    规则：
+
+    * 在 ``providers/base.py`` 的接口里声明过的 → 是接口，不算死代码；
+    * 其它公有方法 → 全项目至少要有**一处调用**（属性访问也算）。
+    """
+    interface = _provider_interface_methods()
+    reads = _name_reads()
+    offenders = []
+    for fname, cls, meth, lineno in _provider_impl_methods():
+        if meth in interface:
+            continue
+        if not reads.get(meth):
+            offenders.append("%s:%d → %s.%s（无人调用）"
+                            % (fname, lineno, cls, meth))
+    assert not offenders, ("音源实现里有无人调用的公有方法：\n"
+                            + "\n".join(offenders))
+
+
+def test_the_login_status_method_is_gone():
+    """``login_status()`` 已经删掉了（P3-23）。"""
+    from ncm_player.providers.netease import NeteaseProvider
+
+    assert not hasattr(NeteaseProvider, "login_status"), (
+        "NeteaseProvider.login_status 是死代码，应当删除")

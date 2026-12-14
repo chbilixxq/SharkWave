@@ -196,6 +196,16 @@ def do_sms_login(app: Application, phone: str, code: str,
     try:
         res = app.api.login_cellphone(phone, password="", captcha=code,
                                       countrycode=country)
+    except NetworkError as exc:
+        # 网络故障 ≠ 验证码错（P3-22）：
+        # 前半截写「登录失败」会把人往「验证码打错了 / 号码不对」上引，
+        # 真相（网络）只占后半截。改成「网络故障」开头，措辞与 P3-20
+        # 的凭证校验一致，并明确说明不必重新登录。
+        # NetworkError 是 ApiError 的子类，这一支**必须**排在下面那支前面。
+        app.error(t('网络故障，暂时无法完成短信登录'))
+        app.println(exc.message, "muted")
+        app.println(t('    提示：这是网络抖动，不是验证码的问题 —— 网络恢复后重试即可，不必重新登录'), "muted")
+        return
     except ApiError as exc:
         app.error(t('登录失败：{_exc_message}', _exc_message=exc.message))
         return
@@ -285,11 +295,22 @@ def _prompt_sms_code(app: Application, phone: str, country: str) -> None:
             app.error(t('验证码应为数字，请重新 login sms <手机号>'))
             return
         app.run_job(t('短信登录'),
-                    lambda: do_sms_login(app, phone, received))
+                    # 国家码必须带上（P3-24）：
+                    # 以前这里只传了手机号和验证码，country 退回默认的 86，
+                    # 于是 `login sms +852…` 走「程序内输入验证码」这条路时
+                    # 国际号码被当成中国大陆号码提交，登不进去。
+                    lambda: do_sms_login(app, phone, received, country))
 
     def do_send() -> None:
         try:
             res = app.api.send_captcha(phone, ctcode=country)
+        except NetworkError as exc:
+            # 网络故障 ≠ 手机号有问题（与 P3-22 同一件事）：
+            # 前半截别写「发送验证码失败」，会把人往「号码填错了」上引。
+            app.error(t('网络故障，暂时无法发送验证码'))
+            app.println(exc.message, "muted")
+            app.println(t('    提示：这是网络抖动 —— 网络恢复后重试即可'), "muted")
+            return
         except ApiError as exc:
             app.error(t('发送验证码失败：{_exc_message}', _exc_message=exc.message))
             return

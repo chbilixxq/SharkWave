@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .audio import configured_download_dir
 from .backends import backend_platforms
-from .client import ApiError
+from .client import ApiError, NetworkError
 from .commands.registry import ALIASES, COMMANDS
 from .config import Config
 from .constants import APP_NAME, APP_VERSION
@@ -386,7 +386,17 @@ class Application:
                             name=self.backend_override, platforms=platforms))
         # 登录状态
         if self.api.logged_in:
-            self.run_job(t('读取账号'), self._load_profile_quiet)
+            # 启动时读账号：**失败必须让用户看见**（report=True）——
+            # 以前这里是静默的 `except Exception: pass`，失败被吞掉，
+            # 界面上一个字都没有，用户根本不知道程序读不到账号（P3-21）。
+            self.run_job(t('读取账号'),
+                         lambda: self._load_profile_quiet(report=True))
+        else:
+            # 没登录也要有字：告诉用户怎么登录。
+            # 「app.user 为空时界面必须有字」——不能只有一片空白（P3-21）。
+            self.println(self.theme.paint(
+                t('未登录：可执行 login qr 扫码登录后使用 mine / likes / daily / fm'),
+                "muted"))
         self.pump_events()          # 先消化启动阶段的引擎事件（播放内核提示等）
         # 启动参数 -c 预置的命令
         while self.pending_commands:
@@ -394,14 +404,45 @@ class Application:
             self.println(self.theme.paint(f"> {cmd_line}", "success", "bold"))
             self.execute(cmd_line)
 
-    def _load_profile_quiet(self) -> None:
+    def _load_profile_quiet(self, report: bool = False) -> None:
+        """读取账号信息，填进 ``self.user``。
+
+        ``report=False``（登录成功后调用）：保持安静，只填 ``self.user``。
+        ``report=True``（启动时调用）：读取失败**必须让用户看见** ——
+        以前这里是 ``except Exception: pass``，失败被**静默吞掉**，
+        界面上一个字都没有，用户根本不知道程序读不到账号（P3-21）。
+
+        失败分三种，分别说清楚：
+        * 网络故障（NetworkError）：网络抖了，不是账号的问题，不必重新登录；
+        * 业务错误（ApiError）：服务端说读不到账号（凭证可能过期）；
+        * 其它异常：一律兜住，但也要让用户知道。
+        """
         try:
             data = self.api.account()
-            profile = (data.get("profile") or {})
-            if profile:
-                self.user = profile
-        except Exception:
-            pass
+        except NetworkError as exc:
+            if report:
+                self.warn(t('读取账号失败：网络请求失败：{_exc_message}',
+                            _exc_message=exc.message))
+                self.println(t('    提示：这是网络抖动，不是账号的问题 —— 网络恢复后重试即可，不必重新登录'), "muted")
+            return
+        except ApiError as exc:
+            if report:
+                self.warn(t('读取账号失败：{_exc_message}', _exc_message=exc.message))
+                self.println(t('    提示：可以执行 login cookie 重新登录，或 login qr 扫码登录'), "muted")
+            return
+        except Exception as exc:      # noqa: BLE001
+            if report:
+                self.warn(t('读取账号失败：{exc}', exc=exc))
+            return
+        profile = (data.get("profile") or {}) if isinstance(data, dict) else {}
+        if profile:
+            self.user = profile
+            if report:
+                self.println(self.theme.paint(
+                    t('账号：{_profile_get__nickname__}（UID {_profile_get__userId__}）',
+                      _profile_get__nickname__=profile.get('nickname'),
+                      _profile_get__userId__=profile.get('userId')),
+                    "muted"))
 
     def shutdown(self) -> None:
         try:

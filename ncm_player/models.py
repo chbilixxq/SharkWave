@@ -14,6 +14,13 @@ from .textwidth import clean_text, disp_width, fmt_time, slice_disp
 # 数据模型
 # --------------------------------------------------------------------------
 
+#: 这些 kind 的结果条目是**歌曲**（可以 ``play <序号>`` 直接播放）。
+#:
+#: 定义放在模型层而不是命令层：界面层（``ui/terminal.py``）也要用，
+#: 而界面层不许 import 命令层（依赖单向，见 AGENTS.md §5）。
+SONG_KINDS = {"song", "tracks", "lyric"}
+
+
 @dataclass
 class Song:
     """一首歌的统一表示（兼容新旧两套字段命名）。"""
@@ -241,6 +248,19 @@ class ResultSet:
     @property
     def has_more(self) -> bool:
         return self.offset + len(self.items) < self.total
+
+    @property
+    def is_song_kind(self) -> bool:
+        """结果条目是不是歌曲（song / tracks / lyric）。"""
+        return self.kind in SONG_KINDS
+
+    @property
+    def search_kind(self) -> str:
+        """用 search 接口翻页时该传的类型。
+
+        ``tracks``（歌单曲目）没有对应的搜索类型，翻页时按单曲搜。
+        """
+        return "song" if self.kind in SONG_KINDS else self.kind
 
     def kind_cn(self) -> str:
         return {
