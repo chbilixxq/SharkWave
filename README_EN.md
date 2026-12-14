@@ -5,6 +5,12 @@
 > (`git clone`, then `python main.py`). Python 3.8+ and an ffmpeg that provides `ffplay` must both be on `PATH`.
 > On Windows only ffmpeg is supported — mpv and mpg123 are not supported there at all.
 > Windows support will remain experimental for the foreseeable future.
+>
+> ⚠️ **On Windows you must run the program inside Windows Terminal**: when the program detects that it is
+> running under **conhost** (the legacy console host behind `cmd.exe` / classic PowerShell), it **refuses to
+> start** and asks you to install Windows Terminal (<https://aka.ms/terminal>) — this is a redrawing TUI and
+> rendering it under conhost causes a lot of trouble. If you really want conhost, add `--conhost` to force
+> startup (a prominent warning is shown first) — **no support is provided for any error you hit there**.
 
 # SharkWave
 
@@ -33,7 +39,7 @@ Drop the pile of heavy pip dependencies: all you need is the source, Python and 
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.6**
+**Current version: v1.0.7**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -157,6 +163,9 @@ python3 main.py --selftest
 echo "search 海阔天空" | python3 main.py --plain
 python3 main.py -c "search 海阔天空" -c "play 1" --plain
 
+# 4.5) Windows: force startup under conhost (the legacy console host) — by default startup is refused, see the note at the top
+python main.py --conhost
+
 # 5) Select the interface language explicitly (by default it follows the terminal locale)
 python3 main.py --lang en
 python3 main.py --lang zh_TW
@@ -250,6 +259,18 @@ chmod +x sharkwave-linux-x86_64
 > **Output encoding**: the program normalizes stdout and stderr to UTF-8 at startup, so redirection
 > to a file or pipe never fails due to encoding errors, matching the behaviour on Linux and macOS.
 >
+> **You must run the program inside Windows Terminal on Windows**: this is a **redrawing TUI**
+> (alternate screen, cursor positioning, box-drawing borders, East Asian wide characters), and
+> rendering it under **conhost** (the legacy console host behind `cmd.exe` / classic PowerShell)
+> causes a lot of trouble — imprecise cursor positioning, misaligned wide characters, a different
+> alternate-screen behaviour, inconsistent scrolling regions.
+> The program therefore **refuses to start** when it detects conhost, and asks you to install
+> Windows Terminal (<https://aka.ms/terminal>).
+> If you really want conhost, add `--conhost` to force startup — a prominent warning is shown
+> first, and **no support is provided for any error you hit under conhost**.
+> The detection only looks at environment variables (`WT_SESSION` / `TERM_PROGRAM` and friends),
+> so mintty (Git Bash) and the VS Code integrated terminal are not affected.
+>
 > **Windows language and layout**: the interface language is detected from the Windows system
 > locale automatically (Simplified Chinese / Traditional Chinese / English), so setting `LANG` in
 > `cmd.exe` or PowerShell is unnecessary. Box-drawing characters and progress bars are sized
@@ -307,7 +328,6 @@ Type `help` inside the interface for a command overview; type `help <command>` f
 | Command | Description |
 | ---- | ---- |
 | `search <keyword> [-t <type>] [-p <page>]` | Search, alias `s`. **Songs by default**; the type is given with `-t` |
-| `more` | Next page of search results |
 | `play <index｜all｜song ID｜keyword>` | Play; without arguments it resumes the current track |
 | `pause` / `next` / `prev` / `stop` | Pause·resume / next track / previous track / stop |
 | `seek <+sec｜-sec｜sec｜mm:ss｜percent>` | Seek within the track |
@@ -334,6 +354,10 @@ Type `help` inside the interface for a command overview; type `help <command>` f
 > Allowed values: `song` (default) / `artist` / `album` / `playlist` / `lyric`;
 > `-t` also accepts the Chinese words (单曲 / 歌手 / 专辑 / 歌单 / 歌词).
 > Numbers and type words inside the keyword are **never** interpreted as options — `search 50`, `search 歌手` and `search 1989` are all treated as keywords.
+
+> **Load more with `l`** (the same gesture as on the comment page): after a search, press `l` and the next
+> page is **appended** to the current list — the numbering stays continuous, so `play <index>` also reaches
+> the newly loaded tracks. To jump straight to page N, use `search <keyword> -p <page>`.
 
 Subsequent operations on results: songs → `play <index>`, artists → `artist <index>`, albums → `album <index>`, playlists → `pl <index>`.
 
@@ -849,7 +873,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (603 checks)
+tests/                   # pytest suite (658 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -928,7 +952,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (603 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (658 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)

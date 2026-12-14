@@ -3,6 +3,12 @@
 
 > ⚠️ **Windows 用户注意**：从 v1.0.4 起**不再发布 Windows 预编译包**；Windows 用户请改用源码运行
 > （`git clone` 后 `python main.py`）。需要Python 3.8+与提供ffplay的ffmpeg均加入PATH。Windows仅适配ffmpeg，在Windows上使用mpv或mpg123将不提供任何支持。Windows 支持在可预见的未来仍将保持实验性。
+>
+> ⚠️ **Windows 上必须在 Windows Terminal 里运行**：程序检测到当前跑在 **conhost**
+> （`cmd.exe` / 传统 PowerShell 的控制台宿主）时，会**直接拒绝启动**并提示你安装
+> Windows Terminal（<https://aka.ms/terminal>）—— 本程序是重绘型 TUI，在 conhost 上
+> 渲染会有很大的问题。确实要用 conhost 可以加 `--conhost` 强制启动（会先显示一条
+> 醒目警告），**但由此遇到的任何错误不提供任何支持**。
 
 # SharkWave
 
@@ -27,7 +33,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.6**
+**当前版本：v1.0.7**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
@@ -132,6 +138,9 @@ python3 main.py --selftest
 echo "search 海阔天空" | python3 main.py --plain
 python3 main.py -c "search 海阔天空" -c "play 1" --plain
 
+# 4.5) Windows：强制在 conhost（传统控制台宿主）里启动（默认会拒绝启动，见首屏提示）
+python main.py --conhost
+
 # 5) 指定界面语言（默认按终端 locale 自动选择）
 python3 main.py --lang en
 python3 main.py --lang zh_TW
@@ -219,6 +228,17 @@ chmod +x sharkwave-linux-x86_64
 > **输出编码**：程序启动时将 stdout 与 stderr 统一归一化为 UTF-8，
 > 重定向到文件或管道时不会因编码问题中断，行为与 Linux / macOS 一致。
 >
+> **Windows 必须在 Windows Terminal 里运行**：本程序是**重绘型 TUI**（备用屏幕、
+> 光标定位、盒绘边框、东亚宽字符），在 **conhost**（`cmd.exe` / 传统 PowerShell 的
+> 控制台宿主）上渲染会有很大的问题 —— 光标定位不准、宽字符占位错位、
+> 备用屏幕行为不同、滚动区处理不一致。
+> 因此程序检测到 conhost 时会**直接拒绝启动**，提示你安装 Windows Terminal
+> （<https://aka.ms/terminal>）。
+> 确实要用 conhost 的，可以加 `--conhost` 强制启动 —— 届时会先显示一条醒目警告，
+> **使用 conhost 时遇到的任何错误不提供任何支持**。
+> 判定只看环境变量（`WT_SESSION` / `TERM_PROGRAM` 等），
+> 因此 mintty（Git Bash）与 VS Code 集成终端不受影响。
+>
 > **Windows 语言与排版**：程序按系统区域自动识别界面语言
 > （简体中文 / 繁体中文 / English），在 `cmd.exe` / PowerShell 下无需手动设置
 > `LANG`；同时按控制台代码页调整盒绘边框与进度条的字符宽度，
@@ -272,7 +292,6 @@ python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
 | 命令 | 说明 |
 | ---- | ---- |
 | `search <关键词> [-t <类型>] [-p <页码>]` | 搜索，别名 `s`。**默认搜索单曲**；类型用 `-t` 指定 |
-| `more` | 搜索结果翻下一页 |
 | `play <序号｜all｜歌曲ID｜关键词>` | 播放；不带参数时继续播放 |
 | `pause` / `next` / `prev` / `stop` | 暂停·继续 / 下一首 / 上一首 / 停止 |
 | `seek <+秒｜-秒｜秒｜mm:ss｜百分比>` | 跳转进度 |
@@ -298,6 +317,10 @@ python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
 
 > 类型可选值：`song`（默认）/ `artist` / `album` / `playlist` / `lyric`；
 > `-t` 也接受中文（单曲 / 歌手 / 专辑 / 歌单 / 歌词）。
+
+> **结果多了按 `l` 加载更多**（和评论页同一个手势）：搜到结果后直接按 `l`，
+> 下一页会**追加**在当前列表后面（序号连续，`play <序号>` 能播到新加载出来的歌）。
+> 想直接跳到第 N 页用 `search <关键词> -p <页码>`。
 > 关键词中的数字与类型词**不会**被识别为选项：`search 50`、`search 歌手`、`search 1989` 均按关键词处理。
 
 搜索结果的后续操作：单曲 `play <序号>`，歌手 `artist <序号>`，专辑 `album <序号>`，歌单 `pl <序号>`。
@@ -779,7 +802,7 @@ SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（603 项）
+tests/                   # pytest 测试套件（658 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -858,7 +881,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（603 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（658 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）

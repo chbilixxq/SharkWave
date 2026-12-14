@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.6 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.7 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 17200 行（实测 17196 行 / 65 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 27 个文件 + `tools/` 13 个脚本 |
-| 命令数 | 37 条命令 / 68 个别名（语言无关的字面量，见 §2.5） |
+| 代码规模 | `ncm_player/` 约 17700 行（实测 17710 行 / 66 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 28 个文件 + `tools/` 13 个脚本 |
+| 命令数 | 36 条命令 / 67 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 603 项（`tests/` 27 个文件；无加速后端时 598 passed + 5 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 658 项（`tests/` 28 个文件；无加速后端时 654 passed + 4 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -42,7 +42,7 @@ python3 -m ncm_player            # 等价入口（打包后依然可用）
 SharkWave/
 ├── main.py                  # 入口：转发到 ncm_player.cli:main
 ├── pyproject.toml           # 打包 + ruff / mypy / pytest 配置
-├── ncm_player/              # 实现全部在这里（65 个模块）
+├── ncm_player/              # 实现全部在这里（66 个模块）
 │   ├── __main__.py          # 支持 `python -m ncm_player`
 │   ├── cli.py               # 参数解析 + main()（真正的入口逻辑在这里）
 │   ├── version.py           # 版本号的**唯一来源**（__version__）
@@ -55,6 +55,7 @@ SharkWave/
 │   │   ├── *.json         #   11 套主题文件（color / mono / amethyst / …）
 │   │   └── THEME_DEV.md   #   主题开发说明（格式 / 角色表 / 降级 / 校验清单）
 │   ├── util.py              # clamp / ensure_dir / safe_json / config_home / data_home
+│   ├── winhost.py           # Windows 宿主判定（conhost / Windows Terminal）+ 启动守卫
 │   ├── crypto.py            # AES-CBC/ECB（T 查表）、RSA、weapi_encrypt、md5_hex + 可选加速后端
 │   ├── decryptor.py         # NCM 解密的**进程隔离**（子进程解密，不占主进程 GIL）
 │   ├── security.py          # 凭证保护：敏感命令判定 / 历史清理 / 掩码输入 / 凭证解析
@@ -89,7 +90,7 @@ SharkWave/
 │   │   ├── plain.py         # PlainUI：管道友好
 │   │   ├── prompt.py        # prompt_secret：就地输入（密码掩码 / 明文回显）
 │   │   └── winconsole.py    # Windows 控制台适配（只在 Windows 上跑）
-│   ├── commands/            # 37 条命令，按域分 9 个文件
+│   ├── commands/            # 36 条命令，按域分 9 个文件
 │   │   ├── registry.py      # @command 装饰器 + COMMANDS/ALIASES + SONG_KINDS
 │   │   ├── helpers.py       # 跨命令共用：print_songs / print_playlists / resolve_*_id
 │   │   ├── discover.py      # add / album / artist / daily / fm / likes / mine / pl / rec / top
@@ -97,17 +98,17 @@ SharkWave/
 │   │   ├── account.py       # login / logout / me
 │   │   ├── download.py      # download
 │   │   ├── comment.py       # comment
-│   │   ├── search.py        # search / more
+│   │   ├── search.py        # search
 │   │   ├── info.py          # info / lyric
 │   │   ├── misc.py          # backend / provider / quality / theme / clear / view
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，919 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，931 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
-│   └── selftest.py          # 16 项离线自检
-├── tests/                   # pytest 套件（603 项，CI 每次都跑）
+│   └── selftest.py          # 17 项离线自检
+├── tests/                   # pytest 套件（658 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
@@ -133,7 +134,8 @@ SharkWave/
 │   ├── test_login.py        # 登录验证处网络故障 ≠ 凭证无效（P3-20）
 │   ├── test_busy.py         # app.busy 的读写与清除
 │   ├── test_command_split.py # cmd_download / cmd_login 拆分后接口与行为不变
-│   ├── test_theme.py        # 主题目录是唯一来源 + 坏主题自动回退单色
+│   ├── test_theme.py        # 主题目录是唯一来源 + 坏主题自动回退单色 + 反显属性
+│   ├── test_winhost.py      # Windows 宿主判定（conhost 守卫）与 --conhost 开关
 │   └── test_legacy_tools.py # 把 tools/*_test.py 接进 pytest
 ├── tools/                   # 开发工具（不进运行时）
 │   ├── download_test.py     # 28 项：download 命令离线测试
@@ -249,7 +251,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 ```
 
 - **无参命令**必须调 `reject_extra_args`（当前 15 条：about / clear / info / likes / logout / me /
-  mine / more / next / pause / prev / rec / retry / stop / view）
+  mine / next / pause / prev / rec / retry / stop / view）
 - **枚举参数**必须调 `reject_unknown_value`，并给出合法值列表
 - **选项可乱序**：`download` 的 `-q` / `-l` / `--no-cover` 在目标前后任意位置都合法
 
@@ -266,7 +268,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 
 解析工具在 `commands/helpers.py`：`resolve_playlist_id` / `resolve_album_id` / `resolve_artist_id` / `song_context`。
 
-### 2.5 现有命令一览（37 条 / 68 别名）
+### 2.5 现有命令一览（36 条 / 67 别名）
 
 | 命令 | 别名 | 用法 |
 | --- | --- | --- |
@@ -290,7 +292,6 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | `me` | `whoami` `账号` | `me` |
 | `mine` | `my` `我的` | `mine` |
 | `mode` | `播放模式` | `mode [list\|one\|seq\|shuffle]` |
-| `more` | `nextpage` | `more` |
 | `next` | `n` `skip` | `next` |
 | `pause` | `resume` `toggle` `空格` | `pause` |
 | `pl` | `playlist` `歌单` | `pl <序号\|歌单ID> [play]` |
@@ -395,7 +396,6 @@ def request(self, path, data=None, weapi=False, method=None,
 | `artist_top_songs` | `/api/artist/top/song` | GET |
 | `album` | `/api/v1/album/{id}` | weapi |
 | `account` | `/api/nuser/account/get` | weapi |
-| `login_status` | `/api/w/nuser/account/get` | weapi |
 | `user_playlists` | `/api/user/playlist` | weapi |
 | **`playlist_add_tracks`** | **`/api/playlist/manipulate/tracks`** | **weapi** |
 | `likelist` | `/api/song/like/get` | weapi |
@@ -750,6 +750,18 @@ app.pump_events()          # 取回后台结果
     `NCM_AMBIGUOUS_WIDTH=1|2` 可覆盖）。画边框 / 进度条 / 分隔线必须用
     `textwidth.repeat_disp()` 按**列数**换算，不能写 `ch * n`。
 - `ui/plain.py`：PlainUI，无 ANSI、逐行输出，适合管道与脚本
+- `ncm_player/winhost.py`：**Windows 宿主判定 + 启动守卫**
+  - 本程序是**重绘型 TUI**（备用屏幕 + 光标定位 + 盒绘边框 + 东亚宽字符），
+    在 **conhost**（`cmd.exe` / 传统 PowerShell 的控制台宿主）上渲染问题很多；
+  - 判定**只看环境变量**（`WT_SESSION` / `TERM_PROGRAM` / `WT_PROFILE_ID` …），
+    **不要**改成调 Win32 API —— 那样 Linux 上的 CI 就测不到这条路径；
+  - 检测到 conhost 时 `cli.py::_guard_conhost()` **直接拒绝启动**（连
+    `Application` 都不建，**不渲染任何界面**），提示用户装 Windows Terminal；
+  - `--conhost` 强制放行（先打印一条醒目警告）——
+    **用 conhost 时遇到的任何错误不提供任何支持**；
+  - `--plain` 与非 TTY **故意放行**（管道 / 脚本 / 自检不渲染界面，拦了是误伤）；
+  - mintty（Git Bash，`MSYSTEM`）与 VS Code 集成终端（`TERM_PROGRAM=vscode`）
+    有口子，**别把这两个口子删掉**。
 - `ui/prompt.py`：`prompt_secret(app, label, callback, secure=True)`
   - `secure=True` 密码掩码（`login pass`）
   - `secure=False` 明文回显（短信验证码、歌单序号）
@@ -796,6 +808,14 @@ POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向
 **回填历史命令用 `Ctrl-P` / `Ctrl-N`**（在浏览页内同样有效）。
 主页面底部还有一行**快捷键栏**：`Ctrl-S` 搜索 · `Ctrl-Space` 播放 / 暂停 ·
 `F3` 上一首 · `F4` 下一首 · `+` / `-` 调音量（**输入行为空时**才生效）。
+音量键**四个符号都注册**（`-` `_` `=` `+`）—— 没有小键盘时 `+` 要按住 shift，
+只注册 `+` 会让人按不出来。
+
+**搜索结果页按 `l` 加载更多**（v1.0.7 起；`more` 命令已移除）：
+和评论页同一个手势。`l` 是 `list` / `login` / `logout` / `lyric` 的首字母，
+所以吞掉 `l` 之后**必须能把它补回来** —— 紧接着的字符若能拼出某个命令的
+前缀（`li` / `ll` / `ly` / `ls`），就把 `l` 还回去
+（判断用 `app.command_candidates()`，Tab 补全用的同一个函数，别处**别再抄一份**）。
 
 ---
 
@@ -823,9 +843,11 @@ POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向
 3. **坏 JSON 只跳过**（`scan_themes()` 返回 `(themes, errors)`），不连累其它主题；
 4. **用户选的主题读不出来必须回退**到 `core.fallback_spec()`（代码级基础单色主题）
    并给一行警告，**绝不许让程序起不来**；
-5. `Theme._ATTRS` 目前**故意没有 `reverse`**（SGR 7）—— 输入光标反显的老问题
-   按项目方决定**只记录不修**（见 1.0.6 已知问题清单 **P3-25**）；
-   修法是补一行 `"reverse": "7"`。
+5. `Theme._ATTRS` 里**有 `reverse`**（SGR 7 反显）—— 输入光标就靠它画
+   （`ui/terminal.py` 的 `paint(at, "reverse")`）；v1.0.7 之前这一项**故意没有**，
+   于是光标等于没画（1.0.6 已知问题清单 **P3-25**，已修）。
+   光标落在行尾（命令行是空的）时**反显一个空格** —— 没有字符可反显时不画，
+   光标会整个消失。
 
 ---
 
@@ -849,7 +871,7 @@ POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向
 ### 10.1 离线自检
 
 ```bash
-python3 main.py --selftest          # 16 项，不需要网络
+python3 main.py --selftest          # 17 项，不需要网络
 NCM_LANG=en python3 main.py --selftest
 NCM_LANG=zh_TW python3 main.py --selftest
 ```
@@ -860,12 +882,12 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 603 项
+python3 -m pytest -v                # 658 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 603 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **593 passed + 5 skipped**，跳过的 5 项是需联网/真实播放内核的
+> 658 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **654 passed + 4 skipped**，跳过的是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
@@ -895,7 +917,9 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_terminal.py` | 全屏视图的按键提示行**按优先级整段折叠**，窄终端下「怎么退出」永远可见（P3-16） |
 | `tests/test_login.py` | 登录验证处**网络抖动 ≠ 未登录**（P3-20）：`NetworkError` 与 `ApiError` 分开 |
 | `tests/test_command_split.py` | `cmd_download` / `cmd_login` 拆成小函数后**接口与行为不变**（含「命令不许再变胖」的防回退断言） |
-| `tests/test_theme.py` | **主题目录是唯一来源**（代码里不许有硬编码主题表）；坏 JSON 只跳过不连累别人；用户选的主题坏了**自动回退单色**并照常启动；默认主题 `color.json` 的角色 → 槽位映射是**金标准**（观感不许变）；`reverse` 目前**不支持**（P3-25，只钉现状） |
+| `tests/test_theme.py` | **主题目录是唯一来源**（代码里不许有硬编码主题表）；坏 JSON 只跳过不连累别人；用户选的主题坏了**自动回退单色**并照常启动；默认主题 `color.json` 的角色 → 槽位映射是**金标准**（观感不许变）；`reverse`（SGR 7）**支持**了，输入光标的反显**真的生效**（P3-25 已修） |
+| `tests/test_winhost.py` | Windows 宿主判定：conhost 会被拒绝启动；`--conhost` 放行并警告；`--plain` / 非 TTY 放行；mintty 与 VS Code 终端不被误伤 |
+| `tests/test_repo_hygiene.py` | 死代码不许留着（P3-14）：模块级私有字典常量**与音源实现里的公有方法**（不在 `MusicProvider` 接口里、又全项目没人调用）都要有人引用 |
 
 `tests/conftest.py` 里的 `isolated_config` fixture 负责把
 `NCM_CONFIG_DIR` / `XDG_*` 指到临时目录、固定语言为 `zh_CN`、
@@ -981,12 +1005,14 @@ python3 -m pytest tests/test_crypto.py -v
 | `app.messages` 会裁剪 | 输出区裁到 600 行（`MAX_MESSAGES`）时，`browse_offset` / `browse_pending` 这两个**裸下标**必须跟着前移 —— `app._trim_messages()` 负责这件事（P2-8 已修）。**新写代码不要自己 `del self.messages[:n]`**，绕过它就会让浏览视口跳到错位置 |
 | `app.busy` 没人读 | `app.busy` 被写了二十来处，但没有任何 UI 渲染它；别指望它能反映「正在忙」 |
 | 死代码别照抄 | **已清理**（P3-14）：`commands/registry.py` 的 `_KIND_ALIAS` 与 `app.py` 的 `_main_lock` 已删除（定义后从未被引用）。注意 **`_KIND_CN` 还在用**（被 `commands/search.py` import），**`app._jobs_lock` 也在用**（保护后台任务队列），别顺手删错。`tests/test_repo_hygiene.py` 会扫出「模块级私有字典常量无人引用」 |
+| 类里的公有方法也会是死代码 | **已清理**（P3-23）：`providers/netease.py` 的 `login_status()` 与 `recommend_playlists()` 全项目零调用、也不在 `MusicProvider` 接口里 —— 已删除。**模块级私有常量的那条扫描扫不到公有方法**，所以另加了一条：音源实现（`providers/*.py`）里**不在接口里、又没人调用**的公有方法一律报错。**接口方法不算死代码**（`providers/base.py` 声明过的必须保留）；这条扫描**只管音源实现层**，不是通用死代码检测器 |
 | `ctrl-b` 产不出来 | **已修**（P2-16）：`keys.py` 的 `_CTRL_KEYS` 补了 `2: "ctrl-b"` → `0x02` 不再被「其它控制字符静默丢弃」的分支吞掉，**全平台生效**。UI 层原本进不去的四处 `ctrl-b` 处理现在真的能走到了。详见 §8.3 |
 | 退出词表只有一份 | 退出词在 **`app.EXIT_WORDS`**（`quit` / `exit` / `q` / `bye`，外加语言相关的 `t('退出')`）。UI 层**不要**再抄一份 —— 终端层以前抄的那份少了 `bye`（P2-10 已修，`tests/test_app.py` 用 AST 盯着只有一份） |
 | 命令层别捅引擎私有成员 | `commands/` 只许用 `PlayerEngine` 的**公开方法**：`reload_backend()` / `clear_url_cache()` / `cached_url(id)` / `file_fallback` / `clear_queue()`（P2-11 已加）。要新能力就往引擎上加公开方法，**不要**在命令层写 `engine._xxx` |
 | `ui/` 不反向 import `commands/` | **已彻底解耦**（P2-13）：评论页逻辑在 `ui/comment.py`，`out_width` 在 `textwidth.py`，命令表走 `Application.command_candidates()` / `resolve_command()`。`tests/test_architecture.py` 用 AST 扫描盯着这条 |
 | 仓库里别留垃圾文件 | 仓库根目录曾被提交过一个空文件 `I HATE WINDOWS`（commit `52e6cc4`）—— 属「产物/杂物不得留在仓库内」的同类问题。提交前先看 `git status` |
 | `.pytest-cache` 不在 gitignore | **已修**（P3-15）：`tests/test_legacy_tools.py` 在 `NCM_CONFIG_DIR` 未设时改用 `tempfile.mkdtemp()`（**仓库外**）；`.gitignore` 补上了 `.pytest-cache/` 与 `.pytest_cache/` **两种拼写**（`.mypy_cache` / `.ruff_cache` 是靠工具自带的内部 `.gitignore` 才被忽略的，pytest 不写那个文件，必须自己加）。两道保险：让它**不产生**，再让它**进不去** |
+| Windows 上别在 conhost 里跑 | 本程序是**重绘型 TUI**，在 conhost（`cmd.exe` / 传统 PowerShell 的控制台宿主）上渲染问题很多（光标定位不准、宽字符错位、备用屏幕行为不同、滚动区不一致）。`ncm_player/winhost.py` 判定到 conhost 就**直接拒绝启动**（`cli.py::_guard_conhost()`），提示装 Windows Terminal；`--conhost` 可强制放行（先警告），但**用 conhost 遇到的任何错误不提供支持**。判定**只看环境变量**，别改成调 Win32 API（Linux CI 就测不到了）；mintty 与 VS Code 终端有口子，别删 |
 | ESC 是两义的 | `ESC` 既是独立按键也是 CSI 序列的前缀，字节层面分不出来。`parse_input` **不能**把末尾的孤立 ESC 直接丢掉 —— 必须留着，由读键线程按 `keys.ESC_TIMEOUT` 判定（见 §8.3）。丢掉了就等于「按 Esc 取消」永远不生效 |
 | Windows 上别在读键线程里抛异常 | 读键线程抛 `KeyboardInterrupt` 会让线程直接死掉，表现为「按 Ctrl-C 整个程序退出」。要中断就转成 `ctrl-c` 按键事件交给上层。Windows 控制台的 Ctrl-C 要靠清掉 `ENABLE_PROCESSED_INPUT` 才会进输入缓冲区（POSIX 的 raw 模式同样清了 `ISIG`） |
 | Windows 方向键的扫描码 `kbhit()` 看不到 | MSVCRT 读特殊键时**先**返回 `'\x00'` / `'\xe0'`，扫描码由**下一次** `getwch()` 给出，而它缓存在 CRT **内部**、并不排在控制台输入队列里 —— `msvcrt.kbhit()` 看不到。取到前缀后**必须无条件**把扫描码读出来，用 `kbhit()` 判断「还有没有下一个字符」会把整个方向键丢掉（症状：Windows 上上下键找不回历史命令）。另外部分 CRT 的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的 `UnicodeChar` 是 0，会被整条漏掉 —— 判断「有没有键」要自己 `PeekConsoleInput` 数 `KEY_EVENT(bKeyDown)` |
@@ -1113,6 +1139,7 @@ exe 一启动就 ImportError —— CI 现在构建 Windows 档，源码一旦�
 | `signal.SIGSTOP` / `SIGCONT` | 常量不存在 | `ffplay.py` 用 `_HAS_SIGSTOP` 探测，Windows 上暂停/恢复返回 False（功能缺失但不崩） |
 | `select.select(管道)` | 只支持套接字 | `plain.py` 改用后台线程读 stdin + 队列，所有平台行为一致 |
 | `os.read(0)` 读控制台 | 不可靠 | `terminal.py` 的 `_reader` 在 Windows 走 `msvcrt.getwch()`（见 `ui/winconsole.py`） |
+| Windows Terminal 的判定 | conhost 上渲染 TUI 问题很多 | `ncm_player/winhost.py` **只看环境变量**（`WT_SESSION` / `TERM_PROGRAM` / `WT_PROFILE_ID` …）判定宿主；conhost 直接拒绝启动（`--conhost` 强制放行）。**不调 Win32 API** —— 那样 Linux CI 测不到这条路径 |
 
 **新增代码时的自检**：
 
