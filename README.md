@@ -435,7 +435,8 @@ add                 # 不带参数 → 默认选中当前正在播放的那首
 ### 歌词与信息
 | 命令 | 说明 |
 | ---- | ---- |
-| `info` | 当前歌曲详情（专辑 / ID / 播放内核 / 音量 / 模式 / 进度 / 版权） |
+| `info` | 当前歌曲详情（歌名 / 作者 / 所属专辑 / 时长 / 歌曲发布日期 / bpm / 曲风 / 播放次数） |
+| `info --all` | 完整信息：上面几项之外，再显示语种 / 推荐标签 / 首次收听 / 歌曲 ID / MV / 播放内核 / 音量 / 模式 / 进度 / 版权 |
 | `lyric` | 打印当前歌词上下文 |
 | `lyric on/off` `lyric trans` `lyric roman` | 翻译开关 / 罗马音开关 |
 | `lyric offset <±秒>` | 歌词时间轴微调 |
@@ -802,7 +803,7 @@ SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（658 项）
+tests/                   # pytest 测试套件（691 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -881,7 +882,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（658 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（691 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）

@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 17700 行（实测 17710 行 / 66 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 28 个文件 + `tools/` 13 个脚本 |
+| 代码规模 | `ncm_player/` 约 18000 行（实测 18024 行 / 66 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 29 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 36 条命令 / 67 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 658 项（`tests/` 28 个文件；无加速后端时 654 passed + 4 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 691 项（`tests/` 29 个文件；无加速后端时 686 passed + 5 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -108,7 +108,7 @@ SharkWave/
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 17 项离线自检
-├── tests/                   # pytest 套件（658 项，CI 每次都跑）
+├── tests/                   # pytest 套件（691 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
@@ -250,8 +250,9 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
     return
 ```
 
-- **无参命令**必须调 `reject_extra_args`（当前 15 条：about / clear / info / likes / logout / me /
+- **无参命令**必须调 `reject_extra_args`（当前 14 条：about / clear / likes / logout / me /
   mine / next / pause / prev / rec / retry / stop / view）
+  —— `info` 已有 `--all`，不再属于无参命令
 - **枚举参数**必须调 `reject_unknown_value`，并给出合法值列表
 - **选项可乱序**：`download` 的 `-q` / `-l` / `--no-cover` 在目标前后任意位置都合法
 
@@ -283,7 +284,7 @@ if not reject_unknown_value(app, token, ("list", "one", "seq", "shuffle"), "mode
 | `download` | `dl` `下载` | `download [目标] [-q <音质>] [-l] [--no-cover]` |
 | `fm` | `私人fm` | `fm [trash]` |
 | `help` | `h` `?` `帮助` | `help [命令]` |
-| `info` | `song` `歌曲信息` | `info` |
+| `info` | `song` `歌曲信息` | `info [--all]` |
 | `likes` | `红心` `love` | `likes` |
 | `list` | `queue` `ls` `播放列表` | `list [clear]` |
 | `login` | `登录` | `login [qr\|sms <手机号> [验证码]\|pass <手机号>\|email <邮箱>\|cookie <MUSIC_U>]` |
@@ -383,6 +384,7 @@ def request(self, path, data=None, weapi=False, method=None,
 | `search(kind≠song)` | `/api/search/get` | api |
 | `search_suggest` | `/api/search/suggest/web` | weapi |
 | `song_detail` | `/api/v3/song/detail`（`c` = JSON 数组串，200 一批） | weapi |
+| `song_meta` | `/api/v3/song/detail`（`publishTime`）＋ `/api/v1/album/{id}`（首发时间缺失时回退）＋ `/api/song/play/about/block/page`（bpm / 曲风 / 语种 / 推荐标签 / 播放次数） | weapi + api |
 | `song_urls` | `/api/song/enhance/player/url` | api |
 | `song_download_url` | `/api/song/enhance/download/url` | api |
 | `lyric_raw` | `/api/song/lyric`（`tv/lv/rv/kv=-1`） | api |
@@ -696,6 +698,8 @@ Song       id, name, artists, artist_ids, album, album_id, cover, duration,
            fee, mv_id, alias, privilege, no, reason
 Playlist   id, name, creator, track_count, play_count, update_frequency, description, tags, kind
 Album      id, name, artist, artist_id, size, publish, kind
+SongMeta   publish_time, album_publish_time, publish_from_album, bpm, genres,
+           language, tags, play_count, first_listen
 Artist     id, name, music_size, album_size, brief, fans_count, kind
 LyricLine  time, main, trans, rom
 LyricSheet （build / parse_lrc / index_at / text_at / empty）
@@ -703,6 +707,11 @@ ResultSet  kind, items, total, page, page_size, query, offset
 ```
 
 - 每个模型都有 `from_api(raw)` 构造器与 `row()` 渲染器
+- `SongMeta` 是**附加信息**模型：这些字段不在搜索结果里，要另外查接口；
+  缺字段就留空（界面上显示 `--`），取信息的代码**不许抛异常**
+- 发布日期统一走 `models.format_publish_date(ms)`：网易云的 `publishTime`
+  是**北京时间零点**的时间戳，必须按 **UTC+8** 换算，
+  用 `time.localtime` 会让非 UTC+8 的用户看到差一天的日期
 - `ResultSet.kind_cn` 是类型的中文显示名（走 `t()`）
 - `Song.privilege` 保存 VIP / 试听片段信息，影响播放与下载提示
 
@@ -882,12 +891,12 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 658 项
+python3 -m pytest -v                # 691 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 658 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **654 passed + 4 skipped**，跳过的是需联网/真实播放内核的
+> 691 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **686 passed + 5 skipped**，跳过的是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
@@ -1018,7 +1027,7 @@ python3 -m pytest tests/test_crypto.py -v
 | Windows 方向键的扫描码 `kbhit()` 看不到 | MSVCRT 读特殊键时**先**返回 `'\x00'` / `'\xe0'`，扫描码由**下一次** `getwch()` 给出，而它缓存在 CRT **内部**、并不排在控制台输入队列里 —— `msvcrt.kbhit()` 看不到。取到前缀后**必须无条件**把扫描码读出来，用 `kbhit()` 判断「还有没有下一个字符」会把整个方向键丢掉（症状：Windows 上上下键找不回历史命令）。另外部分 CRT 的 `kbhit()` 只统计「带 ASCII 字符」的事件，而方向键的 `UnicodeChar` 是 0，会被整条漏掉 —— 判断「有没有键」要自己 `PeekConsoleInput` 数 `KEY_EVENT(bKeyDown)` |
 | 主题目录是唯一来源 | 主题列表**只能**从 `ncm_player/theme/*.json` 扫描得来，代码里不许再有「主题名 → 颜色表」的硬编码字典（`tests/test_theme.py` 用 AST 扫）。坏 JSON **只跳过**（`scan_themes()` 返回 `(themes, errors)`），不连累其它主题；用户选的主题丢失 / 损坏 → **自动回退 `core.fallback_spec()`**（代码级基础单色主题）+ 一行警告，**绝不许让程序起不来** |
 | 颜色名 vs 语义角色 | 界面代码只许喊**语义角色**（`error` / `muted` / `border` / `success` …，16 个必需 + 5 个选填），**不许喊颜色名**（`red` / `gray`）。颜色由主题文件决定 —— 想改配色只改 JSON，不改 Python |
-| 主题文件要 `--add-data` | `ncm_player/theme/*.json` **不是 Python 模块**，PyInstaller 静态分析发现不了。打包时必须 `--add-data "<目录><os.pathsep>ncm_player/theme"`（`tools/build_exe.py` 已加），否则**打包版一个主题都看不到**。`pyproject.toml` 也要把 `ncm_player.theme` 列进 `packages` 并配 `package-data`。**CI 里还有第二份打包命令**（`.github/workflows/release.yml`），它也得带 —— 少了不报错，只是产物**静默**变成单色模式（v1.0.6 就栽在这儿，详见 §12.3 第 9 条） |
+| 主题文件要 `--add-data` | `ncm_player/theme/*.json` **不是 Python 模块**，PyInstaller 静态分析发现不了。打包时必须 `--add-data "<目录><os.pathsep>ncm_player/theme"`（`tools/build_exe.py` 已加），否则**打包版一个主题都看不到**。`pyproject.toml` 也要把 `ncm_player.theme` 列进 `packages` 并配 `package-data`。**打包参数只有一份**（P3-26 已修）：`tools/build_exe.py` 的 `pyinstaller_args()` 是打包参数的**唯一真值来源**，CI（`.github/workflows/release.yml`）三档打包步骤全部改为调用该脚本，不再有第二份内联命令 —— v1.0.6 的 CI 那份少了 `--add-data`，产物**静默**变成单色模式（程序照常启动，只是没有颜色）；`tests/test_packaging.py` 现在盯着「参数只许出现在 `tools/build_exe.py`、CI 必须调脚本」 |
 | `--add-data` 的源路径要写**绝对路径** | PyInstaller 把**相对**的源路径按「spec 文件所在目录」解析 —— 命令行里写了 `--specpath build`，相对路径就会去找 `build/ncm_player/theme`，直接报 `Unable to find ...`。所以 CI 里写 `"$PWD/ncm_player/theme:ncm_player/theme"`，`tools/build_exe.py` 里用 `os.path.join(ROOT, ...)` |
 | 自检里不许用 `assert` | 打包用了 `--optimize 2`，那会把所有 `assert` 语句**整条删掉** —— 自检会变成「什么都查不出来」，只剩异常才暴露问题（v1.0.6 的 Linux 构建就是这样挂的：一条 `assert` 被删掉后，错误以 `AttributeError` 的形式冒出来而不是一句人话）。自检的判据一律走 `selftest._check()`（显式抛 `AssertionError`，不受 `-O` 影响）；`tests/test_theme.py` 里有 AST 断言盯着这件事 |
 | 打包要真的跑一次自检 | 打包版与源码版的差别**只有打包才看得见**（少了 `--add-data`、被 `-O2` 删掉的 `assert`、onefile 的临时目录……）。所以 CI 的冒烟测试必须跑 `./产物 --selftest`，而且自检得真的有断言力（见上一条）。本地验打包请照抄 CI 的命令，见 §12.3 第 9 条 |
@@ -1110,11 +1119,12 @@ macOS(arm64 + x86_64) 三个产物 → 自动发 Release。
 
    **两个要点**（v1.0.6 的 Linux 构建就栽在这里）：
 
-   * **CI 里是第二份打包命令**：`.github/workflows/release.yml` 自己调 PyInstaller，
-     没有复用 `tools/build_exe.py`。两份命令各写各的，参数很容易对不上 ——
-     CI 那份少了 `--add-data`，产物就**静默**退化成单色模式（程序照常启动，
-     只是没有颜色，用户与 CI 都不会立刻发现）。`tests/test_theme.py` 里有一条
-     断言同时盯着这两份命令。
+   * **打包参数只有一份**（P3-26 已修）：`tools/build_exe.py` 里的纯函数
+     `pyinstaller_args()` 是**唯一真值来源**，CI 三档打包步骤全部调用该脚本。
+     以前 CI 自己调 PyInstaller，两份命令各写各的 —— CI 那份少了 `--add-data`，
+     产物就**静默**退化成单色模式（程序照常启动，只是没有颜色，
+     用户与 CI 都不会立刻发现）。`tests/test_packaging.py` 现在断言
+     「参数只许出现在 `tools/build_exe.py`」「CI 必须调脚本」「参数值必须对」。
    * **源路径要写绝对的**：PyInstaller 把相对源路径按「spec 所在目录」解析，
      配了 `--specpath build` 就会去找 `build/ncm_player/theme` 并报错。
      CI 写 `"$PWD/ncm_player/theme:ncm_player/theme"`，本地脚本用 `ROOT` 拼绝对路径。

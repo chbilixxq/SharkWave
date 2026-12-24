@@ -473,7 +473,8 @@ add                 # no argument → the song currently playing is selected
 ### Lyrics and information
 | Command | Description |
 | ---- | ---- |
-| `info` | Details of the current song (album / ID / backend / volume / mode / progress / copyright) |
+| `info` | Details of the current song (name / artist / album / duration / release date / bpm / genre / play count) |
+| `info --all` | Everything: besides the above, the language / recommended tags / first listen / song ID / MV / backend / volume / mode / progress / copyright |
 | `lyric` | Print the lyric context around the current line |
 | `lyric on/off` `lyric trans` `lyric roman` | Toggle translation / Romanisation |
 | `lyric offset <±sec>` | Adjust the lyric timeline |
@@ -873,7 +874,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (658 checks)
+tests/                   # pytest suite (691 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -952,7 +953,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (658 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (691 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)
