@@ -25,7 +25,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from ..models import Album, Artist, LyricSheet, Playlist, ResultSet, Song
+from ..models import Album, Artist, LyricSheet, Playlist, ResultSet, Song, SongMeta
 
 
 class MusicProvider(ABC):
@@ -234,6 +234,14 @@ class MusicProvider(ABC):
         """该歌曲当前是否可播放。"""
         info = self.song_urls([song_id], br=br).get(song_id)
         return bool(info and info.get("url"))
+
+    def song_meta(self, song_id: int) -> SongMeta:
+        """歌曲的附加信息（发布日期 / bpm / 曲风 / 播放次数等）。
+
+        默认返回空信息 —— 不是每个音源都提供这些字段。
+        实现方**不要抛异常**：取不到哪一项就留哪一项空。
+        """
+        return SongMeta()
 
     def open_url(self, url: str, timeout: float = 30.0) -> Any:
         """打开一个下载直链（返回可读的响应对象）。"""

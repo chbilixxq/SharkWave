@@ -14,6 +14,28 @@ from .textwidth import clean_text, disp_width, fmt_time, slice_disp
 # 数据模型
 # --------------------------------------------------------------------------
 
+#: 网易云的 ``publishTime`` 是**北京时间零点**对应的时间戳，
+#: 这里固定按 UTC+8 换算 —— 用户机器在哪个时区，显示出来的日期都一样。
+PUBLISH_TZ_OFFSET = 8 * 3600
+
+
+def format_publish_date(publish_ms: int) -> str:
+    """把接口返回的发布时间戳（毫秒）格式化成 ``YYYY-MM-DD``。
+
+    拿不到 / 不合法时返回空串（由调用方决定显示成什么）。
+    """
+    try:
+        ms = int(publish_ms or 0)
+    except (TypeError, ValueError):
+        return ""
+    if ms <= 0:
+        return ""
+    try:
+        return time.strftime("%Y-%m-%d", time.gmtime(ms / 1000 + PUBLISH_TZ_OFFSET))
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
 #: 这些 kind 的结果条目是**歌曲**（可以 ``play <序号>`` 直接播放）。
 #:
 #: 定义放在模型层而不是命令层：界面层（``ui/terminal.py``）也要用，
@@ -115,6 +137,46 @@ class Song:
 
 
 @dataclass
+class SongMeta:
+    """歌曲的**附加信息**（发布日期 / bpm / 曲风 / 播放次数等）。
+
+    这些字段**不在搜索结果里**，得另外调接口取；
+    哪一项取不到就留空 —— 界面上显示 ``--``，不报错、不转圈。
+
+    播放次数来自网易云的「回忆坐标」，是**当前账号自己**的累计播放次数，
+    不是全站播放量（网易云没有对外公开全站播放量这个数）。
+    """
+    publish_time: int = 0          # 歌曲首发时间（毫秒）
+    album_publish_time: int = 0    # 所属专辑的发行时间（毫秒）
+    publish_from_album: bool = False   # 首发时间缺失、日期取自专辑
+    bpm: int = 0
+    genres: List[str] = field(default_factory=list)
+    language: str = ""
+    tags: List[str] = field(default_factory=list)
+    play_count: int = 0            # 当前账号自己的累计播放次数
+    first_listen: str = ""         # 第一次收听时间（回忆坐标）
+
+    @property
+    def publish_date(self) -> str:
+        """发布日期（``YYYY-MM-DD``）；两处都取不到时返回空串。"""
+        if self.publish_time:
+            return format_publish_date(self.publish_time)
+        if self.album_publish_time:
+            return format_publish_date(self.album_publish_time)
+        return ""
+
+    @property
+    def genre_text(self) -> str:
+        """曲风（多个用「、」连接）；没有时返回空串。"""
+        return "、".join(g for g in self.genres if g)
+
+    @property
+    def tag_text(self) -> str:
+        """推荐标签（多个用「、」连接）；没有时返回空串。"""
+        return "、".join(x for x in self.tags if x)
+
+
+@dataclass
 class Playlist:
     id: int
     name: str
@@ -208,10 +270,7 @@ class Album:
         if isinstance(raw.get("artists"), list) and raw["artists"]:
             artist = raw["artists"][0]
         publish = raw.get("publishTime") or 0
-        try:
-            publish_s = time.strftime("%Y-%m-%d", time.localtime(publish / 1000)) if publish else ""
-        except Exception:
-            publish_s = ""
+        publish_s = format_publish_date(publish)
         return cls(
             id=int(raw.get("id") or 0),
             name=clean_text(raw.get("name")),

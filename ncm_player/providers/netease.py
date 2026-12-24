@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.cookiejar
 import json
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..audio import quality_ladder
@@ -12,13 +13,22 @@ from ..constants import API_HOST, QUALITY_LADDER, SEARCH_TYPES
 from ..cover import MAX_COVER_BYTES, image_format_from_head
 from ..crypto import md5_hex
 from ..i18n import t
-from ..models import Album, Artist, LyricSheet, Playlist, ResultSet, Song
+from ..models import Album, Artist, LyricSheet, Playlist, ResultSet, Song, SongMeta
 from ..security import parse_cookie_token as _parse_cookie_token
 from .base import MusicProvider
 
 # --------------------------------------------------------------------------
 # 网易云音乐 Provider
 # --------------------------------------------------------------------------
+
+#: 取「歌曲附加信息」时的单次请求超时（秒）。
+#: 这几段数据是锦上添花，不值得让界面等太久 —— 超时就显示 ``--``。
+META_TIMEOUT = 5.0
+
+#: 取「歌曲附加信息」的**总**时限（秒）：三个接口加起来不超过这么久。
+#: 免得网络抽风时一个 ``info`` 命令让人干等好几分钟。
+META_TOTAL_TIMEOUT = 12.0
+
 
 class NeteaseProvider(NetEaseClient, MusicProvider):
     """网易云音乐音源。
@@ -150,6 +160,169 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
     def check_music(self, song_id: int, br: int = 999000) -> bool:
         info = self.song_urls([song_id], br=br).get(song_id)
         return bool(info and info.get("url"))
+
+    # -- 歌曲附加信息 --------------------------------------------------
+    def song_meta(self, song_id: int) -> SongMeta:
+        """取歌曲的附加信息：发布日期 / bpm / 曲风 / 播放次数。
+
+        三段数据来自三个不同的接口：
+
+        * 发布日期 —— ``/api/v3/song/detail`` 的 ``publishTime``；
+          歌曲本身没有（0）时回退到所属专辑的发行时间。
+        * bpm / 曲风 / 语种 / 推荐标签 / 播放次数 ——
+          ``/api/song/play/about/block/page``（即网易云「歌曲详情」页）。
+
+        任何一段失败都只丢对应字段，**绝不抛异常** ——
+        界面上把缺的项显示成 ``--`` 即可，不该因为一个字段卡住整个页面。
+        """
+        meta = SongMeta()
+        try:
+            sid = int(song_id)
+        except (TypeError, ValueError):
+            return meta
+        if sid <= 0:
+            return meta
+        deadline = time.monotonic() + META_TOTAL_TIMEOUT
+        album_id = self._song_publish_info(sid, meta, deadline)
+        if not meta.publish_time and album_id:
+            self._album_publish_info(album_id, meta, deadline)
+        self._song_about_info(sid, meta, deadline)
+        return meta
+
+    def _song_publish_info(self, song_id: int, meta: SongMeta,
+                           deadline: float) -> int:
+        """取歌曲首发时间与所属专辑 ID。返回专辑 ID（取不到为 0）。"""
+        try:
+            payload = json.dumps([{"id": song_id}])
+            res = self.request("/api/v3/song/detail", {"c": payload}, weapi=True,
+                               timeout=self._meta_timeout(deadline), retries=0)
+            self.check(res, t('获取歌曲详情失败'))
+        except Exception:      # noqa: BLE001 —— 附加信息取不到不影响其它字段
+            return 0
+        songs = res.get("songs") or []
+        if not songs or not isinstance(songs[0], dict):
+            return 0
+        raw = songs[0]
+        try:
+            meta.publish_time = int(raw.get("publishTime") or 0)
+        except (TypeError, ValueError):
+            meta.publish_time = 0
+        album = raw.get("al") or {}
+        try:
+            return int(album.get("id") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _album_publish_info(self, album_id: int, meta: SongMeta,
+                            deadline: float) -> None:
+        """歌曲没有首发时间时，回退取专辑的发行时间。"""
+        try:
+            res = self.request("/api/v1/album/%d" % int(album_id), weapi=True,
+                               timeout=self._meta_timeout(deadline), retries=0)
+            self.check(res, t('获取专辑信息失败'))
+        except Exception:      # noqa: BLE001 —— 回退失败就当没有日期
+            return
+        album = res.get("album") or {}
+        try:
+            meta.album_publish_time = int(album.get("publishTime") or 0)
+        except (TypeError, ValueError):
+            meta.album_publish_time = 0
+        meta.publish_from_album = meta.album_publish_time > 0
+
+    def _song_about_info(self, song_id: int, meta: SongMeta,
+                         deadline: float) -> None:
+        """取「歌曲详情」页的数据：bpm / 曲风 / 语种 / 标签 / 播放次数。"""
+        try:
+            res = self.request("/api/song/play/about/block/page",
+                               {"songId": int(song_id), "type": 0},
+                               timeout=self._meta_timeout(deadline), retries=0)
+            self.check(res, t('获取歌曲信息失败'))
+        except Exception:      # noqa: BLE001 —— 取不到就显示 --
+            return
+        data = res.get("data") or {}
+        if not isinstance(data, dict):
+            return
+        for block in data.get("blocks") or []:
+            if not isinstance(block, dict):
+                continue
+            for creative in block.get("creatives") or []:
+                if not isinstance(creative, dict):
+                    continue
+                self._parse_creative(creative, meta)
+
+    @staticmethod
+    def _meta_timeout(deadline: float) -> float:
+        """这一次请求还能等多久（秒）。
+
+        剩下的时间不够就直接给 1 秒 —— 与其卡着不动，不如让这一项空着。
+        """
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return 1.0
+        return max(1.0, min(META_TIMEOUT, left))
+
+    @staticmethod
+    def _parse_creative(creative: Dict[str, Any], meta: SongMeta) -> None:
+        """解析「歌曲详情」页里的一个 creative（bpm / 曲风 / 回忆坐标……）。"""
+        ctype = str(creative.get("creativeType") or "")
+        if ctype == "songTag":
+            meta.genres.extend(NeteaseProvider._creative_titles(
+                creative.get("resources")))
+        elif ctype == "songBizTag":
+            meta.tags.extend(NeteaseProvider._creative_titles(
+                creative.get("resources")))
+        elif ctype == "bpm":
+            try:
+                meta.bpm = int(NeteaseProvider._creative_text(creative))
+            except (TypeError, ValueError):
+                meta.bpm = 0
+        elif ctype == "language":
+            meta.language = NeteaseProvider._creative_text(creative)
+        elif ctype == "memoryGrid":
+            for res in creative.get("resources") or []:
+                if not isinstance(res, dict):
+                    continue
+                ext = res.get("resourceExt") or {}
+                rtype = str(res.get("resourceType") or "")
+                if rtype == "FIRST_LISTEN":
+                    dto = ext.get("musicFirstListenDto") or {}
+                    meta.first_listen = str(dto.get("date") or "").strip()
+                elif rtype == "TOTAL_PLAY":
+                    dto = ext.get("musicTotalPlayDto") or {}
+                    try:
+                        meta.play_count = int(dto.get("playCount") or 0)
+                    except (TypeError, ValueError):
+                        meta.play_count = 0
+
+    @staticmethod
+    def _creative_titles(resources: Any) -> List[str]:
+        """取一组 resource 的标题（接口有时给字符串、有时给列表）。"""
+        out: List[str] = []
+        for res in resources or []:
+            if not isinstance(res, dict):
+                continue
+            ui = res.get("uiElement") or {}
+            main = ui.get("mainTitle") or {}
+            title = main.get("title")
+            if isinstance(title, str):
+                out.append(title.strip())
+            elif isinstance(title, list):
+                for item in title:
+                    if isinstance(item, str) and item.strip():
+                        out.append(item.strip())
+        return [x for x in out if x]
+
+    @staticmethod
+    def _creative_text(creative: Dict[str, Any]) -> str:
+        """取一个 creative 的文本（``uiElement.textLinks[0].text``）。"""
+        ui = creative.get("uiElement") or {}
+        for link in ui.get("textLinks") or []:
+            if not isinstance(link, dict):
+                continue
+            text = str(link.get("text") or "").strip()
+            if text:
+                return text
+        return ""
 
     # -- 歌词 ----------------------------------------------------------
     def lyric_raw(self, song_id: int) -> Dict[str, str]:

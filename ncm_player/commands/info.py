@@ -7,12 +7,16 @@ from typing import TYPE_CHECKING, List
 from ..client import ApiError
 from ..constants import PLAY_MODE_NAMES
 from ..i18n import list_sep, t
+from ..models import Song, SongMeta
 from ..textwidth import fmt_time
-from .helpers import reject_extra_args, reject_unknown_value
+from .helpers import reject_unknown_value
 from .registry import command
 
 if TYPE_CHECKING:  # 仅用于类型注解，避免循环导入
     from ..app import Application
+
+#: 接口没给这个字段时显示的占位符
+_MISSING = "--"
 
 def _require_login(app: Application) -> int:
     if not app.api.logged_in:
@@ -30,38 +34,88 @@ def _require_login(app: Application) -> int:
 
 # -- 歌词 / 信息 / 评论 ---------------------------------------------------
 
-@command("info", t('当前歌曲详情'), "info", aliases=("song", "歌曲信息"),
-         detail=[t('显示当前曲目的专辑、时长、歌曲 ID、MV、播放内核、音量、播放模式与进度。'),
+def _fetch_song_meta(app: Application, song: Song) -> SongMeta:
+    """取当前歌曲的附加信息；取不到就返回空信息（界面显示 ``--``）。
+
+    这一步会发网络请求，所以期间挂上「正在…」提示；
+    任何异常都在这里吞掉 —— 附加信息是锦上添花，不该让整条命令失败。
+    """
+    app.busy = t('读取歌曲信息…')
+    try:
+        return app.api.song_meta(song.id)
+    except Exception:      # noqa: BLE001 —— 附加信息取不到不影响本地字段
+        return SongMeta()
+    finally:
+        app.busy = ""
+
+
+def _publish_text(meta: SongMeta) -> str:
+    """发布日期文本；歌曲本身没有首发时间时回退到专辑日期并标注。"""
+    date = meta.publish_date
+    if not date:
+        return _MISSING
+    if meta.publish_from_album:
+        return date + t('（专辑日期）')
+    return date
+
+
+@command("info", t('当前歌曲详情'), "info [--all]", aliases=("song", "歌曲信息"),
+         params=[(t('（省略）'), t('按固定顺序显示歌名、作者、所属专辑、时长、歌曲发布日期、bpm、曲风与播放次数。')),
+                 ('--all', t('显示全部信息：在上面几项之外，再显示语种、推荐标签、首次收听、歌曲 ID、MV、播放内核、音量、播放模式与进度。'))],
+         detail=[t('歌曲发布日期、bpm、曲风与播放次数来自接口查询，缺字段时显示 --。'),
+                 t('歌曲没有首发时间时，日期回退成所属专辑的发行时间并标注「（专辑日期）」。'),
+                 t('播放次数是当前账号自己的累计播放次数（网易云「回忆坐标」），未登录时显示 --。'),
                  t('有版权限制时额外显示 fee 字段（VIP 专享 / 付费）。'),
                  t('有缓存地址时显示实际播放码率，试听片段会标注。'),
                  t('歌词可用时显示是否含翻译 / 罗马音。')],
-         examples=["info"],
-         notes=[t('没有正在播放的歌曲时报错。'), t('不接受参数。')],
+         examples=["info", "info --all"],
+         notes=[t('没有正在播放的歌曲时报错。'), t('只接受 --all 这一个参数。')],
          see_also=["play", "lyric", "comment", "seek"])
 def cmd_info(app: Application, args: List[str], raw: str) -> None:
-    if not reject_extra_args(app, args, "info"):
-        return
+    show_all = False
+    for arg in args:
+        if arg == "--all":
+            show_all = True
+        elif not reject_unknown_value(app, arg, ("--all",), t('参数')):
+            return
     song = app.engine.current
     if not song:
         app.error(t('当前没有播放的歌曲'))
         return
     eng = app.engine
+    meta = _fetch_song_meta(app, song)
     app.heading(f"{song.name} - {song.artist}")
-    rows = [
-        t('专辑：{_song_album_name}', _song_album_name=song.album_name),
-        t('时长：{_fmt_time_song_duration_s_}\u3000ID：{_song_id}\u3000MV：{_song_mv_id_or__无_}', _fmt_time_song_duration_s_=fmt_time(song.duration_s), _song_id=song.id, _song_mv_id_or__无_=song.mv_id or '无'),
-        t('播放内核：{_eng_backend_name}\u3000音量：{_eng_volume}%\u3000模式：{_PLAY_MODE_NAMES_get_eng_mode__eng_mode_}', _eng_backend_name=eng.backend_name, _eng_volume=eng.volume, _PLAY_MODE_NAMES_get_eng_mode__eng_mode_=PLAY_MODE_NAMES.get(eng.mode, eng.mode)),
-        t('进度：{_fmt_time_eng_position___} / {_fmt_time_eng_duration_}（{_int_eng_progress_____100_}%）', _fmt_time_eng_position___=fmt_time(eng.position()), _fmt_time_eng_duration_=fmt_time(eng.duration), _int_eng_progress_____100_=int(eng.progress() * 100)),
+    # 歌名 / 作者 / 所属专辑用三种不同的颜色区分
+    lines: List[str] = [
+        t('歌名：') + app.theme.paint(song.name, "heading"),
+        t('作者：') + app.theme.paint(song.artist, "accent"),
+        t('所属专辑：') + app.theme.paint(song.album_name, "label"),
+        t('时长：') + fmt_time(song.duration_s),
+        t('歌曲发布日期：') + _publish_text(meta),
+        t('bpm：') + (str(meta.bpm) if meta.bpm else _MISSING),
+        t('曲风：') + (meta.genre_text or _MISSING),
+        t('播放次数：') + (str(meta.play_count) if meta.play_count else _MISSING),
     ]
-    if song.fee:
-        rows.append(t('版权：fee={_song_fee}（{__VIP_专享__if_song_fee____1_else__付费_受限_}）', _song_fee=song.fee, __VIP_专享__if_song_fee____1_else__付费_受限_='VIP 专享' if song.fee == 1 else '付费/受限'))
-    if song.alias:
-        rows.append(t('别名：') + list_sep().join(song.alias))
-    cached = eng.cached_url(song.id)
-    if cached and cached.get("br"):
-        note = t('（试听片段）') if eng.duration and eng.duration + 1 < song.duration_s else ""
-        rows.append(t('播放音质：{_int_cached__br_______1000} kbps{___u3000缓存于本地__if_eng_file_fallback_else___}{note}', _int_cached__br_______1000=int(cached['br']) // 1000, ___u3000缓存于本地__if_eng_file_fallback_else___='\u3000缓存于本地' if eng.file_fallback else '', note=note))
-    app.table(rows)
+    if show_all:
+        lines.extend([
+            t('语种：') + (meta.language or _MISSING),
+            t('推荐标签：') + (meta.tag_text or _MISSING),
+            t('首次收听：') + (meta.first_listen or _MISSING),
+            t('歌曲 ID：') + str(song.id),
+            t('MV：') + (str(song.mv_id) if song.mv_id else t('无')),
+            t('播放内核：{_eng_backend_name}\u3000音量：{_eng_volume}%\u3000模式：{_PLAY_MODE_NAMES_get_eng_mode__eng_mode_}', _eng_backend_name=eng.backend_name, _eng_volume=eng.volume, _PLAY_MODE_NAMES_get_eng_mode__eng_mode_=PLAY_MODE_NAMES.get(eng.mode, eng.mode)),
+            t('进度：{_fmt_time_eng_position___} / {_fmt_time_eng_duration_}（{_int_eng_progress_____100_}%）', _fmt_time_eng_position___=fmt_time(eng.position()), _fmt_time_eng_duration_=fmt_time(eng.duration), _int_eng_progress_____100_=int(eng.progress() * 100)),
+        ])
+        if song.fee:
+            lines.append(t('版权：fee={_song_fee}（{__VIP_专享__if_song_fee____1_else__付费_受限_}）', _song_fee=song.fee, __VIP_专享__if_song_fee____1_else__付费_受限_='VIP 专享' if song.fee == 1 else '付费/受限'))
+        if song.alias:
+            lines.append(t('别名：') + list_sep().join(song.alias))
+        cached = eng.cached_url(song.id)
+        if cached and cached.get("br"):
+            note = t('（试听片段）') if eng.duration and eng.duration + 1 < song.duration_s else ""
+            lines.append(t('播放音质：{_int_cached__br_______1000} kbps{___u3000缓存于本地__if_eng_file_fallback_else___}{note}', _int_cached__br_______1000=int(cached['br']) // 1000, ___u3000缓存于本地__if_eng_file_fallback_else___='\u3000缓存于本地' if eng.file_fallback else '', note=note))
+    for text in lines:
+        app.println(text)
     tr = eng.lyric
     if tr and not tr.empty():
         tags = []
