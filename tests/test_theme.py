@@ -467,16 +467,16 @@ def test_selftest_checks_the_theme_files_are_present():
 def test_packaging_carries_the_theme_files():
     """打包命令必须把主题目录带进产物。
 
-    ``tools/build_exe.py`` 与 ``.github/workflows/release.yml`` **两处**都有
-    PyInstaller 命令，参数容易各写各的 —— 少一个 ``--add-data``，
-    产物就会静默退化成单色模式。两处都要检查。
+    打包命令现在**只有一处**（``tools/build_exe.py``）——
+    CI 也调它，不再各写各的（P3-26）。
+    「参数只许出现在一处」这条由 ``tests/test_packaging.py`` 盯着；
+    这里只盯住**参数本身是对的**：主题目录必须带、而且用绝对路径。
     """
-    for rel in ("tools/build_exe.py", ".github/workflows/release.yml"):
-        path = os.path.join(ROOT, rel)
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-        assert "--add-data" in text, "%s 没有 --add-data" % rel
-        assert "ncm_player/theme" in text, "%s 没有带上主题目录" % rel
+    path = os.path.join(ROOT, "tools", "build_exe.py")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "--add-data" in text, "打包脚本里没有 --add-data"
+    assert "ncm_player/theme" in text, "打包脚本里没有带上主题目录"
 
 
 # --------------------------------------------------------------------------

@@ -190,46 +190,20 @@ jobs:
                 command -v "$t" >/dev/null || { echo "构建环境缺少 $t"; exit 1; }
               done
 
-              python -m venv /tmp/venv
-              /tmp/venv/bin/pip install -q --upgrade pip
-              /tmp/venv/bin/pip install -q pyinstaller==6.22.3
-              UPY=""
+              # 打包命令**只有一份**（P3-26）：tools/build_exe.py。
+              # 这里不再自己写 PyInstaller 命令 —— 两份命令各写各的，
+              # 少一个 --add-data 就会让主题 JSON 没进产物，
+              # 打包版**静默**退化成单色模式（v1.0.6 就栽在这儿）。
+              #
+              # venv 放 /tmp（容器内）：建在 /src 里会留下 root 属主的目录，
+              # 宿主 runner 用户清不掉。
+              # 产物权限也由脚本 chmod（属主是 root，宿主用户改不了）。
+              BUILD_ARGS="--venv-dir /tmp/venv --python /usr/local/bin/python3"
               if [ "$UPX_FLAG" = "true" ]; then
                 apt-get install -y -qq upx-ucl >/dev/null 2>&1 || true
-                UPY="--upx-dir /usr/bin"
+                BUILD_ARGS="$BUILD_ARGS --upx-dir /usr/bin"
               fi
-              # 主题文件必须进产物：少了它，打包版会**静默**退化成单色模式
-              # （主题目录整个不见 → 回退到代码里保留的基础单色主题）。
-              # --add-data 的源路径要写**绝对路径**：PyInstaller 把相对路径按
-              # 「spec 文件所在目录」（build/）解析，写相对路径会报
-              # "Unable to find build/ncm_player/theme"。
-              /tmp/venv/bin/python -m PyInstaller \
-                --noconfirm --clean --onefile \
-                --strip --optimize 2 \
-                --name sharkwave \
-                --distpath dist --workpath build --specpath build \
-                --add-data "$PWD/ncm_player/theme:ncm_player/theme" \
-                --hidden-import ncm_player.locale.en \
-                --hidden-import ncm_player.locale.zh_TW \
-                --exclude-module tkinter --exclude-module unittest \
-                --exclude-module pydoc_data --exclude-module test \
-                --exclude-module xml --exclude-module xmlrpc \
-                --exclude-module ftplib --exclude-module telnetlib \
-                --exclude-module smtpd --exclude-module imaplib --exclude-module poplib \
-                --exclude-module asyncio --exclude-module multiprocessing \
-                --exclude-module curses --exclude-module sqlite3 \
-                --exclude-module turtle --exclude-module wsgiref \
-                --exclude-module pdb --exclude-module cProfile --exclude-module profile \
-                --exclude-module pstats --exclude-module trace --exclude-module timeit \
-                --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
-                --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
-                --exclude-module venv --exclude-module site \
-                $UPX \
-                main.py
-
-              # 权限必须在容器内设：容器以 root 运行，宿主 runner 用户
-              # 无权 chmod 属主为 root 的文件。
-              chmod 755 dist/sharkwave
+              python3 tools/build_exe.py $BUILD_ARGS
 
               echo "================ 冒烟测试 ================"
               ./dist/sharkwave --version
@@ -251,40 +225,24 @@ jobs:
               # 关键：PyInstaller 把 libpython **zlib 压缩**后存进产物，
               # 直接 `objdump -d` 扫产物是扫不到的 —— 必须先解包再扫。
               # 详见 tools/check_isa.py 的说明。
+              #
+              # 这道检查**已经包含在 tools/build_exe.py 里**（用构建用的
+              # venv python 跑 tools/check_isa.py —— 那个脚本要
+              # import PyInstaller 才能解包产物，用系统 python 跑会永远
+              # 「跳过检查」，那是一道假绿灯）。
+              # 检查不通过时脚本**以非零退出码结束**，整个 job 随之失败。
               # ------------------------------------------------------------
-              echo "================ 指令集 / glibc 检查 ================"
-              /tmp/venv/bin/python tools/check_isa.py dist/sharkwave
             '
           ls -la dist/
 
       - name: 打包（macOS）
         if: runner.os == 'macOS'
         run: |
-          # 主题文件必须进产物（少了会静默退化成单色模式）；
-          # --add-data 的源路径要写绝对的 —— 相对路径会按 spec 所在目录解析。
-          .build-venv/bin/python -m PyInstaller \
-            --noconfirm --clean --onefile \
-            --strip --optimize 2 \
-            --name sharkwave \
-            --distpath dist --workpath build --specpath build \
-            --add-data "$PWD/ncm_player/theme:ncm_player/theme" \
-            --hidden-import ncm_player.locale.en \
-            --hidden-import ncm_player.locale.zh_TW \
-            --exclude-module tkinter --exclude-module unittest \
-            --exclude-module pydoc_data --exclude-module test \
-            --exclude-module xml --exclude-module xmlrpc \
-            --exclude-module ftplib --exclude-module telnetlib \
-            --exclude-module smtpd --exclude-module imaplib --exclude-module poplib \
-            --exclude-module asyncio --exclude-module multiprocessing \
-            --exclude-module curses --exclude-module sqlite3 \
-            --exclude-module turtle --exclude-module wsgiref \
-            --exclude-module pdb --exclude-module cProfile --exclude-module profile \
-            --exclude-module pstats --exclude-module trace --exclude-module timeit \
-            --exclude-module cgitb --exclude-module doctest --exclude-module distutils \
-            --exclude-module setuptools --exclude-module pip --exclude-module ensurepip \
-            --exclude-module venv --exclude-module site \
-            main.py
-          chmod 755 dist/sharkwave
+          # 打包命令**只有一份**（P3-26）：tools/build_exe.py。
+          # 主题文件必须进产物（少了会静默退化成单色模式）、
+          # --add-data 用绝对路径的源 —— 这些都由脚本保证，CI 不再重复写参数。
+          # 复用上面建好的 .build-venv（脚本会检查 PyInstaller 在不在，缺了会补装）。
+          python3 tools/build_exe.py --python "$(command -v python3)"
 
       # 冒烟测试：确认打出来的包真能跑，且三语言都在。
       - name: 冒烟测试（macOS）
@@ -319,42 +277,11 @@ jobs:
       #       - name: 打包（Windows）
       #         if: runner.os == 'Windows'
       #         run: |
-      #           python -m venv .build-venv
-      #           .build-venv\Scripts\python.exe -m pip install --upgrade pip
-      #           .build-venv\Scripts\python.exe -m pip install pyinstaller==6.22.3
-      #           $pyArgs = @(
-      #             '--noconfirm'
-      #             '--clean'
-      #             '--onedir'
-      #             '--optimize'
-      #             '2'
-      #             '--name'
-      #             'sharkwave'
-      #             '--distpath'
-      #             'dist'
-      #             '--workpath'
-      #             'build'
-      #             '--specpath'
-      #             'build'
-      #             '--add-data'
-      #             '$(Get-Location)\ncm_player\theme;ncm_player\theme'
-      #             '--hidden-import'
-      #             'ncm_player.locale.en'
-      #             '--hidden-import'
-      #             'ncm_player.locale.zh_TW'
-      #           )
-      #           foreach ($m in @('tkinter', 'unittest', 'pydoc_data', 'test',
-      #                            'xml', 'xmlrpc', 'ftplib', 'telnetlib',
-      #                            'smtpd', 'imaplib', 'poplib', 'asyncio',
-      #                            'multiprocessing', 'curses', 'sqlite3',
-      #                            'turtle', 'wsgiref', 'pdb', 'cProfile',
-      #                            'profile', 'pstats', 'trace', 'timeit',
-      #                            'cgitb', 'doctest', 'distutils', 'setuptools',
-      #                            'pip', 'ensurepip', 'venv', 'site')) {
-      #             $pyArgs += '--exclude-module'
-      #             $pyArgs += $m
-      #           }
-      #           & .build-venv\Scripts\python.exe -m PyInstaller @pyArgs main.py
+      #           # 打包命令**只有一份**（P3-26）：tools/build_exe.py。
+      #           # Windows 走目录模式（--onedir），且**不加 --strip**
+      #           #（脚本按平台自动判断；PE 文件用不了 strip）。
+      #           # 主题文件用 ';' 分隔 —— 脚本按 os.pathsep 处理，跨平台都对。
+      #           python tools\build_exe.py --onedir
       #           # 目录模式产物压成 zip：解压后根目录直接是 sharkwave.exe
       #           Compress-Archive -Path dist\sharkwave\* `
       #             -DestinationPath dist\sharkwave-windows-x86_64.zip
