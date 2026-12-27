@@ -220,13 +220,23 @@ def cmd_help(app: Application, args: List[str], raw: str) -> None:
         head = f"── {title} "
         app.println(head + repeat_disp("─", max(0, out_width(app) - disp_width(head))),
                     "muted")
+        rows: List[Tuple[str, str]] = []
         for name in names:
             fn = COMMANDS.get(name)
             if not fn:
                 continue
             alias = _visible_aliases(name)
             left = name + (f"/{alias[0]}" if alias else "")
-            app.println(f"  {left:<14}{getattr(fn, 'desc', '')}", "text")
+            rows.append((left, str(getattr(fn, "desc", ""))))
+        if not rows:
+            continue
+        # 按**显示列宽**对齐（P3-30）：原来是 `{left:<14}` —— 按字符个数补齐，
+        # 而中文别名一个字占 2 个显示列，于是说明列被顶得参差不齐。
+        # 这里用 disp_width() 算真实的显示列数，组内每行的说明都从同一列开始。
+        col = max(disp_width(left) for left, _ in rows) + 2
+        for left, desc in rows:
+            pad = " " * max(1, col - disp_width(left))
+            app.println("  " + left + pad + desc, "text")
     app.blank()
     app.println(t('  细节：help <命令>；补全：Tab；PgUp/Ctrl-B 全屏回看输出（q 返回）；退出：quit'), "muted")
     app.println(t('  例：search 海阔天空 → play 2 → lyric → list'), "muted")

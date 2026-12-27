@@ -233,20 +233,20 @@ def main() -> int:
     check(any("还没有歌单" in m for m in app.messages), "没有歌单 → 提示先创建")
 
     # 15) playlist_add_tracks 的请求参数（用桩替换 request）
-    from ncm_player.api import NcmApi
+    from ncm_player.providers.netease import NeteaseProvider
     sent: dict = {}
 
     def fake_request(self, path, data=None, weapi=False, **kw):
         sent.update({"path": path, "data": dict(data or {}), "weapi": weapi})
         return {"code": 200, "playlistId": 1001, "count": 9}
 
-    real_request = NcmApi.request
-    NcmApi.request = fake_request
+    real_request = NeteaseProvider.request
+    NeteaseProvider.request = fake_request
     try:
-        api2 = NcmApi("/tmp/ncm-add-test")
+        api2 = NeteaseProvider("/tmp/ncm-add-test")
         api2.playlist_add_tracks(1001, [1357375695, 186016])
     finally:
-        NcmApi.request = real_request
+        NeteaseProvider.request = real_request
     check(sent.get("path") == "/api/playlist/manipulate/tracks",
           "playlist_add_tracks 走 /api/playlist/manipulate/tracks")
     check(sent.get("weapi") is True, "playlist_add_tracks 使用 weapi 加密通道")

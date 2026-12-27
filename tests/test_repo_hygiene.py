@@ -290,3 +290,44 @@ def test_the_login_status_method_is_gone():
 
     assert not hasattr(NeteaseProvider, "login_status"), (
         "NeteaseProvider.login_status 是死代码，应当删除")
+
+
+# --------------------------------------------------------------------------
+# P3-31：``ncm_player/api.py`` 兼容垫片已删除
+# --------------------------------------------------------------------------
+
+def test_the_api_compat_shim_is_gone():
+    """``ncm_player/api.py`` 兼容垫片不许重新长出来。
+
+    它只剩 ``NcmApi = NeteaseProvider`` 一行，仓库里最后两处引用
+    （``tools/add_test.py`` 与 ``tests/test_providers.py``）已改到
+    ``providers.netease``，仓库所有者也确认过没有外部用户 —— 整文件删掉。
+    """
+    assert not os.path.exists(os.path.join(ROOT, "ncm_player", "api.py")), (
+        "ncm_player/api.py 兼容垫片不该重新出现")
+
+
+def test_no_code_imports_the_removed_shim():
+    """仓库自己的代码里不许再 import 那个垫片（``tests/`` 除外）。
+
+    ``tests/test_providers.py`` 里那一条是**故意**去 import 它、
+    断言它已经不存在 —— 所以扫的时候跳过 ``tests/``。
+    """
+    needles = ("ncm_player.api", "from .api import", "from ..api import")
+    skip = {".git", "__pycache__", "tests", ".pytest_cache", ".mypy_cache",
+            ".ruff_cache", "build", "dist", ".build-venv", "ffbin"}
+    offenders = []
+    for base, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in skip]
+        for name in files:
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(base, name)
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+            for needle in needles:
+                if needle in src:
+                    offenders.append("%s 含有 %r"
+                                     % (os.path.relpath(path, ROOT), needle))
+    assert not offenders, ("以下文件还在引用已删除的兼容垫片：\n"
+                            + "\n".join(offenders))

@@ -252,3 +252,90 @@ def test_backend_platforms_covers_every_registered_backend():
 def test_mpv_is_not_advertised_as_a_windows_backend():
     """mpv 的 JSON IPC 在 Windows 上走命名管道，暂不覆盖 Windows。"""
     assert "Windows" not in backends.backend_platforms("mpv")
+
+
+# --------------------------------------------------------------------------
+# 平台筛选（P3-28）
+#
+# 改前 BACKEND_PLATFORMS 只是**给用户看的说明**，不参与筛选 ——
+# Windows 上只要装了 mpv，自动探测就会选中它（回退顺序 mpv → ffmpeg → …），
+# 而 mpv 在 Windows 上的 IPC 控制不是本程序适配过的路径。
+# 现在 backend_os_supported() 才真正参与筛选。
+# --------------------------------------------------------------------------
+
+def test_mpv_and_mpg123_are_not_supported_on_windows():
+    assert backends.backend_os_supported("mpv", "win32") is False
+    assert backends.backend_os_supported("mpg123", "win32") is False
+
+
+def test_ffplay_and_sim_work_everywhere():
+    for plat in ("linux", "darwin", "win32", "cygwin", "msys"):
+        assert backends.backend_os_supported("ffplay", plat) is True
+        assert backends.backend_os_supported("sim", plat) is True
+
+
+def test_mpv_and_mpg123_work_on_unix():
+    for plat in ("linux", "darwin"):
+        assert backends.backend_os_supported("mpv", plat) is True
+        assert backends.backend_os_supported("mpg123", plat) is True
+
+
+def test_os_support_matches_aliases():
+    """ffmpeg 是 ffplay 的别名：两者判定必须一致。"""
+    for plat in ("linux", "win32"):
+        assert (backends.backend_os_supported("ffmpeg", plat)
+                == backends.backend_os_supported("ffplay", plat))
+
+
+def test_os_support_is_permissive_for_auto_and_unknown():
+    """认不出来就放行 —— 宁可多试一次，别把第三方 / 未来的内核挡掉。"""
+    assert backends.backend_os_supported("auto", "win32") is True
+    assert backends.backend_os_supported("", "win32") is True
+    assert backends.backend_os_supported("no-such-backend", "win32") is True
+
+
+def test_os_support_covers_every_registered_backend():
+    """登记表里的每个内核都要有平台判定 —— 漏一个就会静默不筛选。"""
+    for cls in BACKEND_CLASSES:
+        assert cls.name in backends.BACKEND_OS_SUPPORT, cls.name
+
+
+def test_available_backends_skips_unsupported_platforms(monkeypatch):
+    """Windows 上即使 mpv / mpg123 都装着，也不进候选池。"""
+    fakes = [_fake("mpv"), _fake("ffplay"), _fake("mpg123"), _fake("sim")]
+    monkeypatch.setattr(backends, "BACKEND_CLASSES", fakes)
+    pool = backends.available_backends("win32")
+    names = [c.name for c in pool]
+    assert names == ["ffplay", "sim"]
+
+
+def test_auto_detection_skips_mpv_on_windows(monkeypatch):
+    """自动探测在 Windows 上不该选中 mpv（哪怕它 probe 成功）。"""
+    mpv = _fake("mpv", ok=True)
+    ffplay = _fake("ffplay", ok=True)
+    mpg123 = _fake("mpg123", ok=True)
+    monkeypatch.setattr(backends, "BACKEND_CLASSES", [mpv, ffplay, mpg123])
+    chosen, _ = backends.detect_backend("auto", platform="win32")
+    assert chosen is ffplay
+    assert mpv.probed == 0, "不受支持的内核连探测都不该碰"
+
+
+def test_explicit_unsupported_backend_says_so(monkeypatch):
+    """显式指定当前系统不支持的内核：原因要说真话，而不是「未找到可执行文件」。"""
+    fakes = [_fake("mpv"), _fake("ffplay"), _fake("sim")]
+    monkeypatch.setattr(backends, "BACKEND_CLASSES", fakes)
+    chosen, reason = backends.detect_backend("mpv", platform="win32")
+    assert chosen is None
+    assert reason
+    # 装了也不给用 —— 原因里必须带「不支持」，不能只说找不到
+    assert ("不支持" in reason) or ("not supported" in reason), reason
+
+
+def test_explicit_supported_but_missing_backend_keeps_the_old_reason(monkeypatch):
+    """系统支持、只是本机没装：原因仍然是「未找到可执行程序」。"""
+    fakes = [_fake("ffplay"), _fake("sim")]
+    monkeypatch.setattr(backends, "BACKEND_CLASSES", fakes)
+    chosen, reason = backends.detect_backend("mpg123", platform="linux")
+    assert chosen is None
+    assert ("未找到" in reason) or ("not found" in reason), reason
+    assert ("不支持" not in reason) and ("not supported" not in reason), reason

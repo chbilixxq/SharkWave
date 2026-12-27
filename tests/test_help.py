@@ -341,3 +341,109 @@ def test_the_more_command_is_removed():
 
     assert "more" not in COMMANDS
     assert "nextpage" not in ALIASES
+
+
+# --------------------------------------------------------------------------
+# 命令一览按**显示列宽**对齐（P3-30）
+#
+# 改前那一行是 ``f"  {left:<14}{desc}"`` —— ``{left:<14}`` 按**字符个数**补齐，
+# 而中文一个字占 **2 个显示列**。中文界面下别名是中文（「每日推荐」占 8 列），
+# 于是说明文字被顶得参差不齐。
+#
+# 现在按 ``disp_width()``（显示列宽）算补齐，**同一分组内**每行的说明
+# 都从同一列开始。
+# --------------------------------------------------------------------------
+
+def _overview_rows(text):
+    """把命令一览解析成 ``[(分组标题, [(left, 描述起始列), ...]), ...]``。
+
+    只认**真的命令行**（``left`` 的命令名部分必须在注册表里）——
+    末尾那两行「细节 / 例」提示也会匹配上正则，但不是命令行。
+    """
+    from ncm_player.textwidth import disp_width
+
+    groups = []
+    title, rows = None, []
+    for line in text.splitlines():
+        if line.startswith("── "):
+            if title is not None:
+                groups.append((title, rows))
+            title, rows = line[3:].strip(), []
+            continue
+        m = re.match(r"^  (\S+)( +)(\S.*)$", line)
+        if not m or title is None:
+            continue
+        left, gap = m.group(1), m.group(2)
+        if left.split("/", 1)[0] not in COMMANDS:
+            continue
+        rows.append((left, disp_width("  " + left) + disp_width(gap)))
+    if title is not None:
+        groups.append((title, rows))
+    return groups
+
+
+def test_overview_descriptions_align_within_each_group():
+    """同一分组里，每一行的说明文字都从**同一列**开始。"""
+    text = _run_help("zh_CN")
+    groups = _overview_rows(text)
+    assert groups, "没解析出任何命令行 —— 用例本身坏了"
+    for title, rows in groups:
+        if len(rows) < 2:
+            continue
+        cols = {col for _left, col in rows}
+        assert len(cols) == 1, (
+            "分组 %r 里的说明列没对齐：%s" % (title, sorted(cols))
+        )
+
+
+def test_overview_alignment_holds_with_chinese_aliases():
+    """必须真的有一行带中文别名 —— 否则上面那条对齐用例是空跑的。"""
+    text = _run_help("zh_CN")
+    rows = [left for _title, rs in _overview_rows(text) for left, _col in rs]
+    cjk = [left for left in rows
+           if "/" in left and not left.isascii()]
+    assert cjk, "简体中文界面下应当有带中文别名的命令行"
+    # 中文别名与纯 ASCII 的命令行必须落在同一个分组里对齐
+    for title, rs in _overview_rows(text):
+        lefts = [left for left, _col in rs]
+        if not any(not token.isascii() for token in lefts):
+            continue
+        cols = {col for _left, col in rs}
+        assert len(cols) == 1, (
+            "分组 %r 混着中文与 ASCII 别名，说明列却没对齐：%s"
+            % (title, sorted(cols))
+        )
+
+
+def test_overview_alignment_is_not_char_count_padding():
+    """反向钉一下：**不能**退回按字符个数补齐。
+
+    按字符个数补齐时，中文别名那一行的说明起始列会比纯 ASCII 行**更靠左**
+    （因为一个字算 1 而不是 2）。这里断言列宽是按显示宽度算的。
+    """
+    from ncm_player.textwidth import disp_width
+
+    text = _run_help("zh_CN")
+    for _title, rows in _overview_rows(text):
+        for left, col in rows:
+            if left.isascii():
+                continue
+            # 显示宽度 >= 字符个数：中文每字 2 列
+            assert col >= len("  " + left), (
+                "%r 的说明起始列 %d 小于字符数 %d —— 像是按字符个数补的"
+                % (left, col, len("  " + left))
+            )
+            assert disp_width(left) >= len(left)
+
+
+def test_overview_alignment_holds_in_every_language():
+    """三种界面语言下都要对齐（英文 / 繁体界面没有中文别名，但规则一样）。"""
+    for lang in ("zh_CN", "en", "zh_TW"):
+        text = _run_help(lang)
+        for title, rows in _overview_rows(text):
+            if len(rows) < 2:
+                continue
+            cols = {col for _left, col in rows}
+            assert len(cols) == 1, (
+                "%s 界面下分组 %r 的说明列没对齐：%s" % (lang, title, sorted(cols))
+            )

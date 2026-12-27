@@ -3,7 +3,7 @@ name: 构建可执行程序
 # 触发条件：
 #   1. 推送 tag（如 v1.0.1）→ 构建并发布 Release 资产
 #   2. 手动触发（workflow_dispatch）→ 只构建，不发 Release
-#   3. 提交 Pull Request → 构建并跑冒烟测试，确认没把 CI 弄坏
+#   3. 提交 Pull Request → **只跑 Linux 冒烟**（pr-smoke），确认没把 CI 弄坏
 #
 # 注意：推送到 main 不会触发构建（私有仓库的 Actions 分钟数有限，
 # 每平台全量构建成本较高）。需要在 main 上验证构建时，用 Actions 页面手动运行。
@@ -30,8 +30,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ------------------------------------------------------------------
+  # PR 冒烟：只跑 Linux（v1.0.9）
+  #
+  # 改前 pull_request 会直接进下面 build 的**三平台矩阵**，而 macOS runner
+  # 的计价是 Linux 的 10 倍 —— 一个 PR 跑三遍全量构建，
+  # 成本花在重复验证同一件事上。
+  #
+  # 现在 PR 只跑 Linux：拉**同一个**构建镜像、调**同一个** tools/build_exe.py
+  # （P3-26 之后打包参数只有那一份，所以这里验的就是真要发布的那份产物），
+  # 再跑 --version / --selftest。
+  # 真正要出包时（tag / 手动触发）才进 build 的全平台矩阵。
+  # ------------------------------------------------------------------
+  pr-smoke:
+    name: PR 冒烟（Linux）
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 拉取构建镜像（Linux）
+        run: |
+          docker pull python:3.12-slim-bookworm
+
+      - name: 构建并验证（Linux）
+        run: |
+          mkdir -p dist build
+          docker run --rm \
+            -v "$PWD:/src" \
+            -w /src \
+            python:3.12-slim-bookworm \
+            bash -c '
+              set -e
+
+              # PyInstaller 在 Linux 上硬依赖 binutils（objdump/objcopy/strip），
+              # 而 slim 镜像默认不带 —— 必须先装，否则打包立刻失败。
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends binutils
+              for t in objdump objcopy strip; do
+                command -v "$t" >/dev/null || {
+                  [ -x "/usr/bin/x86_64-linux-gnu-$t" ] \
+                    && ln -sf "/usr/bin/x86_64-linux-gnu-$t" "/usr/bin/$t"
+                }
+                command -v "$t" >/dev/null || { echo "构建环境缺少 $t"; exit 1; }
+              done
+
+              # 打包命令只有一份（P3-26）：tools/build_exe.py
+              python3 tools/build_exe.py --venv-dir /tmp/venv --python /usr/local/bin/python3
+
+              echo "================ 冒烟测试 ================"
+              ./dist/sharkwave --version
+              ./dist/sharkwave --selftest
+            '
+          ls -la dist/
+
   build:
     name: ${{ matrix.name }}
+    # PR 不进全平台矩阵（见上面 pr-smoke）；只有 tag / 手动触发才真出包
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

@@ -3,7 +3,7 @@
 """音源抽象层测试（评审第 8 条：api 与网易云强绑定）。
 
 目标：**换音源不用改上层**。所以注册表、工厂、抽象接口都要站得住；
-`ncm_player.api` 还得保留为兼容垫片（老脚本会 import 它）。
+`ncm_player.api` 兼容垫片已在 v1.0.9 删除（P3-31），这里改成断言它**不再存在**。
 """
 from __future__ import annotations
 
@@ -114,14 +114,25 @@ def test_cannot_instantiate_a_partial_implementation():
 
 
 # --------------------------------------------------------------------------
-# 兼容垫片
+# 兼容垫片（已删除，P3-31）
 # --------------------------------------------------------------------------
 
-def test_api_module_is_a_shim():
-    """老代码 import ncm_player.api.NcmApi 还能用。"""
-    from ncm_player import api
+def test_api_shim_is_gone():
+    """``ncm_player/api.py`` 兼容垫片已删（v1.0.9，P3-31）。
 
-    assert api.NcmApi is NeteaseProvider
+    它只剩 ``NcmApi = NeteaseProvider`` 一行，仓库里最后两处引用
+    （``tools/add_test.py`` 与本文件）已改到 ``providers.netease``，
+    仓库所有者也确认过没有外部用户 —— 所以整文件删掉。
+    """
+    import importlib
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    assert not os.path.exists(os.path.join(root, "ncm_player", "api.py")), \
+        "ncm_player/api.py 兼容垫片不该重新长出来"
+    with pytest.raises(ImportError):
+        importlib.import_module("ncm_player.api")
+    # 真正的实现仍在
+    assert NeteaseProvider is not None
 
 
 def test_app_uses_the_provider_factory():

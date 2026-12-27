@@ -13,7 +13,7 @@ Python 代码 —— **不会释放 GIL**。而下载任务跑在 ``app.py`` 的
 ----
 把解密放到**独立进程**里做。主进程只等结果，界面全程可响应。
 
-* 何时隔离：文件 ≥ 阈值（默认 8 MB，默认走 ``auto`` 模式）；
+* 何时隔离：文件 ≥ 阈值（默认 64 MB，默认走 ``auto`` 模式）；
 * 怎么隔离：起一个 ``python -m ncm_player --decrypt-worker`` 子进程
   （打包成单文件后 ``sys.executable`` 就是可执行程序本身，仍是同一个入口）；
 * 出错了怎么办：任何一步失败都**自动退回进程内解密**，
@@ -22,7 +22,18 @@ Python 代码 —— **不会释放 GIL**。而下载任务跑在 ``app.py`` 的
 环境变量：
 
 ``NCM_DECRYPT_MODE``      ``auto``（默认）/ ``process`` / ``inline``
-``NCM_DECRYPT_MIN_BYTES`` 触发隔离的最小字节数（默认 8 MB）
+``NCM_DECRYPT_MIN_BYTES`` 触发隔离的最小字节数（默认 64 MB）
+
+阈值为什么是 64 MB（v1.0.9 从 8 MB 调高）
+----------------------------------------
+这个阈值只决定「**要不要起子进程**」，与「怎么判断文件是不是加密流」无关。
+子进程要重新拉起一个 Python 解释器（打包版里就是重新启动整个可执行程序），
+启动开销是固定的；而解密本身对几十兆的文件并不慢。
+原先 8 MB 就隔离，等于把绝大多数文件都赶进了「付启动开销」的那条路 ——
+抬高到 64 MB 后，**多数文件在进程内解密反而更快**。
+
+代价：8~64 MB 的文件在进程内解密时会占住 GIL，界面可能有极短停顿。
+想退回旧行为不用改代码，设 ``NCM_DECRYPT_MIN_BYTES=8388608`` 即可。
 """
 from __future__ import annotations
 
@@ -35,7 +46,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 MODE_ENV = "NCM_DECRYPT_MODE"
 MIN_BYTES_ENV = "NCM_DECRYPT_MIN_BYTES"
-DEFAULT_MIN_BYTES = 8 * 1024 * 1024
+#: 触发进程隔离的最小字节数（默认 64 MB）。
+#: 这是一条**性能取舍**，不是 bug 修复 —— 见模块文档。
+DEFAULT_MIN_BYTES = 64 * 1024 * 1024
 
 #: 子进程工作超时（秒）；超大文件在慢机器上也够用
 WORKER_TIMEOUT = 900.0

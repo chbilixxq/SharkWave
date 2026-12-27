@@ -389,3 +389,60 @@ def test_changed_files_are_text(rel):
         data = fh.read()
     assert b"\x00" not in data, "%s 里有 NUL 字节" % rel
     data.decode("utf-8")
+
+
+# --------------------------------------------------------------------------
+# 6. PR 只跑 Linux 冒烟（v1.0.9）
+#
+# 改前 pull_request 会进 build 的**三平台矩阵**，而 macOS runner 的计价是
+# Linux 的 10 倍 —— 一个 PR 跑三遍全量构建，成本花在重复验证同一件事上。
+# 现在 PR 只跑 pr-smoke（Linux）；tag / 手动触发才进 build 的全平台矩阵。
+# --------------------------------------------------------------------------
+
+def _workflow():
+    """解析 release.yml（没装 PyYAML 时退回文本判断）。"""
+    text = _read(RELEASE_YML)
+    try:
+        import yaml
+    except ImportError:                              # pragma: no cover
+        return text, None
+    return text, yaml.safe_load(text)
+
+
+def test_pr_only_builds_linux():
+    """PR 事件只进 pr-smoke，且它只跑 Linux。"""
+    _text, doc = _workflow()
+    if doc is None:                                  # pragma: no cover
+        pytest.skip("没装 PyYAML")
+    jobs = doc["jobs"]
+    assert "pr-smoke" in jobs, "PR 冒烟 job 不见了"
+    smoke = jobs["pr-smoke"]
+    assert smoke["runs-on"] == "ubuntu-latest", (
+        "PR 冒烟必须只跑 Linux，实际 runs-on=%r" % (smoke["runs-on"],))
+    assert "pull_request" in str(smoke.get("if", "")), (
+        "pr-smoke 必须只在 PR 事件上跑")
+
+
+def test_the_matrix_job_is_skipped_on_pull_requests():
+    """三平台矩阵在 PR 上必须被跳过（否则成本一点没省）。"""
+    _text, doc = _workflow()
+    if doc is None:                                  # pragma: no cover
+        pytest.skip("没装 PyYAML")
+    build = doc["jobs"]["build"]
+    cond = str(build.get("if", ""))
+    assert "pull_request" in cond and "!=" in cond, (
+        "build 必须在 PR 上跳过，实际 if=%r" % (cond,))
+
+
+def test_pr_smoke_uses_the_shared_build_script():
+    """PR 冒烟调的必须是同一个 ``tools/build_exe.py``（P3-26：参数只有一份）。"""
+    _text, doc = _workflow()
+    if doc is None:                                  # pragma: no cover
+        pytest.skip("没装 PyYAML")
+    blob = "\n".join(str(step.get("run", "")) for step in doc["jobs"]["pr-smoke"]["steps"])
+    assert "tools/build_exe.py" in blob, "PR 冒烟没有调 tools/build_exe.py"
+    assert "--selftest" in blob, "PR 冒烟没有跑 --selftest"
+    for flag in FORBIDDEN_ELSEWHERE:
+        assert flag not in blob, (
+            "PR 冒烟里自己写了打包参数 %s —— 参数只能写在 %s 里"
+            % (flag, BUILD_SCRIPT))
