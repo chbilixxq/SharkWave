@@ -184,9 +184,31 @@ class MusicProvider(ABC):
         """发表评论或回复。"""
 
     @abstractmethod
-    def comments(self, song_id: int, limit: int = 15,
-                 offset: int = 0) -> Dict[str, Any]:
-        """评论列表。"""
+    def comments(self, song_id: int, page_size: int = 20, page_no: int = 1,
+                 cursor: str = "0", sort_type: int = 99) -> Dict[str, Any]:
+        """评论列表（**分页靠 ``page_no`` + ``cursor``，不是 offset**）。
+
+        返回归一化后的字典：
+
+        * ``comments`` —— 这一页的评论（**不含**楼中楼回复）；
+        * ``total``    —— 评论总数；
+        * ``more``     —— 还有没有下一页；
+        * ``cursor``   —— 下一页要传的游标（下一页必须 ``page_no + 1`` 且带上它）。
+        """
+
+    @abstractmethod
+    def comment_floor(self, song_id: int, parent_comment_id: int,
+                      limit: int = 20, time: int = -1) -> Dict[str, Any]:
+        """楼中楼：某条评论下面的回复列表。
+
+        分页靠 ``time`` 游标（上一页最后一条回复的时间戳），**不是 offset**。
+        返回 ``{"comments", "total", "more", "time"}``。
+        """
+
+    @abstractmethod
+    def like_comment(self, song_id: int, comment_id: int,
+                     like: bool = True) -> None:
+        """点赞 / 取消点赞一条评论（需登录）。"""
 
     # -- 登录 ----------------------------------------------------------
     @abstractmethod
@@ -235,11 +257,16 @@ class MusicProvider(ABC):
         info = self.song_urls([song_id], br=br).get(song_id)
         return bool(info and info.get("url"))
 
-    def song_meta(self, song_id: int) -> SongMeta:
+    def song_meta(self, song_id: int, budget: float = 0.0) -> SongMeta:
         """歌曲的附加信息（发布日期 / bpm / 曲风 / 播放次数等）。
 
         默认返回空信息 —— 不是每个音源都提供这些字段。
         实现方**不要抛异常**：取不到哪一项就留哪一项空。
+
+        ``budget`` 是这次查询的**总时限**（秒）：
+        ``<= 0`` 表示用实现方自己的默认值；
+        ``> 0`` 则覆盖它 —— 前台 ``info`` 只等 5 秒，就该给这次请求 5 秒的预算，
+        免得它在用户放弃之后还占着连接继续跑。
         """
         return SongMeta()
 

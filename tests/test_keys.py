@@ -716,8 +716,30 @@ def test_other_fullscreen_views_accept_esc(name):
     assert app.secret_buf == ""
 
 
-def test_comment_page_arrow_keys_scroll_one_line():
-    """评论页的上下键与 j/k 一样是**滚一行**（翻页用 PgUp / PgDn）。"""
+def test_comment_page_arrow_keys_move_between_comments():
+    """评论页的上下键现在是**挪条目**（一条评论 / 一条回复），不再是滚一行。
+
+    点赞与楼中楼都要知道「操作的是哪一条」，靠「视口第一行属于谁」去猜是猜不准的。
+    """
+    app, ui = _make_ui()
+    app.cm_active = True
+    app.cm_comments = [
+        {"content": "第一条评论", "user": {"nickname": "甲"}, "likedCount": 0},
+        {"content": "第二条评论", "user": {"nickname": "乙"}, "likedCount": 0},
+    ]
+    app.cm_sel = 0
+    app.cm_offset = 0
+
+    ui.handle_events([KeyEvent("key", name="down")])
+    assert app.cm_sel == 1, "下键应当挪到下一条"
+    ui.handle_events([KeyEvent("key", name="up")])
+    assert app.cm_sel == 0, "上键应当挪回上一条"
+
+
+def test_comment_page_page_keys_still_scroll_by_rows():
+    """翻页键语义不变：PgDn / PgUp 翻的是**行**。"""
+    from ncm_player.ui.comment import comment_view
+
     app, ui = _make_ui()
     app.cm_active = True
     app.cm_comments = [
@@ -725,11 +747,46 @@ def test_comment_page_arrow_keys_scroll_one_line():
         {"content": "第二条评论", "user": {"nickname": "乙"}, "likedCount": 0},
     ]
     app.cm_offset = 0
+    total_rows = len(comment_view(app)[0])
 
-    ui.handle_events([KeyEvent("key", name="down")])
-    assert app.cm_offset == 1, "下键应当往下滚一行"
-    ui.handle_events([KeyEvent("key", name="up")])
-    assert app.cm_offset == 0, "上键应当往上滚一行"
+    ui.handle_events([KeyEvent("key", name="pgdn")])
+    assert app.cm_offset == min(ui._cm_page_rows(), max(0, total_rows - 1)), \
+        "PgDn 应当往下翻一屏（内容不够一屏时停在最后一行）"
+    ui.handle_events([KeyEvent("key", name="pgup")])
+    assert app.cm_offset == 0, "PgUp 应当翻回去"
+
+
+def test_comment_page_i_replies_and_c_posts_a_new_comment():
+    """``i`` 回复当前条目，``c`` 对歌曲发表新评论 —— 两个入口拆开了。"""
+    app, ui = _make_ui()
+    app.cm_active = True
+    app.cm_comments = [
+        {"commentId": 42, "content": "第一条评论",
+         "user": {"nickname": "甲"}, "likedCount": 0},
+    ]
+    app.cm_sel = 0
+
+    ui.handle_events([KeyEvent("kind_char", char="i")])
+    assert app.cm_composing is True
+    assert app.cm_reply_to == 42, "i 应当回复当前选中的那条"
+    assert app.cm_reply_name == "甲"
+
+    ui.handle_events([KeyEvent("key", name="esc")])
+    assert app.cm_composing is False
+    assert app.cm_reply_to == 0, "Esc 取消后不该还留着回复目标"
+
+    ui.handle_events([KeyEvent("kind_char", char="c")])
+    assert app.cm_composing is True
+    assert app.cm_reply_to == 0, "c 是对歌曲发表新评论，不带回复目标"
+
+
+def test_comment_page_i_without_any_comment_does_not_open_the_editor():
+    app, ui = _make_ui()
+    app.cm_active = True
+    app.cm_comments = []
+
+    ui.handle_events([KeyEvent("kind_char", char="i")])
+    assert app.cm_composing is False, "没有评论时不该进输入态"
 
 
 # -- Ctrl-B：UI 层那四处处理终于进得去了 ---------------------------------
@@ -783,3 +840,149 @@ def test_ctrl_b_is_produced_end_to_end_from_raw_bytes():
     assert rest == b""
     ui.handle_events(events)
     assert app.browse is True
+
+
+# -- 评论页：s / v / l / Enter 四个新绑定 ---------------------------------
+
+class _StubApi:
+    """评论页按键测试用的假音源。"""
+
+    def __init__(self):
+        self.logged_in = True
+        self.calls = []
+        self.floor_pages = []
+        self.like_error = None
+
+    def comments(self, song_id, page_size=20, page_no=1, cursor="0", sort_type=99):
+        self.calls.append(("comments", page_no))
+        return {"comments": [], "total": 0, "more": False, "cursor": ""}
+
+    def comment_floor(self, song_id, parent_comment_id, limit=20, time=-1):
+        self.calls.append(("floor", parent_comment_id, time))
+        if self.floor_pages:
+            return self.floor_pages.pop(0)
+        return {"comments": [], "total": 0, "more": False, "time": 0}
+
+    def like_comment(self, song_id, comment_id, like=True):
+        self.calls.append(("like", comment_id, like))
+
+    def post_comment(self, song_id, content, reply_to=None):
+        self.calls.append(("post", content, reply_to))
+        return {"code": 200}
+
+
+def _comment_app():
+    """造一个**停在评论页**的 app：光标落在第 1 条评论上。
+
+    ``run_job`` 被换成**同步执行** —— 真 app 走后台线程队列，
+    测试里等线程会让断言变成“等一会儿再看看”，容易写成 flaky。
+    """
+    from ncm_player.models import Song
+
+    app, ui = _make_ui()
+    app.api = _StubApi()
+    app.run_job = lambda name, fn: fn()      # type: ignore[assignment]
+    app.cm_active = True
+    app.cm_song = Song(id=186016, name="晴天", artists=["周杰伦"])
+    app.cm_comments = [{
+        "commentId": 42, "content": "第一条评论",
+        "user": {"nickname": "甲"}, "likedCount": 3, "liked": False,
+        "replyCount": 1, "time": 0,
+    }]
+    app.cm_sel = 0
+    app.cm_offset = 0
+    app.cm_more = True          # 允许「加载更多评论」
+    return app, ui
+
+
+def test_s_expands_the_floor_of_the_selected_comment():
+    """``s`` 展开当前评论的楼中楼。"""
+    app, ui = _comment_app()
+    app.api.floor_pages = [{
+        "comments": [{"commentId": 99, "parentCommentId": 42,
+                      "content": "一条回复", "user": {"nickname": "乙"},
+                      "likedCount": 0, "liked": False, "time": 0}],
+        "total": 1, "more": False, "time": 1,
+    }]
+
+    ui.handle_events([KeyEvent("kind_char", char="s")])
+
+    assert 42 in app.cm_expanded
+    assert app.api.calls[0][0] == "floor"
+
+
+def test_s_again_collapses_the_floor():
+    app, ui = _comment_app()
+    app.api.floor_pages = [{
+        "comments": [{"commentId": 99, "parentCommentId": 42,
+                      "content": "一条回复", "user": {"nickname": "乙"},
+                      "likedCount": 0, "liked": False, "time": 0}],
+        "total": 1, "more": False, "time": 1,
+    }]
+    ui.handle_events([KeyEvent("kind_char", char="s")])
+    ui.handle_events([KeyEvent("kind_char", char="s")])
+
+    assert app.cm_expanded == set()
+
+
+def test_v_likes_the_selected_comment():
+    app, ui = _comment_app()
+
+    ui.handle_events([KeyEvent("kind_char", char="v")])
+
+    assert app.api.calls[-1] == ("like", 42, True)
+    assert app.cm_comments[0]["liked"] is True
+    assert app.cm_comments[0]["likedCount"] == 4
+
+
+def test_v_twice_unlikes_the_selected_comment():
+    app, ui = _comment_app()
+
+    ui.handle_events([KeyEvent("kind_char", char="v")])
+    ui.handle_events([KeyEvent("kind_char", char="v")])
+
+    assert app.api.calls[-1] == ("like", 42, False)
+    assert app.cm_comments[0]["liked"] is False
+    assert app.cm_comments[0]["likedCount"] == 3
+
+
+def test_l_loads_more_comments_when_the_cursor_is_not_inside_a_floor():
+    app, ui = _comment_app()
+
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+
+    assert app.api.calls[-1][0] == "comments"
+
+
+def test_l_loads_more_replies_when_the_cursor_is_inside_a_floor():
+    app, ui = _comment_app()
+    app.api.floor_pages = [{
+        "comments": [{"commentId": 99, "parentCommentId": 42,
+                      "content": "一条回复", "user": {"nickname": "乙"},
+                      "likedCount": 0, "liked": False, "time": 7}],
+        "total": 2, "more": True, "time": 7,
+    }]
+    ui.handle_events([KeyEvent("kind_char", char="s")])   # 展开
+    app.cm_sel = 1                                       # 光标落到回复上
+
+    ui.handle_events([KeyEvent("kind_char", char="l")])
+
+    assert app.api.calls[-1][0] == "floor"
+    assert app.api.calls[-1][2] == 7, "更多回复必须带上上一页的 time 游标"
+
+
+def test_enter_always_loads_more_comments():
+    """``Enter`` **始终**加载更多评论 —— 即使光标在展开的楼中楼里。"""
+    app, ui = _comment_app()
+    app.api.floor_pages = [{
+        "comments": [{"commentId": 99, "parentCommentId": 42,
+                      "content": "一条回复", "user": {"nickname": "乙"},
+                      "likedCount": 0, "liked": False, "time": 7}],
+        "total": 2, "more": True, "time": 7,
+    }]
+    ui.handle_events([KeyEvent("kind_char", char="s")])   # 展开
+    app.cm_sel = 1                                       # 光标落到回复上
+
+    ui.handle_events([KeyEvent("key", name="enter")])
+
+    assert app.api.calls[-1][0] == "comments"

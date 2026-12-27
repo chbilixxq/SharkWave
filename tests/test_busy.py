@@ -66,10 +66,10 @@ class _FakeApi:
             raise RuntimeError("网络炸了")
         return {"name": "假歌单"}, []
 
-    def comments(self, song_id, limit=15):
+    def comments(self, song_id, page_size=20, page_no=1, cursor="0", sort_type=99):
         if self.fail:
             raise RuntimeError("网络炸了")
-        return {"hotComments": [], "comments": [], "total": 0}
+        return {"comments": [], "total": 0, "more": False, "cursor": ""}
 
 
 # --------------------------------------------------------------------------

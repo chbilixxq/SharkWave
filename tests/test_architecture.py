@@ -89,10 +89,13 @@ def test_commands_do_not_import_app_at_runtime():
 
 
 def test_comment_page_logic_lives_in_ui_layer():
-    """评论页的三个函数现在住在 ``ui/comment.py``，两边都能用。"""
+    """评论页的业务逻辑现在都住在 ``ui/comment.py``，两边都能用。"""
     from ncm_player.ui import comment as ui_comment
 
-    for name in ("comment_page_lines", "load_comments", "send_comment"):
+    for name in ("comment_page_lines", "comment_view", "current_entry",
+                 "entry_count", "select_entry", "load_comments",
+                 "load_replies", "load_more", "load_more_comments",
+                 "toggle_floor", "toggle_comment_like", "send_comment"):
         assert hasattr(ui_comment, name), name
 
     from ncm_player.commands import comment as cmd_comment

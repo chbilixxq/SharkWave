@@ -162,7 +162,7 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
         return bool(info and info.get("url"))
 
     # -- 歌曲附加信息 --------------------------------------------------
-    def song_meta(self, song_id: int) -> SongMeta:
+    def song_meta(self, song_id: int, budget: float = 0.0) -> SongMeta:
         """取歌曲的附加信息：发布日期 / bpm / 曲风 / 播放次数。
 
         三段数据来自三个不同的接口：
@@ -174,7 +174,12 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
 
         任何一段失败都只丢对应字段，**绝不抛异常** ——
         界面上把缺的项显示成 ``--`` 即可，不该因为一个字段卡住整个页面。
+
+        ``budget``（秒）是这次查询的**总时限**：``<= 0`` 用
+        :data:`META_TOTAL_TIMEOUT`（后台预取走这条），
+        ``> 0`` 则覆盖它（前台 ``info`` 只等 5 秒，就只给 5 秒）。
         """
+        total = float(budget) if budget and budget > 0 else META_TOTAL_TIMEOUT
         meta = SongMeta()
         try:
             sid = int(song_id)
@@ -182,7 +187,7 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
             return meta
         if sid <= 0:
             return meta
-        deadline = time.monotonic() + META_TOTAL_TIMEOUT
+        deadline = time.monotonic() + total
         album_id = self._song_publish_info(sid, meta, deadline)
         if not meta.publish_time and album_id:
             self._album_publish_info(album_id, meta, deadline)
@@ -628,13 +633,99 @@ class NeteaseProvider(NetEaseClient, MusicProvider):
             data["commentId"] = reply_to
         return self.request(path, data, weapi=True, retries=0)
 
-    def comments(self, song_id: int, limit: int = 15, offset: int = 0) -> Dict[str, Any]:
+    def comments(self, song_id: int, page_size: int = 20, page_no: int = 1,
+                 cursor: str = "0", sort_type: int = 99) -> Dict[str, Any]:
+        """评论列表（v2）。
+
+        以前走 v1（``/api/v1/resource/comments/R_SO_4_{id}``），实测有两个硬伤：
+
+        * ``replyCount`` **恒为 ``None``** —— 界面那句「回复N」从来没显示过（P3-35）；
+        * 楼中楼回复**混进主列表**（``parentCommentId != 0``），被当成普通评论渲染（P3-36）。
+
+        v2（``/api/v2/resource/comments``）两样都正常，且 ``replyCount`` 与楼中楼
+        ``totalCount`` 对得上。
+
+        **分页不是 offset**：必须 ``pageNo`` 递增 **并** 传上一页返回的 ``cursor``。
+        实测只传 ``cursor``（``pageNo`` 不动）会原样重复上一页；
+        只传 ``pageNo``（``cursor`` 留 ``"0"``）会拿到 93 条且 ``hasMore=False``。
+        """
         # 评论接口较容易被限流：只重试 1 次，失败快速返回让用户用 l/r 重试
-        res = self.request(f"/api/v1/resource/comments/R_SO_4_{song_id}", {
-            "rid": song_id, "limit": limit, "offset": offset, "beforeTime": 0,
-        }, weapi=True, retries=1)
+        res = self.request("/api/v2/resource/comments", {
+            "threadId": f"R_SO_4_{song_id}",
+            "pageNo": int(page_no),
+            "pageSize": int(page_size),
+            "cursor": str(cursor),
+            "sortType": int(sort_type),
+            "showInner": True,
+        }, weapi=False, retries=1)
         self.check(res, t('获取评论失败'))
-        return res
+        data = res.get("data") or {}
+        return {
+            "comments": list(data.get("comments") or []),
+            "total": int(data.get("totalCount") or 0),
+            "more": bool(data.get("hasMore")),
+            "cursor": str(data.get("cursor") or ""),
+        }
+
+    def comment_floor(self, song_id: int, parent_comment_id: int,
+                      limit: int = 20, time: int = -1) -> Dict[str, Any]:
+        """楼中楼回复列表（v2 优先、v1 兜底）。
+
+        **为什么不能只用 v1**：实测 ``/api/resource/comment/floor/get`` 对某些父评论
+        直接返回 ``code=400 参数错误``（回复数三万多那条），v2 两种情况都正常。
+
+        分页用 ``time`` 游标：下一页传响应里的 ``data.time``
+        （实测与「最后一条回复的 ``time``」等价，翻页零重复）。
+        """
+        payload = {
+            "parentCommentId": int(parent_comment_id),
+            "threadId": f"R_SO_4_{song_id}",
+            "time": int(time),
+            "limit": int(limit),
+        }
+        res: Optional[Dict[str, Any]] = None
+        for path in ("/api/v2/resource/comment/floor/get",
+                     "/api/resource/comment/floor/get"):
+            try:
+                got = self.request(path, dict(payload), weapi=True, retries=1)
+            except ApiError:
+                got = None
+            if isinstance(got, dict) and got.get("code") == 200:
+                res = got
+                break
+            if res is None:
+                res = got if isinstance(got, dict) else None
+        if not isinstance(res, dict):
+            raise ApiError(t('获取回复失败'), None)
+        self.check(res, t('获取回复失败'))
+        data = res.get("data") or {}
+        return {
+            "comments": list(data.get("comments") or []),
+            "total": int(data.get("totalCount") or 0),
+            "more": bool(data.get("hasMore")),
+            "time": int(data.get("time") or 0),
+        }
+
+    def like_comment(self, song_id: int, comment_id: int,
+                     like: bool = True) -> None:
+        """点赞 / 取消点赞一条评论（需登录）。
+
+        **``code=200`` 不代表成功**：实测拿一个不存在的评论 ID 去点赞，
+        服务端返回的是 ``code=200`` + ``msg='nexist'``（未登录才会是 301）。
+        所以除了 ``code``，还要看 ``msg`` / ``message`` 里有没有内容。
+        """
+        path = "/api/v1/comment/like" if like else "/api/v1/comment/unlike"
+        res = self.request(path, {
+            "threadId": f"R_SO_4_{song_id}",
+            "commentId": int(comment_id),
+        }, weapi=True, retries=0)
+        if res.get("code") != 200:
+            self.check(res, t('点赞失败'))
+        msg = str(res.get("message") or res.get("msg") or "").strip()
+        if msg:
+            raise ApiError(
+                friendly_code_message(res.get("code"), msg) or t('点赞失败'),
+                res.get("code"))
 
     # -- 登录 / 登出 ---------------------------------------------------
     def qr_key(self) -> str:

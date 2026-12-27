@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import queue
 import threading
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .audio import configured_download_dir
 from .backends import backend_platforms
@@ -15,6 +15,7 @@ from .config import Config
 from .constants import APP_NAME, APP_VERSION
 from .engine import PlayerEngine
 from .i18n import list_sep, t
+from .metacache import MetaCache, MetaPrefetcher
 from .models import LyricSheet, ResultSet, Song
 from .providers import get_provider
 from .textwidth import fmt_time
@@ -58,6 +59,12 @@ class Application:
                                   name=self.theme_id, reason=reason)
         self.theme = Theme(spec, enabled=not os.environ.get("NO_COLOR"))
         self.api = get_provider(str(self.cfg.get("provider", "") or ""), self.cfg_dir)
+        # 歌曲附加信息（发布日期 / bpm / 曲风 / 播放次数）的预取 + 缓存（P3-27）：
+        # 开始播放一首歌时就在后台取回来，`info` 命中缓存时一个请求都不发；
+        # 未命中也只最多等 5 秒（见 ncm_player/metacache.py）。
+        self.meta_cache = MetaCache()
+        self.meta_prefetch = MetaPrefetcher(self._fetch_song_meta_bg,
+                                            cache=self.meta_cache)
         self.engine = PlayerEngine(self.api, self.cfg, self.cfg_dir,
                                    backend=self.backend_override)
 
@@ -100,7 +107,7 @@ class Application:
         self.cm_song: Optional[Song] = None
         self.cm_comments: List[Dict[str, Any]] = []
         self.cm_total = 0
-        self.cm_loaded = 0            # 已加载条数（不含热评）
+        self.cm_loaded = 0            # 已加载条数（v2 首页可能多于 cm_page）
         self.cm_more = False
         self.cm_loading = False
         self.cm_offset = 0            # 视口首行（按渲染后的行号）
@@ -108,6 +115,18 @@ class Application:
         self.cm_composing = False
         self.cm_input = ""
         self.cm_status = ""
+        # 评论页的「当前条目」：条目 = 一条评论，或它展开后的每条回复。
+        # 以前只有行级 cm_offset，点赞 / 楼中楼没法知道「操作的是哪一条」。
+        self.cm_sel = 0               # 当前选中的条目下标
+        self.cm_cursor = ""           # v2 主列表下一页要传的游标
+        self.cm_page_no = 1           # v2 主列表页号（必须与 cursor 一起递增）
+        self.cm_sort = 99             # 99 = 按推荐排序
+        # 楼中楼：父评论 id → {"items", "more", "time", "loading", "total"}
+        self.cm_replies: Dict[int, Dict[str, Any]] = {}
+        self.cm_expanded: Set[int] = set()          # 已展开的父评论 id
+        self.cm_reply_to = 0          # 正在回复的条目 commentId（0 = 对歌曲发表）
+        self.cm_reply_parent = 0      # 正在回复的条目所属的父评论 id（回复成功后重载它）
+        self.cm_reply_name = ""       # 正在回复的昵称（给输入行显示）
         # 启动参数里预置的命令（-c），在 startup 时统一执行
         self.pending_commands: List[str] = list(
             getattr(args, "command", None) or [])
@@ -288,6 +307,11 @@ class Application:
                     self.theme.paint("▶ ", "success", "bold")
                     + f"{song.name} - {song.artist} "
                     + self.theme.paint(f"({fmt_time(song.duration_s)})", "muted"))
+                # 后台预取这一首的附加信息（P3-27）。
+                # **不走 run_job**：那是一条单 worker 的任务队列，
+                # 一个十几秒的元数据请求会把下载 / 解密任务全堵在后面。
+                # 这里起的是独立的 daemon 线程，缓存命中时直接返回、不发请求。
+                self.meta_prefetch.request(song.id)
                 reasons.append("track")
             elif kind == "lyric":
                 sheet: LyricSheet = ev[1]
@@ -300,6 +324,16 @@ class Application:
                 reasons.append("error")
                 self.engine.handle_backend_error(ev[1])
         return reasons
+
+    # -- 歌曲附加信息（P3-27）-------------------------------------------
+    def _fetch_song_meta_bg(self, song_id: int, budget: float = 0.0) -> Any:
+        """真正发请求的回调，交给 :class:`MetaPrefetcher` 在后台线程里调。
+
+        ``budget`` 是这次查询的总时限（秒），``<= 0`` 表示用音源的默认值。
+        异常**交给预取器吞掉** —— 附加信息取不到只是显示 ``--``，
+        不该让播放或界面受影响。
+        """
+        return self.api.song_meta(song_id, budget)
 
     # -- 命令分发 ------------------------------------------------------
     def resolve_command(self, word: str) -> Optional[Callable[..., None]]:

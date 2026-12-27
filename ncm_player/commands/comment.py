@@ -18,11 +18,11 @@ def print_comments_plain(app: Application, song: Song) -> None:
     """纯文本模式：直接打印若干条评论。"""
     app.busy = t('加载评论…')
     try:
-        data = app.api.comments(song.id, limit=15)
+        data = app.api.comments(song.id, page_size=15)
     finally:
         # 加载结束（成功或抛异常）都要把“正在…”提示收掉（P2-9）
         app.busy = ""
-    items = list(data.get("hotComments") or []) + list(data.get("comments") or [])
+    items = list(data.get("comments") or [])
     total = data.get("total", 0)
     app.heading(t('《{_song_name} - {_song_artist}》评论（共 {total} 条）', _song_name=song.name, _song_artist=song.artist, total=total))
     width = out_width(app)
@@ -44,12 +44,12 @@ def print_comments_plain(app: Application, song: Song) -> None:
              (t('（省略）'), t('打开当前播放歌曲的评论页')),
              (t('<序号>'), t('打开当前列表中第 N 首的评论页')),
          ],
-         detail=[t('进入全屏评论页：热评置顶，其余按时间翻页加载。'),
-                 t('页内按键：j/k/Up/Down 翻行 · PgUp/PgDn/空格 翻页 · g/G 首尾 · l 加载下一页 · r 刷新 · q 返回。'),
-                 t('按 i 进入输入框，回车发表，Esc 取消；未登录会提示。'),
+         detail=[t('进入全屏评论页：按推荐排序翻页加载（点赞高的自然靠前）。'),
+                 t('页内按键：j/k/Up/Down 上下条 · PgUp/PgDn/空格 翻页 · g/G 首尾 · l 加载更多 · r 刷新 · q 返回。'),
+                 t('s 展开/收起楼中楼 · v 点赞 · i 回复当前条目 · c 发表新评论。'),
                  t('管道 / 无 TTY 模式下改为直接打印评论文本。')],
          examples=["cm", "cm 3"],
-         notes=[t('发表评论需要先登录（login qr / login sms / login cookie）。'),
+         notes=[t('发表评论 / 回复 / 点赞都需要先登录（login qr / login sms / login cookie）。'),
                 t('评论接口容易被限流，失败时可用 r 重试。')],
          see_also=["play", "login", "info"])
 def cmd_comment(app: Application, args: List[str], raw: str) -> None:
@@ -75,6 +75,15 @@ def cmd_comment(app: Application, args: List[str], raw: str) -> None:
     app.cm_composing = False
     app.cm_input = ""
     app.cm_status = t('正在加载评论…')
+    # 新增的条目光标 / 楼中楼状态：换歌就要全部清掉
+    app.cm_sel = 0
+    app.cm_cursor = ""
+    app.cm_page_no = 1
+    app.cm_replies = {}
+    app.cm_expanded = set()
+    app.cm_reply_to = 0
+    app.cm_reply_parent = 0
+    app.cm_reply_name = ""
     app.browse = False
     app.qr_active = False
     app.cm_active = True
