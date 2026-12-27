@@ -368,14 +368,16 @@ def test_the_shortcut_bar_never_exceeds_the_terminal_width_on_cjk_windows():
 
 
 def test_the_shortcut_bar_is_never_cut_in_the_middle():
-    """放不下时**整段丢弃**，不是从右边硬切。
+    """快捷键栏要么**整栏都在**，要么**整栏不画** —— 绝不切半句。
 
     断言方式：整栏按 ``|`` 拆开，每一段都必须是**完整的**快捷键。
     （不能只查前缀 —— ``Ctrl-S 搜索`` 的前缀 ``Ctrl-`` 在
     ``Ctrl-Space 播放/暂停`` 里也有，会误报。）
     """
     for cols in WIDTHS:
-        _app, _ui, frame = _main_frame(cols)
+        _app, ui, frame = _main_frame(cols)
+        if not ui._shortcut_bar_fits(cols):
+            continue                     # 放不下 → 整栏不画（最后一行是命令行）
         bar = strip_ansi(frame[-1]).strip()
         assert "…" not in bar, "%d 列下快捷键栏被切了半句：%r" % (cols, bar)
         for part in bar.split("|"):
@@ -385,11 +387,53 @@ def test_the_shortcut_bar_is_never_cut_in_the_middle():
             )
 
 
-def test_the_shortcut_bar_keeps_the_most_used_shortcut_when_narrow():
-    """窄终端下最先留下的是「播放/暂停」。"""
-    _app, _ui, frame = _main_frame(40)
+def test_the_shortcut_bar_is_hidden_entirely_when_narrow():
+    """窄终端下**整栏取消**（v1.0.9）：不留半截栏，也不留空行。"""
+    _app, ui, frame = _main_frame(40)
     bar = strip_ansi(frame[-1])
-    assert "Ctrl-Space 播放/暂停" in bar, "40 列下不该丢掉播放/暂停：%r" % bar
+    assert "Ctrl-Space 播放/暂停" not in bar, "40 列下不该再画快捷键栏：%r" % bar
+    assert "> " in bar, "隐藏快捷键栏后，最后一行应当是命令行：%r" % bar
+    assert ui._cursor_row == len(frame), "光标应当落在命令行（最后一行）"
+    assert len(frame) == 24, "总行数不变"
+
+
+def test_the_shortcut_bar_returns_as_soon_as_it_fits():
+    """阈值按**当前语言的实际显示宽度**算，且每帧重算（终端随时会 resize）。"""
+    _app, ui, frame = _main_frame(80)
+    assert ui._shortcut_bar_fits(80) is True
+    bar = strip_ansi(frame[-1])
+    for seg in SHORTCUTS:
+        assert seg in bar, "80 列下应当整栏显示：%r" % bar
+
+    # 找到一个刚好放不下的宽度：整栏宽度 - 1
+    full = " " + " | ".join(SHORTCUTS)
+    from ncm_player.textwidth import disp_width
+
+    tight = disp_width(full)
+    assert ui._shortcut_bar_fits(tight) is True
+    assert ui._shortcut_bar_fits(tight - 1) is False
+
+
+def test_the_hidden_shortcut_bar_gives_its_row_back_to_the_content_area():
+    """隐藏时 ``bottom_rows`` 从 2 变 1 —— 那一行回到输出 / 实况区。
+
+    这里走**真实的 ``build_frame()``**（看 ``app.output_height``），
+    而不是直接调 ``adaptive_layout()`` —— 后者只会证明数学对，
+    证明不了界面真的把那一行还回去了。
+    """
+    app_wide, _ui_w, frame_w = _main_frame(80)
+    app_narrow, _ui_n, frame_n = _main_frame(40)
+
+    assert len(frame_w) == len(frame_n) == 24, "总行数不变"
+
+    # 底部占用的行数：宽终端两行（命令行 + 快捷键栏），窄终端一行（只有命令行）
+    assert "> " in strip_ansi(frame_w[-2]), "宽终端：命令行在倒数第二行"
+    assert "Ctrl-S" in strip_ansi(frame_w[-1]), "宽终端：快捷键栏在最后一行"
+    assert "> " in strip_ansi(frame_n[-1]), "窄终端：命令行就是最后一行"
+
+    # 多出来的那一行回到了输出 / 实况区
+    assert app_narrow.output_height == app_wide.output_height + 1, \
+        "隐藏快捷键栏后，输出 / 实况区应当多出一行"
 
 
 def test_the_cursor_sits_on_the_input_line_not_on_the_bar():

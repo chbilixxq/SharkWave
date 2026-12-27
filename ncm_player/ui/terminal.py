@@ -45,7 +45,18 @@ from ..render import (
 from ..security import is_sensitive_command, sanitize_history
 from ..textwidth import disp_width, fmt_time, fold_segments, out_width, slice_disp
 from ..util import clamp
-from .comment import comment_page_lines, load_comments, send_comment
+from .comment import (
+    comment_view,
+    current_entry,
+    entry_count,
+    load_comments,
+    load_more,
+    load_more_comments,
+    select_entry,
+    send_comment,
+    toggle_comment_like,
+    toggle_floor,
+)
 from .winconsole import IS_WINDOWS as _IS_WINDOWS
 from .winconsole import WinConsole
 
@@ -388,6 +399,9 @@ class TerminalUI:
             return
         app.cm_active = False
         app.cm_composing = False
+        app.cm_reply_to = 0
+        app.cm_reply_parent = 0
+        app.cm_reply_name = ""
         song = app.cm_song
         if song:
             app.println(t('（评论页已关闭：《{_song_name} - {_song_artist}》共 {_app_cm_total} 条，输入 cm 可再次打开）', _song_name=song.name, _song_artist=song.artist, _app_cm_total=app.cm_total), "muted")
@@ -396,12 +410,16 @@ class TerminalUI:
         return max(1, self.rows - 3)
 
     def _handle_cm_event(self, ev: KeyEvent) -> None:
-        """评论页按键：浏览 j/k/Up/Down/PgUp/PgDn、l 加载更多、i 发表、q 返回。
+        """评论页按键。
 
-        上下键与 j/k 一样是**上下翻一行**（翻页用 PgUp / PgDn / 空格）。
+        光标是**条目级**的（一条评论，或它展开后的每条回复）：
+        ``j/k/Up/Down`` 挪条目并让视口跟着走；``PgUp/PgDn/空格`` 仍按**行**翻页。
+
+        ``s`` 展开 / 收起楼中楼，``v`` 点赞，``i`` 回复当前条目，``c`` 发表新评论，
+        ``l`` 按光标所在位置加载更多（展开块内 → 更多回复），``Enter`` 永远加载更多评论。
         """
         app = self.app
-        if app.cm_composing:                     # 正在写评论
+        if app.cm_composing:                     # 正在写评论 / 回复
             if ev.kind == "kind_char":
                 if ev.char.isprintable() and len(app.cm_input) < 300:
                     app.cm_input += ev.char
@@ -414,70 +432,98 @@ class TerminalUI:
             elif name in ("esc", "ctrl-c"):
                 app.cm_input = ""
                 app.cm_composing = False
+                app.cm_reply_to = 0
+                app.cm_reply_parent = 0
+                app.cm_reply_name = ""
                 app.cm_status = t('已取消输入')
             elif name == "eof":
                 app.running = False
             return
 
         page = self._cm_page_rows()
-        total_rows = len(comment_page_lines(app))
+        lines, entries = comment_view(app)
+        total_rows = len(lines)
 
-        def move(delta: int) -> None:
+        def scroll(delta: int) -> None:
             app.cm_offset = int(clamp((app.cm_offset or 0) + delta,
                                       0, max(0, total_rows - 1)))
 
-        def load_more() -> None:
-            if app.cm_loading:
-                app.cm_status = t('正在加载评论…')
+        def jump(to_last: bool) -> None:
+            """跳到首条 / 末条：光标跟着走。"""
+            app.cm_sel = (len(entries) - 1) if (to_last and entries) else 0
+            app.cm_offset = max(0, total_rows - page) if to_last else 0
+
+        def start_reply() -> None:
+            entry = current_entry(app)
+            if not entry:
+                app.cm_status = t('没有可回复的评论')
                 return
-            if not app.cm_more:
-                app.cm_status = t('已到底了（r 可刷新）')
+            c = entry["comment"]
+            cid = int(c.get("commentId") or 0)
+            if not cid:
+                app.cm_status = t('没有可回复的评论')
                 return
-            app.cm_status = t('正在加载更多评论…')
-            app.run_job(t('加载评论'), lambda: load_comments(app, reset=False))
+            app.cm_reply_to = cid
+            app.cm_reply_parent = int(entry["parent"] or cid)
+            app.cm_reply_name = str(((c.get("user") or {}).get("nickname")) or t('匿名'))
+            app.cm_composing = True
+            app.cm_input = ""
+            app.cm_status = t('输入内容后回车回复（Esc 取消）')
+
+        def start_new() -> None:
+            app.cm_reply_to = 0
+            app.cm_reply_parent = 0
+            app.cm_reply_name = ""
+            app.cm_composing = True
+            app.cm_input = ""
+            app.cm_status = t('输入内容后回车发表（Esc 取消）')
 
         if ev.kind == "kind_char":
             ch = ev.char
             if ch in ("q", "Q"):
                 self._close_cm()
             elif ch == "j":
-                move(+1)
+                select_entry(app, +1, page)
             elif ch == "k":
-                move(-1)
+                select_entry(app, -1, page)
             elif ch == " ":
-                move(+page)
+                scroll(+page)
             elif ch == "g":
-                app.cm_offset = 0
+                jump(False)
             elif ch == "G":
-                app.cm_offset = max(0, total_rows - page)
+                jump(True)
             elif ch == "l":
-                load_more()
+                load_more(app)
             elif ch in ("r", "R"):
                 app.cm_status = t('正在刷新…')
                 app.run_job(t('加载评论'), lambda: load_comments(app, reset=True))
-            elif ch in ("i", "I", "c", "C"):
-                app.cm_composing = True
-                app.cm_input = ""
-                app.cm_status = t('输入内容后回车发表（Esc 取消）')
+            elif ch == "s":
+                toggle_floor(app)
+            elif ch == "v":
+                toggle_comment_like(app)
+            elif ch in ("i", "I"):
+                start_reply()
+            elif ch in ("c", "C"):
+                start_new()
             return
 
         name = ev.name
         if name in ("q", "esc", "ctrl-b", "ctrl-c"):
             self._close_cm()
         elif name in ("pgdn",):
-            move(+page)
+            scroll(+page)
         elif name == "pgup":
-            move(-page)
+            scroll(-page)
         elif name == "down":
-            move(+1)
+            select_entry(app, +1, page)
         elif name == "up":
-            move(-1)
+            select_entry(app, -1, page)
         elif name == "home":
-            app.cm_offset = 0
+            jump(False)
         elif name == "end":
-            app.cm_offset = max(0, total_rows - page)
+            jump(True)
         elif name == "enter":
-            load_more()
+            load_more_comments(app)
         elif name == "ctrl-l":
             self._resized = True
         elif name == "eof":
@@ -501,7 +547,13 @@ class TerminalUI:
         frame[0] = fit_line(header, cols)
 
         avail = max(1, rows - 3)
-        lines = comment_page_lines(app)
+        # 先把光标夹回合法范围（渲染要靠它上色），再渲染
+        total_entries = entry_count(app)
+        if total_entries:
+            app.cm_sel = int(clamp(app.cm_sel or 0, 0, total_entries - 1))
+        else:
+            app.cm_sel = 0
+        lines, _entries = comment_view(app)
         app.cm_offset = int(clamp(app.cm_offset or 0, 0, max(0, len(lines) - 1)))
         window = lines[app.cm_offset:app.cm_offset + avail]
         for i in range(avail):
@@ -511,18 +563,22 @@ class TerminalUI:
                   + theme.paint(app.cm_status or " ", "warning"))
         frame[rows - 2] = fit_line(status, cols)
         if app.cm_composing:
-            compose = (theme.paint(t(' 发表评论 > '), "success", "bold")
+            label = (t(' 回复@{name} > ', name=app.cm_reply_name) if app.cm_reply_to
+                     else t(' 发表评论 > '))
+            compose = (theme.paint(label, "success", "bold")
                        + app.cm_input)
             frame[rows - 1] = fit_line(ansi_cut(compose, cols - 1)
                                        if ansi_width(compose) >= cols else compose,
                                        cols)
         else:
             hint = _fold_hint(cols, [
-                (1, t('i 发表评论')),
-                (2, t('j/k/Up/Down 翻行')),
-                (3, t('PgUp/PgDn/空格 翻页')),
-                (4, t('l 加载更多')),
-                (5, t('r 刷新')),
+                (1, t('j/k 上下条')),
+                (2, t('v 点赞')),
+                (3, t('s 楼中楼')),
+                (4, t('i 回复')),
+                (5, t('c 发表评论')),
+                (6, t('l 更多')),
+                (7, t('r 刷新')),
                 (0, t('q 返回')),
             ])
             frame[rows - 1] = fit_line(theme.paint(hint, "muted"), cols)
@@ -907,7 +963,11 @@ class TerminalUI:
             self._resized = False
             self.prev_frame = []
             self._write("\x1b[2J")
-        layout = adaptive_layout(self.cols, self.rows, bottom_rows=2)
+        # 底部快捷键栏：整栏放得下才留两行（命令行 + 快捷键栏），
+        # 放不下就只留命令行那一行 —— 多出来的那行还给输出 / 实况区。
+        show_bar = self._shortcut_bar_fits(self.cols)
+        layout = adaptive_layout(self.cols, self.rows,
+                                 bottom_rows=2 if show_bar else 1)
         cols, rows = layout["cols"], layout["rows"]
         # 光标默认落在最后一行（二维码页 / 评论页 / 浏览页）；
         # 主页面底部有「命令行 + 快捷键栏」两行，光标要挪到命令行那行。
@@ -973,10 +1033,15 @@ class TerminalUI:
             for i in range(live_h):
                 frame[start + i] = fit_line(self._mini_line(i, cols, live_h), cols)
 
-        # 3) 输入行（倒数第二行）+ 快捷键栏（最后一行）
-        self._cursor_row = rows - 1
-        frame[rows - 2] = self._prompt_line(cols)
-        frame[rows - 1] = fit_line(self._shortcut_line(cols), cols)
+        # 3) 输入行（倒数第二行）+ 快捷键栏（最后一行）；
+        #    放不下时没有快捷键栏，命令行就是最后一行。
+        if show_bar:
+            self._cursor_row = rows - 1
+            frame[rows - 2] = self._prompt_line(cols)
+            frame[rows - 1] = fit_line(self._shortcut_line(cols), cols)
+        else:
+            self._cursor_row = rows
+            frame[rows - 1] = self._prompt_line(cols)
         return frame
 
     def _build_browse_frame(self, cols: int, rows: int) -> List[str]:
@@ -1053,13 +1118,9 @@ class TerminalUI:
                 return self.theme.paint(" " * marker_w + " " + text, "muted")
         return ""
 
-    def _shortcut_line(self, cols: int) -> str:
-        """主页面底部（命令行**下面**）的快捷键栏。
-
-        放不下时按**优先级整段折叠**（同 P3-16 的按键提示行）：
-        绝不从右边硬切 —— 切出半截「Ctrl-Spa…」比整段不显示更糟。
-        """
-        segs = [
+    def _shortcut_segments(self) -> List[Tuple[int, str]]:
+        """快捷键栏的六段（顺序 = 显示顺序，数字 = 折叠优先级）。"""
+        return [
             (4, t('Ctrl-S 搜索')),
             (1, t('Ctrl-Space 播放/暂停')),
             (2, t('F3 上一首')),
@@ -1067,9 +1128,28 @@ class TerminalUI:
             (3, t('+ 音量+')),
             (3, t('- 音量-')),
         ]
+
+    def _shortcut_bar_fits(self, cols: int) -> bool:
+        """六段**整栏**放得下吗（含行首那个空格）。
+
+        放不下就**整栏不画**：以前是按优先级折叠，窄到最后那一行是空的
+        却仍然占着一行 —— 内容区白少一行。半截栏也不如没有。
+        宽度按**当前语言的实际显示列宽**算（CJK 算 2 列），并且**每帧重算** ——
+        终端随时会 resize。
+        """
+        full = " " + " | ".join(text for _prio, text in self._shortcut_segments())
+        return disp_width(full) <= cols
+
+    def _shortcut_line(self, cols: int) -> str:
+        """主页面底部（命令行**下面**）的快捷键栏。
+
+        调用方已经用 :meth:`_shortcut_bar_fits` 判定过「放得下才画」，
+        这里的折叠只是**保险**（万一整栏刚好差一列，也不会硬切）。
+        """
         avail = max(0, cols - 1)          # 开头留一个空格，别贴着行首
         return self.theme.paint(
-            " " + fold_segments(segs, avail, sep=" | "), "muted")
+            " " + fold_segments(self._shortcut_segments(), avail, sep=" | "),
+            "muted")
 
     def _prompt_line(self, cols: int) -> str:
         if self.app.secret_active:
