@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 
 import pytest
 
@@ -252,7 +254,9 @@ def _run_info(app, args):
 def _setup(app, monkeypatch, meta):
     app.engine.current = Song(id=185809, name="彩虹", artists=["周杰伦"],
                               album="我很忙", album_id=18886, duration=269_000)
-    monkeypatch.setattr(app.api, "song_meta", lambda sid: meta)
+    # v1.0.9 起 info 走预取器（P3-27），最终落到 api.song_meta(sid, budget)
+    monkeypatch.setattr(app.api, "song_meta",
+                        lambda sid, budget=0.0: meta)
 
 
 def test_info_shows_the_eight_fields_in_order(tmp_path, monkeypatch):
@@ -327,3 +331,91 @@ def test_info_uses_three_different_colors(tmp_path, monkeypatch):
     assert len(set(codes)) == 3, codes
     # 三种颜色都要真的上色（不能是空元组）
     assert all(c for c in codes)
+
+
+# --------------------------------------------------------------------------
+# 预取 + 缓存（P3-27）
+# --------------------------------------------------------------------------
+
+def test_info_second_call_sends_no_request(tmp_path, monkeypatch):
+    """同一首歌连敲两次 ``info``：第二次命中缓存，一个请求都不发。"""
+    app = _make_app()
+    app.engine.current = Song(id=185809, name="彩虹", artists=["周杰伦"],
+                              album="我很忙", album_id=18886, duration=269_000)
+    calls = []
+
+    def fake_meta(sid, budget=0.0):
+        calls.append(sid)
+        return SongMeta(bpm=73, genres=["流行"], play_count=3)
+
+    monkeypatch.setattr(app.api, "song_meta", fake_meta)
+
+    first = _run_info(app, [])
+    second = _run_info(app, [])
+    assert len(calls) == 1, "第二次应当命中缓存，不该再发请求：%s" % calls
+    assert "bpm：73" in first
+    assert "bpm：73" in second, "两次显示的内容必须一致"
+
+
+def test_info_gives_up_quickly_when_the_network_is_slow(tmp_path, monkeypatch):
+    """网络极慢时 ``info`` 不再干等 12 秒：最多等 WAIT_SECONDS，然后显示 ``--``。
+
+    而后台那次请求**继续跑**，跑完入缓存 —— 下一次 ``info`` 立刻就有。
+    """
+    import time
+
+    from ncm_player import metacache
+
+    app = _make_app()
+    app.engine.current = Song(id=185809, name="彩虹", artists=["周杰伦"],
+                              album="我很忙", album_id=18886, duration=269_000)
+    release = threading.Event()
+
+    def slow_meta(sid, budget=0.0):
+        release.wait(5.0)
+        return SongMeta(bpm=73, genres=["流行"], play_count=3)
+
+    monkeypatch.setattr(app.api, "song_meta", slow_meta)
+    monkeypatch.setattr(metacache, "WAIT_SECONDS", 0.05)
+
+    begin = time.monotonic()
+    lines = _run_info(app, [])
+    elapsed = time.monotonic() - begin
+    assert elapsed < 2.0, "info 不该干等：%.2f 秒" % elapsed
+    assert "bpm：--" in lines
+    assert "曲风：--" in lines
+
+    release.set()
+    for _ in range(300):
+        if app.meta_cache.get(185809) is not None:
+            break
+        time.sleep(0.01)
+    lines = _run_info(app, [])
+    assert "bpm：73" in lines, "后台跑完后，第二次 info 应当立刻命中缓存"
+
+
+def test_track_event_triggers_a_background_prefetch(tmp_path, monkeypatch):
+    """开始播放一首歌时就要在后台预取（P3-27）。"""
+    app = _make_app()
+    calls = []
+
+    def fake_meta(sid, budget=0.0):
+        calls.append(sid)
+        return SongMeta(bpm=73)
+
+    monkeypatch.setattr(app.api, "song_meta", fake_meta)
+    song = Song(id=185809, name="彩虹", artists=["周杰伦"],
+                album="我很忙", album_id=18886, duration=269_000)
+    app.engine.events.put(("track", song))
+    app.pump_events()
+
+    for _ in range(300):
+        if calls:
+            break
+        time.sleep(0.01)
+    assert calls == [185809], "track 事件应当触发一次后台预取"
+    for _ in range(300):
+        if app.meta_cache.get(185809) is not None:
+            break
+        time.sleep(0.01)
+    assert app.meta_cache.get(185809) is not None

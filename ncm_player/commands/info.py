@@ -37,12 +37,17 @@ def _require_login(app: Application) -> int:
 def _fetch_song_meta(app: Application, song: Song) -> SongMeta:
     """取当前歌曲的附加信息；取不到就返回空信息（界面显示 ``--``）。
 
-    这一步会发网络请求，所以期间挂上「正在…」提示；
-    任何异常都在这里吞掉 —— 附加信息是锦上添花，不该让整条命令失败。
+    走 :class:`~ncm_player.metacache.MetaPrefetcher`（P3-27）：
+    播放时已经在后台预取过，**命中缓存时一个网络请求都不发**；
+    没命中也**最多等 5 秒**，等不到就显示 ``--`` ——
+    而后台那次请求继续跑完并入缓存，下一次 ``info`` 立刻就有。
+
+    期间挂上「正在…」提示；任何异常都在这里吞掉 ——
+    附加信息是锦上添花，不该让整条命令失败。
     """
     app.busy = t('读取歌曲信息…')
     try:
-        return app.api.song_meta(song.id)
+        return app.meta_prefetch.get(song.id)
     except Exception:      # noqa: BLE001 —— 附加信息取不到不影响本地字段
         return SongMeta()
     finally:
