@@ -33,7 +33,7 @@
 
 ![SharkWave 宽屏双栏界面](screenshots/preview-wide.png)
 
-**当前版本：v1.0.7**
+**当前版本：v1.0.9**
 
 **许可协议：代码 GPL-3.0，文档与预览图 CC BY-NC-SA 4.0**
 代码可自由使用、修改与再分发（含商业用途），但衍生作品须同样以 GPL-3.0 发布；
@@ -286,7 +286,8 @@ python3 tools/build_exe.py --onedir     # 单目录模式，启动更快
 
 进入界面后输入 `help` 查看命令一览；输入 `help <命令>` 查看该命令的**详细帮助**
 （用法、参数、说明、示例、注意事项、相关命令）。支持 Tab 补全、上下方向键翻历史、PgUp/PgDn 翻输出
-（在浏览页 / 评论页里 `↑`/`↓` 改为滚一行，回填历史用 `Ctrl-P` / `Ctrl-N`）。
+（在浏览页里 `↑`/`↓` 改为滚一行；**评论页里 `↑`/`↓` 改为上下挪条目**，
+回填历史用 `Ctrl-P` / `Ctrl-N`）。
 
 ### 播放控制
 | 命令 | 说明 |
@@ -440,7 +441,7 @@ add                 # 不带参数 → 默认选中当前正在播放的那首
 | `lyric` | 打印当前歌词上下文 |
 | `lyric on/off` `lyric trans` `lyric roman` | 翻译开关 / 罗马音开关 |
 | `lyric offset <±秒>` | 歌词时间轴微调 |
-| `comment`（`cm`） | **全屏评论页**：翻页浏览全部评论（热评置顶），`i` 发表评论（需登录） |
+| `comment`（`cm`） | **全屏评论页**：浏览全部评论（按推荐排序），`v` 点赞、`s` 展开楼中楼、`i` 回复、`c` 发表评论（需登录） |
 
 > 如需将歌词保存到本地，请使用 `download -l`，而非 `lyric`。
 
@@ -517,6 +518,11 @@ add                 # 不带参数 → 默认选中当前正在播放的那首
   `Ctrl-S` 搜索 · `Ctrl-Space` 播放 / 暂停 · `F3` 上一首 · `F4` 下一首 ·
   `+` / `-` 调音量（**仅在输入行为空时生效**）。
   因此主页面底部是**两行**：命令行（倒数第二行）+ 快捷键栏（最后一行），光标仍落在命令行那行。
+* **快捷键栏放不下时整栏隐藏**：终端宽度不够放下**整栏**快捷键时，
+  快捷键栏**整行不画**（不是切半句、也不留空行），命令行成为**最后一行**，
+  被占掉的那一行**还给输出 / 实况区**（总行数不变）。
+  宽度按**当前语言的实际显示列宽**算（中文整栏需 **79 列**、英文 **76 列**），
+  并**随终端 resize 每帧重算**。
 * **窄终端下的提示行**：全屏视图底部那行按键提示太长时，会**按优先级整段折叠**
   （不是从右边硬切）——「怎么退出」永远可见。
 * **全角宽度**：中文 / 日文按 2 列计算，表格、进度条、面板边框在中英混排下保持对齐。
@@ -777,9 +783,19 @@ SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
 执行 `login cookie <MUSIC_U>` 导入浏览器凭证。
 
 **评论页的使用方法**：输入 `cm`（或 `comment`）进入全屏评论页：
-`j/k` 翻行、`PgUp/PgDn/空格` 翻页、`g/G` 跳转首尾、`l` 加载下一页、`r` 刷新、
-`q` 返回；按 `i` 撰写评论、回车发表（需先通过 `login qr` / `login sms` /
-`login cookie` 登录，未登录时会有提示），`Esc` 取消输入。热评排在最前。
+
+- `j/k` / `↑` `↓` **上下挪条目**（一条评论、或已展开的一条回复），视口自动跟随；
+- `PgUp/PgDn/空格` **按行翻页**、`g/G` 跳转首尾；
+- `l` **加载更多** —— 光标在展开的楼中楼里就加载更多**回复**，否则加载更多**评论**；
+  `Enter` 始终是加载更多评论；
+- `s` **展开 / 收起楼中楼**（内联展开在父评论下面，收起后再展开不重新请求）；
+- `v` **点赞 / 取消点赞**当前条目（评论或回复都可以）；
+- `i` **回复**当前条目，`c` 对歌曲**发表新评论**；
+- `r` 刷新（主列表 + 已展开的回复）；
+- `q` 返回。
+
+发表 / 回复需先通过 `login qr` / `login sms` / `login cookie` 登录，未登录时会有提示；
+`Esc` 取消输入。评论按**推荐排序**（v2 接口，没有独立的「热评置顶」字段）。
 
 **短信验证码未送达 / 登录被拒绝**：常见原因为发送过于频繁或触发风控，
 稍后重试即可；若服务端要求图形验证码（终端中不便完成），提示中会说明，
@@ -803,7 +819,7 @@ SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt ./sharkwave-linux-x86_64
 ```
 main.py                  # 程序入口（转发到 ncm_player.cli:main）
 ncm_player/              # 全部实现（纯标准库，按职责分模块，见下表）
-tests/                   # pytest 测试套件（691 项）
+tests/                   # pytest 测试套件（755 项）
 LICENSE                  # GPL-3.0 完整法律文本（仅针对源代码）
 NOTICE                   # 分资源授权说明（哪类文件适用哪种许可证）
 LICENSES/
@@ -855,15 +871,15 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 | `theme/` | 主题系统：`spec.py` 解析校验 · `core.py` 装载渲染 · `*.json` 主题文件（**主题列表的唯一来源**）· `THEME_DEV.md` 开发说明 |
 | `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / 配置目录解析 / 用户数据目录 |
 | `crypto` | AES-128-CBC / ECB（T 查表实现）、RSA 模幂、weapi 加密 + 可选的 C 加速后端 |
-| `decryptor` | NCM 解密的进程隔离：在子进程中计算，不占用主进程 GIL |
+| `decryptor` | NCM 解密的进程隔离：≥ 64 MB 的文件放到子进程里算，不占用主进程 GIL |
 | `security` | 凭证保护：敏感命令判定、历史清理、掩码输入、凭证解析 |
 | `providers/` | 音源抽象层：`base` 定义 `MusicProvider` 接口，`netease` 是网易云实现，注册表与工厂 |
 | `audio` | NCM（`CTENFDAM`）解密、音频格式识别、文件名与目录名清洗、音质回退阶梯 |
 | `cover` | 图片格式识别；mp3 写 ID3v2 `APIC`、flac 写 `METADATA_BLOCK_PICTURE` |
 | `client` | HTTP 客户端：Cookie 管理 + api / weapi 双通道、风控退避重试 |
 | `models` | `Song` / `Playlist` / `Artist` / `Album` / `ResultSet` / `LyricSheet` |
-| `api` | 兼容垫片：`api.NcmApi` 现指向 `NeteaseProvider`（旧脚本仍可 import） |
-| `backends/` | 播放后端：`base` 抽象、`mpv` / `ffplay` / `mpg123` / `sim` 四种实现 |
+| `metacache` | 歌曲附加信息的预取 + TTL/LRU 缓存 + single-flight（`info` 不再同步阻塞） |
+| `backends/` | 播放后端：`base` 抽象、`mpv` / `ffplay` / `mpg123` / `sim` 四种实现；按系统筛选（`mpv` / `mpg123` 仅 Linux / macOS） |
 | `config` | 持久化配置（`config.json`） |
 | `engine/` | 播放引擎（拆自原先 594 行的 `engine.py`）：`queue` 队列 / `lyrics` 歌词 / `cache` 缓存 / `backends` 内核 / `player` 编排 |
 | `ansi` | 带 ANSI 序列的宽度度量、截断、补齐、折行 |
@@ -882,7 +898,7 @@ screenshots/             # 项目资源：preview-*.png（tui-* 是测试输出�
 > 因此入口 `main.py` 会显式 `import ncm_player.commands`。
 
 ```bash
-python3 -m pytest -v                    # pytest 测试套件（691 项，CI 每次都运行）
+python3 -m pytest -v                    # pytest 测试套件（755 项，CI 每次都运行）
 python3 main.py --selftest              # 离线自检（16 项）
 python3 tools/i18n_check.py             # 消息目录与源码一致性（CI 阻断）
 python3 tools/check_version.py          # 版本号单一来源（CI 阻断）

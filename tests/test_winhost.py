@@ -166,3 +166,120 @@ def test_conhost_guard_is_wired_into_main():
     with io.open(path, encoding="utf-8") as fh:
         src = fh.read()
     assert "_guard_conhost(args)" in src
+
+
+# --------------------------------------------------------------------------
+# VT（ANSI 转义序列）启动守卫（P3-29）
+#
+# 以前 VT 开不起来是**静默**的：``WinConsole._enable_vt()`` 返回 False 就完事，
+# 界面照样渲染，出来的是一片转义乱码。
+# 现在开不了就明确拒绝启动，并说清楚怎么办。
+#
+# 全部用例都能在 Linux 上跑：``sys.platform`` 与
+# ``ncm_player.ui.winconsole.vt_supported`` 都可以被 monkeypatch 换掉。
+# --------------------------------------------------------------------------
+
+from ncm_player.ui import winconsole  # noqa: E402  —— 放在文件末尾的用例区
+
+
+def test_vt_state_is_true_off_windows():
+    """非 Windows 平台一律支持 —— POSIX 终端一直支持 ANSI。"""
+    assert winconsole.vt_state() is True
+
+
+def test_vt_supported_treats_unknown_as_supported(monkeypatch):
+    """「判断不了」（None）必须按**支持**处理。
+
+    mintty / VS Code 集成终端的 stdout 不是 Windows 控制台，
+    ``GetConsoleMode`` 必然失败 —— 但那些终端完全支持 ANSI。
+    把它们当成「不支持」会把一大票正常用户挡在门外。
+    """
+    monkeypatch.setattr(winconsole, "vt_state", lambda: None)
+    assert winconsole.vt_supported() is True
+    monkeypatch.setattr(winconsole, "vt_state", lambda: True)
+    assert winconsole.vt_supported() is True
+    monkeypatch.setattr(winconsole, "vt_state", lambda: False)
+    assert winconsole.vt_supported() is False
+
+
+@pytest.fixture
+def on_windows(monkeypatch):
+    """让 VT 守卫以为自己在 Windows 上，并且要渲染交互界面。"""
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    monkeypatch.setattr(cli, "_is_interactive", lambda args: True)
+
+
+@pytest.fixture
+def vt_broken(monkeypatch):
+    """Windows 上 VT 明确开不了。"""
+    monkeypatch.setattr(winconsole, "vt_supported", lambda: False)
+
+
+def test_vt_failure_is_refused(on_windows, vt_broken, capsys):
+    assert cli._guard_vt(_Args()) is True
+    err = capsys.readouterr().err
+    assert "VT" in err
+    assert "--plain" in err, "必须告诉用户还有纯文本模式这条路"
+    assert "Windows Terminal" in err
+
+
+def test_vt_failure_exits_with_a_nonzero_code(on_windows, vt_broken,
+                                             monkeypatch, capsys):
+    """被拒绝时 main() 返回非 0，且**不渲染界面**。"""
+    monkeypatch.setattr("ncm_player.winhost.is_conhost", lambda *a, **k: False)
+    code = cli.main([])
+    assert code != 0
+    assert "SharkWave" not in capsys.readouterr().out
+
+
+def test_conhost_flag_forces_startup_even_without_vt(on_windows, vt_broken,
+                                                    capsys):
+    """``--conhost`` 的语义是「我知道这不支持，我自己负责」：警告 + 放行。"""
+    assert cli._guard_vt(_Args(conhost=True)) is False
+    out = capsys.readouterr().out
+    assert "VT" in out
+    assert ("警告" in out) or ("Warning" in out)
+
+
+def test_working_vt_is_allowed(on_windows, monkeypatch, capsys):
+    monkeypatch.setattr(winconsole, "vt_supported", lambda: True)
+    assert cli._guard_vt(_Args()) is False
+    assert cli._guard_vt(_Args(conhost=True)) is False
+
+
+def test_unknown_vt_is_allowed(on_windows, monkeypatch):
+    """判断不了（mintty / VS Code）→ 放行。"""
+    monkeypatch.setattr(winconsole, "vt_supported", lambda: True)
+    assert cli._guard_vt(_Args()) is False
+
+
+def test_plain_mode_is_allowed_even_without_vt(on_windows, vt_broken,
+                                              monkeypatch):
+    """``--plain`` 不渲染界面（不用 ANSI），不该被拦。"""
+    monkeypatch.setattr(cli, "_is_interactive", lambda args: False)
+    assert cli._guard_vt(_Args(plain=True)) is False
+
+
+def test_non_windows_is_never_refused(monkeypatch, vt_broken):
+    """非 Windows 平台一律放行 —— 守卫只管 Windows。"""
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    monkeypatch.setattr(cli, "_is_interactive", lambda args: True)
+    assert cli._guard_vt(_Args()) is False
+
+
+def test_vt_guard_is_wired_into_main():
+    """守卫必须真的接在 main() 的启动路径上（而不是一个没人调用的函数）。"""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "ncm_player", "cli.py")
+    with io.open(path, encoding="utf-8") as fh:
+        src = fh.read()
+    assert "_guard_vt(args)" in src
+
+
+def test_vt_guard_runs_after_the_conhost_guard():
+    """顺序：在 conhost 上，用户该先看到更具体的 conhost 提示。"""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "ncm_player", "cli.py")
+    with io.open(path, encoding="utf-8") as fh:
+        src = fh.read()
+    assert src.index("_guard_conhost(args)") < src.index("_guard_vt(args)")

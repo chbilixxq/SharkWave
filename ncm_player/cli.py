@@ -190,6 +190,56 @@ def _guard_conhost(args: Any) -> bool:
     return True
 
 
+def _guard_vt(args: Any) -> bool:
+    """Windows + 开不了 VT 的启动守卫（P3-29）。
+
+    VT（ANSI 转义序列）开不起来时，**以前是静默的** ——
+    ``WinConsole._enable_vt()`` 返回 ``False`` 就完事，界面照样渲染，
+    出来的是一片转义乱码，用户根本不知道出了什么事。
+
+    现在开不了就**拒绝启动**并说清楚怎么办。返回 True = 已拒绝。
+
+    放行的情况（一个都不能少）：
+
+    * **不是 Windows** —— POSIX 终端一直支持 ANSI；
+    * **不打算渲染交互界面**（``--plain`` / 管道 / 重定向）——
+      纯文本模式根本不用 ANSI；
+    * **判断不了**（mintty / VS Code 集成终端等 stdout 不是控制台的环境）——
+      见 :func:`ncm_player.ui.winconsole.vt_state`；
+    * 显式给了 ``--conhost`` —— 语义是「我知道这不支持，我自己负责」，
+      与既有的 conhost 策略一致：警告 + 放行。
+
+    可测性：``sys.platform`` 与
+    ``ncm_player.ui.winconsole.vt_supported`` 都可以被 ``monkeypatch`` 换掉，
+    于是**在 Linux 上也能把这条路径完整跑一遍**。
+    """
+    from ncm_player.i18n import t
+
+    if sys.platform != "win32":
+        return False
+    if not _is_interactive(args):
+        return False
+
+    # 写成模块属性查找（而不是 from ... import），
+    # 测试才能用 monkeypatch 换掉它
+    from ncm_player.ui import winconsole
+    if winconsole.vt_supported():
+        return False
+
+    if getattr(args, "conhost", False):
+        # 用户明确要求强制启动 —— 先把话说清楚，再继续
+        print("=" * 60)
+        print(t('警告：当前终端无法启用 VT（ANSI 转义序列），界面会显示成乱码。'))
+        print("=" * 60)
+        return False
+
+    print(t('当前终端无法启用 VT（ANSI 转义序列），界面无法正常显示。'),
+          file=sys.stderr)
+    print(t('请改用 Windows Terminal 运行；也可以加 --plain 以纯文本模式运行。'),
+          file=sys.stderr)
+    return True
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     # 必须在任何输出之前统一编码：--lang 校验失败时马上要往 stderr 打印
     _force_utf8_stdio()
@@ -229,6 +279,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # Windows + conhost：直接拒绝启动，不渲染界面（--conhost 可强制放行）
     if _guard_conhost(args):
+        return 2
+
+    # Windows + 开不了 VT：同样拒绝启动（--conhost 可强制放行）
+    if _guard_vt(args):
         return 2
 
     # -c 里的凭证会留在用户 shell 的历史里 —— 明确提示更安全的用法

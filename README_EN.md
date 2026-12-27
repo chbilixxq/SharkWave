@@ -39,7 +39,7 @@ Drop the pile of heavy pip dependencies: all you need is the source, Python and 
 
 ![SharkWave wide two-column layout](screenshots/preview-wide.png)
 
-**Current version: v1.0.7**
+**Current version: v1.0.9**
 
 **Licensing: code under GPL-3.0, documentation and preview images under CC BY-NC-SA 4.0**
 The code may be freely used, modified and redistributed (commercial use included),
@@ -322,7 +322,8 @@ some antivirus products.
 
 Type `help` inside the interface for a command overview; type `help <command>` for the **detailed help**
 (usage, parameters, notes, examples, caveats, related commands). Tab completion, up/down history and PgUp/PgDn output scrolling are supported
-(in the browse / comment views `↑`/`↓` scroll by one line instead; recall a history command with `Ctrl-P` / `Ctrl-N`).
+(in the browse view `↑`/`↓` scroll by one line instead; **in the comment view `↑`/`↓` move between
+entries**; recall a history command with `Ctrl-P` / `Ctrl-N`).
 
 ### Playback control
 | Command | Description |
@@ -478,7 +479,7 @@ add                 # no argument → the song currently playing is selected
 | `lyric` | Print the lyric context around the current line |
 | `lyric on/off` `lyric trans` `lyric roman` | Toggle translation / Romanisation |
 | `lyric offset <±sec>` | Adjust the lyric timeline |
-| `comment` (`cm`) | **Full-screen comment page**: browse all comments (hot ones first), press `i` to post one (login required) |
+| `comment` (`cm`) | **Full-screen comment page**: browse all comments (recommended order), press `v` to like, `s` to expand replies, `i` to reply, `c` to post a new comment (login required) |
 
 > To store lyrics locally, use `download -l`, not `lyric`.
 
@@ -560,6 +561,12 @@ Validation is uniform as well:
   `+` / `-` volume (**only when the input line is empty**).
   The bottom of the main screen is therefore **two lines**: the command line (second from the bottom)
   plus the shortcut bar (last line); the cursor still sits on the command line.
+* **The shortcut bar disappears entirely when it does not fit**: when the terminal is too narrow for the
+  **whole** bar, the bar is **not drawn at all** (never half-cut, never a blank line), the command line
+  becomes the **last line**, and the freed row goes **back to the output / live area** (the total row
+  count does not change). The width is measured in the **actual display width of the current language**
+  (the full bar needs **79 columns** in Chinese, **76** in English) and is **recomputed every frame**,
+  so it follows terminal resizes.
 * **Narrow terminals**: when the key-hint line of a full-screen view is too long it is **folded whole
   segments by priority** (not hard-cut on the right) — "how to quit" always stays visible.
 * **Wide characters**: CJK text is counted as 2 columns, so tables, progress bars and panel borders stay aligned in mixed Chinese/English output.
@@ -843,10 +850,21 @@ opening it in a **desktop browser** signs in to the web version (the session sta
 so to log the player itself in, run `login cookie <MUSIC_U>` to import the browser's credentials.
 
 **Using the comment page**: type `cm` (or `comment`) to open the full-screen comment page:
-`j/k` scrolls by line, `PgUp/PgDn/Space` pages, `g/G` jumps to the ends, `l` loads the next page,
-`r` refreshes, `q` returns; press `i` to write a comment and Enter to post it (log in first with
-`login qr` / `login sms` / `login cookie`, otherwise a message is shown), `Esc` cancels the input.
-Hot comments are listed first.
+
+- `j/k` / `↑` `↓` move **between entries** (a comment, or an expanded reply); the viewport follows;
+- `PgUp/PgDn/Space` page **by line**, `g/G` jump to the ends;
+- `l` **loads more** — more **replies** when the cursor is inside an expanded thread, otherwise more
+  **comments**; `Enter` always loads more comments;
+- `s` **expands / collapses** a thread (replies are shown inline under the parent; collapsing and
+  re-expanding does not re-request them);
+- `v` **likes / unlikes** the current entry (comments and replies both work);
+- `i` **replies** to the current entry, `c` posts a **new** comment on the song;
+- `r` refreshes (main list plus the expanded replies);
+- `q` returns.
+
+Posting and replying require logging in first with `login qr` / `login sms` / `login cookie`,
+otherwise a message is shown; `Esc` cancels the input. Comments are listed in **recommended order**
+(the v2 endpoint has no separate "hot comments first" field).
 
 **SMS code not received / login rejected**: the usual causes are sending too often or triggering
 risk control; retry after a short wait. If the server requires a CAPTCHA (impractical in a
@@ -874,7 +892,7 @@ credentials automatically.
 ```
 main.py                  # entry point (forwards to ncm_player.cli:main)
 ncm_player/              # the whole implementation (standard library only, split by responsibility — see below)
-tests/                   # pytest suite (691 checks)
+tests/                   # pytest suite (755 checks)
 LICENSE                  # the full GPL-3.0 legal text (source code only)
 NOTICE                   # per-resource licensing summary (which file falls under which licence)
 LICENSES/
@@ -926,15 +944,15 @@ The dependency direction is strictly bottom-up and there are no circular imports
 | `theme/` | Theme system: `spec.py` parsing and validation · `core.py` loading and rendering · the `*.json` theme files (**the single source of the theme list**) · `THEME_DEV.md` (authoring guide) |
 | `util` | `clamp` / `ensure_dir` / `now_ms` / `safe_json` / configuration-directory resolution / user data directory |
 | `crypto` | AES-128-CBC / ECB (T-table implementation), RSA modular exponentiation, weapi encryption + optional C acceleration backend |
-| `decryptor` | Process isolation for NCM decryption: computed in a subprocess, keeping the main process's GIL free |
+| `decryptor` | Process isolation for NCM decryption: files of 64 MB or more are decrypted in a subprocess, keeping the main process's GIL free |
 | `security` | Credential protection: sensitive-command detection, history cleanup, masked input, credential parsing |
 | `providers/` | Music-provider abstraction: `base` defines the `MusicProvider` interface, `netease` is the NetEase implementation, plus the registry and factory |
 | `audio` | NCM (`CTENFDAM`) decryption, audio format detection, file and directory name sanitising, quality fallback ladder |
 | `cover` | Image format detection; mp3 ID3v2 `APIC` writing, flac `METADATA_BLOCK_PICTURE` writing |
 | `client` | HTTP client: cookie handling + api / weapi channels, risk-control backoff retries |
 | `models` | `Song` / `Playlist` / `Artist` / `Album` / `ResultSet` / `LyricSheet` |
-| `api` | Compatibility shim: `api.NcmApi` now points at `NeteaseProvider` (existing scripts can still import it) |
-| `backends/` | Playback backends: the `base` abstraction and the `mpv` / `ffplay` / `mpg123` / `sim` implementations |
+| `metacache` | Prefetching + TTL/LRU cache + single-flight for song metadata (so `info` no longer blocks) |
+| `backends/` | Playback backends: the `base` abstraction and the `mpv` / `ffplay` / `mpg123` / `sim` implementations; filtered by OS (`mpv` / `mpg123` are Linux / macOS only) |
 | `config` | Persistent configuration (`config.json`) |
 | `engine/` | Playback engine (split from the former 594-line `engine.py`): `queue` / `lyrics` / `cache` / `backends` / `player` orchestration |
 | `ansi` | Width measurement, truncation, padding and wrapping that understand ANSI sequences |
@@ -953,7 +971,7 @@ The dependency direction is strictly bottom-up and there are no circular imports
 > which is why the entry point `main.py` explicitly does `import ncm_player.commands`.
 
 ```bash
-python3 -m pytest -v                    # pytest suite (691 checks, runs on every CI build)
+python3 -m pytest -v                    # pytest suite (755 checks, runs on every CI build)
 python3 main.py --selftest              # offline self-test (16 checks)
 python3 tools/i18n_check.py             # message catalogues vs. source (CI blocker)
 python3 tools/check_version.py          # single-source version number (CI blocker)

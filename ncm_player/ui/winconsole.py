@@ -112,6 +112,61 @@ _VK_SPACE = 0x20
 #: CapsLock=0x14、NumLock=0x90、ScrollLock=0x91 是状态键，一并算上。
 _MODIFIER_VKS = frozenset((0x10, 0x11, 0x12, 0x14, 0x5B, 0x5C, 0x90, 0x91))
 
+
+# --------------------------------------------------------------------------
+# VT（ANSI 转义序列）能力判定
+# --------------------------------------------------------------------------
+
+def vt_state() -> Optional[bool]:
+    """当前终端能不能用 ANSI 转义序列（VT）。
+
+    三态，而不是两态 —— **「判断不了」和「明确不支持」必须分开**：
+
+    * ``True``  —— 能开 VT（POSIX 终端一直支持；Windows 上成功打开）；
+    * ``False`` —— **拿得到控制台，但开不了 VT**（老 conhost 之类）；
+    * ``None``  —— **判断不了**：拿不到控制台句柄
+      （输出被重定向 / 管道 / mintty / VS Code 集成终端）。
+
+    为什么「判断不了」不能当成「不支持」：Git Bash / MSYS2 的 mintty 与
+    VS Code 的集成终端里 stdout **不是** Windows 控制台，
+    ``GetConsoleMode`` 必然失败 —— 但那些终端**完全支持 ANSI**。
+    把它们当成「不支持」会把一大票正常用户挡在门外。
+
+    非 Windows 平台一律返回 ``True``（POSIX 终端一直支持 ANSI）。
+    """
+    if not IS_WINDOWS:
+        return True
+    if ctypes is None or wintypes is None:
+        return None
+    try:
+        kernel32 = ctypes.windll.kernel32          # type: ignore[attr-defined]
+        kernel32.GetStdHandle.restype = wintypes.HANDLE
+        kernel32.GetStdHandle.argtypes = [ctypes.c_uint32]
+        kernel32.GetConsoleMode.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32)]
+        kernel32.SetConsoleMode.argtypes = [
+            wintypes.HANDLE, ctypes.c_uint32]
+        handle = kernel32.GetStdHandle(-11)        # STD_OUTPUT_HANDLE
+        if not handle or handle == _INVALID_HANDLE_VALUE:
+            return None                            # 拿不到控制台 → 判断不了
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return None                            # 不是控制台 → 判断不了
+        new_mode = mode.value | _ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        # 是控制台，但开不了 VT → False；开得了 → True
+        return bool(kernel32.SetConsoleMode(handle, new_mode))
+    except Exception:
+        return None
+
+
+def vt_supported() -> bool:
+    """当前终端**能不能正常渲染**界面（给启动守卫用）。
+
+    只有**明确开不了 VT**（:func:`vt_state` 返回 ``False``）才算不支持；
+    「判断不了」按支持处理 —— 见 :func:`vt_state` 的说明。
+    """
+    return vt_state() is not False
+
 #: **特殊键**的虚拟键码 —— 这些键在控制台里没有字符（UnicodeChar 为 0），
 #: MSVCRT 用 ``'\\x00'`` / ``'\\xe0'`` + 扫描码两字节来表示它们。
 #:
@@ -180,30 +235,13 @@ class WinConsole:
         self._raw = False
 
     def _enable_vt(self) -> bool:
-        """打开 ENABLE_VIRTUAL_TERMINAL_PROCESSING，让 ANSI 序列生效。"""
-        if ctypes is None or wintypes is None:
-            return False
-        try:
-            kernel32 = ctypes.windll.kernel32          # type: ignore[attr-defined]
-            kernel32.GetStdHandle.restype = wintypes.HANDLE
-            kernel32.GetStdHandle.argtypes = [ctypes.c_uint32]
-            kernel32.GetConsoleMode.argtypes = [
-                wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32)]
-            kernel32.SetConsoleMode.argtypes = [
-                wintypes.HANDLE, ctypes.c_uint32]
-            handle = kernel32.GetStdHandle(-11)        # STD_OUTPUT_HANDLE
-            if not handle or handle == _INVALID_HANDLE_VALUE:
-                return False
-            mode = ctypes.c_uint32()
-            if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
-                return False
-            new_mode = mode.value | _ENABLE_VIRTUAL_TERMINAL_PROCESSING
-            if not kernel32.SetConsoleMode(handle, new_mode):
-                return False
-            self._vt_enabled = True
-            return True
-        except Exception:
-            return False
+        """打开 ENABLE_VIRTUAL_TERMINAL_PROCESSING，让 ANSI 序列生效。
+
+        实际逻辑收在模块级的 :func:`vt_state` 里（启动守卫也要用同一套判定，
+        两份判定迟早会分叉）。这里只负责把结果记到 ``self._vt_enabled``。
+        """
+        self._vt_enabled = vt_state() is True
+        return self._vt_enabled
 
     # -- 按键读取 --------------------------------------------------------
     def _pending_key(self) -> bool:

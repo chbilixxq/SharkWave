@@ -4,7 +4,7 @@
 > 与面向用户的 `README.md` / `README_EN.md` 定位不同：本文只讲**怎么改这个项目**，
 > 不讲怎么用它。
 >
-> 项目：SharkWave v1.0.7 Release · 纯 Python 3 标准库实现 · 零第三方依赖
+> 项目：SharkWave v1.0.9 Release · 纯 Python 3 标准库实现 · 零第三方依赖
 > 仓库：https://github.com/chbilixxq/SharkWave
 
 ---
@@ -16,10 +16,10 @@
 | 入口 | `main.py` / `python -m ncm_player` / 安装后的 `sharkwave` 命令（三者等价） |
 | 依赖 | 运行时无。标准库之外不许新增依赖（加密加速后端是**可选**的） |
 | Python | 3.8+（用到 `from __future__ import annotations`、dataclasses、f-string） |
-| 代码规模 | `ncm_player/` 约 18000 行（实测 18024 行 / 66 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 29 个文件 + `tools/` 13 个脚本 |
+| 代码规模 | `ncm_player/` 约 18000 行（实测 18456 行 / 66 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 31 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 36 条命令 / 67 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 691 项（`tests/` 29 个文件；无加速后端时 686 passed + 5 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 810 项（`tests/` 33 个文件；无加速后端时 806 passed + 4 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -76,7 +76,7 @@ SharkWave/
 │   │   ├── base.py          # MusicProvider：ABC，声明所有能力
 │   │   ├── netease.py      # NeteaseProvider：网易云实现
 │   │   └── __init__.py      # PROVIDERS 注册表 / register_provider / get_provider
-│   ├── api.py               # 兼容垫片：api.NcmApi 现在指向 NeteaseProvider
+│   ├── metacache.py         # 歌曲附加信息的预取 + TTL/LRU 缓存 + single-flight（P3-27）
 │   ├── backends/            # 播放后端
 │   │   ├── base.py          # PlaybackBackend 抽象基类 + BackendError
 │   │   ├── mpv.py  ffplay.py  mpg123.py  sim.py
@@ -86,7 +86,7 @@ SharkWave/
 │   ├── keys.py              # 原始字节 → KeyEvent（CSI / Ctrl / UTF-8）
 │   ├── ui/
 │   │   ├── terminal.py      # TUI：宽屏双栏 / 中屏堆叠 / 窄屏极简 + 三个全屏视图
-│   │   ├── comment.py       # 评论页的三个函数（UI 层与命令层共用，P2-13）
+│   │   ├── comment.py       # 评论页的业务逻辑（UI 层与命令层共用，P2-13）
 │   │   ├── plain.py         # PlainUI：管道友好
 │   │   ├── prompt.py        # prompt_secret：就地输入（密码掩码 / 明文回显）
 │   │   └── winconsole.py    # Windows 控制台适配（只在 Windows 上跑）
@@ -104,11 +104,11 @@ SharkWave/
 │   │   └── help.py          # help / about 渲染
 │   ├── i18n.py              # locale 解析、语言登记、t()、目录装载、缺失键记录
 │   ├── locale/
-│   │   ├── en.py            # 英语目录（MESSAGES，931 条）
+│   │   ├── en.py            # 英语目录（MESSAGES，991 条）
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 17 项离线自检
-├── tests/                   # pytest 套件（691 项，CI 每次都跑）
+├── tests/                   # pytest 套件（810 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
@@ -130,12 +130,15 @@ SharkWave/
 │   ├── test_selftest.py     # 内置自检的 pytest 包装
 │   ├── test_compat.py       # 3.8 源码降级 + stdout/stderr 编码归一化
 │   ├── test_client.py      # SSL 上下文（打包版根证书回退）+ 证书失败的提示
-│   ├── test_terminal.py     # 全屏视图的按键提示行按优先级整段折叠（P3-16）
+│   ├── test_terminal.py     # 全屏视图的按键提示行按优先级整段折叠（P3-16）+ 快捷栏整栏隐藏（v1.0.9）
+│   ├── test_comment.py      # 评论页：条目光标 / 点赞 / 楼中楼内联展开 / 回复（v1.0.9）
 │   ├── test_login.py        # 登录验证处网络故障 ≠ 凭证无效（P3-20）
 │   ├── test_busy.py         # app.busy 的读写与清除
 │   ├── test_command_split.py # cmd_download / cmd_login 拆分后接口与行为不变
 │   ├── test_theme.py        # 主题目录是唯一来源 + 坏主题自动回退单色 + 反显属性
-│   ├── test_winhost.py      # Windows 宿主判定（conhost 守卫）与 --conhost 开关
+│   ├── test_winhost.py      # Windows 宿主判定（conhost 守卫 / VT 守卫）与 --conhost 开关
+│   ├── test_metacache.py    # 附加信息的预取 / TTL+LRU 缓存 / single-flight / 短兜底（P3-27）
+│   ├── test_decryptor.py    # NCM 解密隔离阈值（64 MB）与三种模式的判定
 │   └── test_legacy_tools.py # 把 tools/*_test.py 接进 pytest
 ├── tools/                   # 开发工具（不进运行时）
 │   ├── download_test.py     # 28 项：download 命令离线测试
@@ -168,10 +171,11 @@ SharkWave/
 ```
 main.py
   └─> ncm_player.app
-        ├─> ncm_player.api ──> client ──> crypto ──> constants
+        ├─> ncm_player.providers.* ──> client ──> crypto ──> constants
         │     └─> models, audio, cover
-        ├─> ncm_player.engine ──> backends.* , config, api
-        ├─> ncm_player.commands.* ──> registry, helpers, api, models
+        ├─> ncm_player.metacache ──> models
+        ├─> ncm_player.engine ──> backends.* , config, providers
+        ├─> ncm_player.commands.* ──> registry, helpers, providers, models
         └─> ncm_player.ui.* ──> render, ansi, theme, textwidth
 ```
 
@@ -180,8 +184,9 @@ main.py
   运行时无环。）
 - **禁止** `ui/` 依赖 `commands/`；UI 只调用 `app.execute()`。
   （P2-13 已彻底解耦，**现在零例外**：
-  - 评论页的三个函数（`comment_page_lines` / `load_comments` / `send_comment`）在
-    `ui/comment.py`，`commands/comment.py` 与 `ui/terminal.py` 都从那里取；
+  - 评论页的业务逻辑（`comment_view` / `load_comments` / `load_more` / `toggle_floor` /
+    `toggle_comment_like` / `send_comment` 等）在 `ui/comment.py`，
+    `commands/comment.py` 与 `ui/terminal.py` 都从那里取；
   - `out_width()` 在 `textwidth.py`（`commands/` 与 `qrcode/` 都能用）；
   - Tab 补全需要的命令表通过 `Application.command_candidates()` /
     `Application.resolve_command()` 拿 —— **UI 不许直接 import `commands.registry`**。
@@ -384,7 +389,7 @@ def request(self, path, data=None, weapi=False, method=None,
 | `search(kind≠song)` | `/api/search/get` | api |
 | `search_suggest` | `/api/search/suggest/web` | weapi |
 | `song_detail` | `/api/v3/song/detail`（`c` = JSON 数组串，200 一批） | weapi |
-| `song_meta` | `/api/v3/song/detail`（`publishTime`）＋ `/api/v1/album/{id}`（首发时间缺失时回退）＋ `/api/song/play/about/block/page`（bpm / 曲风 / 语种 / 推荐标签 / 播放次数） | weapi + api |
+| `song_meta` | `/api/v3/song/detail`（`publishTime`）＋ `/api/v1/album/{id}`（首发时间缺失时回退）＋ `/api/song/play/about/block/page`（bpm / 曲风 / 语种 / 推荐标签 / 播放次数）；可选 `budget` 覆盖总时限（前台 `info` 给 5 秒，后台预取用默认 12 秒） | weapi + api |
 | `song_urls` | `/api/song/enhance/player/url` | api |
 | `song_download_url` | `/api/song/enhance/download/url` | api |
 | `lyric_raw` | `/api/song/lyric`（`tv/lv/rv/kv=-1`） | api |
@@ -407,7 +412,9 @@ def request(self, path, data=None, weapi=False, method=None,
 | `fm_trash` | `/api/radio/trash/add` | weapi |
 | `like` | `/api/radio/like` | weapi |
 | `post_comment` | `/api/resource/comments/add` 或 `/reply` | weapi |
-| `comments` | `/api/v1/resource/comments/R_SO_4_{id}` | weapi |
+| `comments` | `/api/v2/resource/comments`（v1.0.9 从 v1 换过来；v2 的分页要 `pageNo` **与** 上一页 `cursor`） | 非 weapi |
+| `comment_floor` | `/api/v2/resource/comment/floor/get`（v1.0.9；v1 兜底 `/api/resource/comment/floor/get`；分页游标是响应里的 `data.time`） | 非 weapi |
+| `like_comment` | `/api/v1/comment/like` 或 `/api/v1/comment/unlike`（v1.0.9；`code=200` **不代表成功** —— 不存在的评论返回 `code=200` + `msg='nexist'`） | weapi |
 | `qr_key` | `/api/login/qrcode/unikey` | weapi |
 | `qr_check` | `/api/login/qrcode/client/login` | weapi |
 | `login_cellphone` | `/api/w/login/cellphone` | weapi |
@@ -709,6 +716,10 @@ ResultSet  kind, items, total, page, page_size, query, offset
 - 每个模型都有 `from_api(raw)` 构造器与 `row()` 渲染器
 - `SongMeta` 是**附加信息**模型：这些字段不在搜索结果里，要另外查接口；
   缺字段就留空（界面上显示 `--`），取信息的代码**不许抛异常**
+- `SongMeta` 的取用走 `ncm_player/metacache.py`（P3-27）：
+  播放时后台预取、TTL 5 分钟 / 最多 64 首的 LRU 缓存、single-flight，
+  `info` 未命中时**最多等 5 秒**。新增/改动这条链路时别绕过预取器直接调
+  `api.song_meta()` —— 那样会把同步阻塞重新引回来
 - 发布日期统一走 `models.format_publish_date(ms)`：网易云的 `publishTime`
   是**北京时间零点**的时间戳，必须按 **UTC+8** 换算，
   用 `time.localtime` 会让非 UTC+8 的用户看到差一天的日期
@@ -753,6 +764,13 @@ app.pump_events()          # 取回后台结果
   - 宽屏双栏（≥ 96 列）/ 中屏堆叠（≥ 64 列）/ 窄屏极简
     （阈值在 `ncm_player/render.py:178` `adaptive_layout()`，**不是** 110 列）
   - 三个全屏视图：浏览（`view` / PgUp）、二维码（`login qr`）、评论（`comment`）
+  - **评论页的光标是「条目级」**（v1.0.9）：`app.cm_sel` 是**条目下标**，
+    `app.cm_offset` 仍是**行级**视口。一条评论是一条，展开后的一条回复也是一条。
+    `j/k/↑/↓` 挪条目并把选中条目的起始行滚进视口；`PgUp/PgDn/空格` 翻的仍是**行**。
+    **别把光标退回行级** —— 点赞 / 楼中楼 / 回复都要知道「操作的是哪一条」。
+    按键：`s` 展开-收起楼中楼 · `v` 点赞 · `i` 回复当前条目 · `c` 发表新评论 ·
+    `l` 按上下文加载更多（展开块内 → 更多回复；否则 → 更多评论） ·
+    `Enter` 始终加载更多评论 · `r` 重载主列表**与已展开的回复**。
   - **歧义宽度**：East_Asian_Width=A 的字符（盒绘 `│─╭`、进度条 `█`、`▶`、`…`）
     在 CJK Windows 控制台里占 **2 列**，其它终端占 1 列。判定在
     `textwidth.ambiguous_width()`（Windows 按控制台代码页自动探测，
@@ -813,12 +831,19 @@ POSIX 端用 `select` 等这 0.05 秒；Windows 端不用等 —— 那边方向
 
 常用交互键：`q`/`esc` 退出全屏视图 · `PgUp` 回看输出（`ctrl-b` 同义）· `ctrl-l` 重绘 · `g` 跳到最顶部。
 
-**浏览页 / 评论页里 `↑` / `↓` 是「滚一行」**，不是回填历史；
+**浏览页里 `↑` / `↓` 是「滚一行」**，不是回填历史；
+**评论页里 `↑` / `↓` 是「上下挪条目」**（一条评论、或已展开的一条回复）；
 **回填历史命令用 `Ctrl-P` / `Ctrl-N`**（在浏览页内同样有效）。
 主页面底部还有一行**快捷键栏**：`Ctrl-S` 搜索 · `Ctrl-Space` 播放 / 暂停 ·
 `F3` 上一首 · `F4` 下一首 · `+` / `-` 调音量（**输入行为空时**才生效）。
 音量键**四个符号都注册**（`-` `_` `=` `+`）—— 没有小键盘时 `+` 要按住 shift，
 只注册 `+` 会让人按不出来。
+
+**快捷键栏放不下就整栏不画**（v1.0.9）：宽度按**当前语言的实际显示列宽**算
+（整栏：中文 79 列、英文 76 列），**每帧重算**（终端随时会 resize）。
+放不下时 `bottom_rows` 从 2 变 1 —— 那一行**还给输出 / 实况区**，
+命令行成为**最后一行**，光标落在最后一行。**不留空行**、**不切半句**。
+浏览页 / 评论页的 `_fold_hint` 折叠逻辑**不受影响**。
 
 **搜索结果页按 `l` 加载更多**（v1.0.7 起；`more` 命令已移除）：
 和评论页同一个手势。`l` 是 `list` / `login` / `logout` / `lyric` 的首字母，
@@ -891,30 +916,30 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 691 项
+python3 -m pytest -v                # 810 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 691 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **686 passed + 5 skipped**，跳过的是需联网/真实播放内核的
+> 810 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **806 passed + 4 skipped**，跳过的是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
 | 文件 | 覆盖 |
 | --- | --- |
 | `tests/test_aliases.py` | 别名全小写 / 无空格 / 指向已注册命令；英文界面下 `charts`、`account`、`lyrics` 等能命中 |
-| `tests/test_backends.py` | 播放后端契约：可用性探测、能力降级、回退链 |
+| `tests/test_backends.py` | 播放后端契约：可用性探测、能力降级、回退链；**平台筛选**（Windows 上 mpv / mpg123 不入选，P3-28） |
 | `tests/test_crypto.py` | AES NIST 向量、纯 Python 与加速后端逐字节一致、weapi 往返 |
 | `tests/test_security.py` | 敏感命令判定、历史清理、掩码输入、`NCM_MUSIC_U` / 标准输入两条通道 |
 | `tests/test_paths.py` | 配置目录候选链、数据目录、下载目录；**断言绝不兜底到临时目录** |
 | `tests/test_i18n.py` | locale 解析、语言登记、消息目录零缺口、`tools/i18n_check.py` 跑通 |
 | `tests/test_keys.py` | 按键解析（CSI / UTF-8 截断 / Ctrl 键）、ESC 两义性判定、Windows 控制台模式位、评论页输入态能退出；**UI 键名 ⊆ 解析层能产出的键名**（交叉断言） |
-| `tests/test_help.py` | 裸 `help` 的分组表与命令注册表**不许漂移**：每条命令都必须手工归过组，没归组的落到「其它命令」兜底组 |
+| `tests/test_help.py` | 裸 `help` 的分组表与命令注册表**不许漂移**：每条命令都必须手工归过组，没归组的落到「其它命令」兜底组；命令一览按**显示列宽**对齐（P3-30，中文别名不再把说明列顶歪） |
 | `tests/test_app.py` | 输出裁剪时浏览视口下标跟着挪（P2-8）；退出词表**全项目只有一份**（P2-10）；命令补全所需的命令表走 `Application` |
 | `tests/test_architecture.py` | `ui/` / `qrcode/` **不许** import `commands/`（P2-13）；`commands/` **不许**在运行时 import `app.py`；命令层**不许**改引擎私有成员（P2-11） |
 | `tests/test_repo_hygiene.py` | 死代码不许留着（P3-14）；测试产物 / 凭证**不许落进仓库**（P3-15）；模块级私有字典常量必须有人引用 |
 | `tests/test_engine.py` | 队列 / 歌词 / 缓存 / 编排层的公开 API 语义 |
-| `tests/test_providers.py` | 音源注册表、工厂、抽象接口、兼容垫片 |
+| `tests/test_providers.py` | 音源注册表、工厂、抽象接口；`ncm_player.api` 兼容垫片**已删**（P3-31） |
 | `tests/test_cli.py` | 参数解析、三种入口、版本号单一来源 |
 | `tests/test_selftest.py` | 内置自检的 pytest 包装 |
 | `tests/test_legacy_tools.py` | 把 `tools/*_test.py` 接进 pytest（2 个离线工具 CI 必跑，4 个联网/重工具默认 skip） |
@@ -923,11 +948,14 @@ python3 -m pytest tests/test_crypto.py -v
 | `tests/test_textwidth.py` | 歧义宽度判定（1/2 列切换、Windows 代码页探测）、边框与进度条按列排版 |
 | `tests/test_render.py` | 盒子 / 实况面板每行的显示列数一致、内容不被截断、歌词文字左对齐、双栏不溢出、列表行等宽且时长列对齐（1/2 列两种歧义宽度各跑一遍） |
 | `tests/test_history.py` | 上/下键找回历史命令；**浏览视图里的上下键滚一行，`Ctrl-P`/`Ctrl-N` 才是回填历史**；`j`/`k`/`g`/`G` 仍能翻行；手输字符后历史位置清零 |
-| `tests/test_terminal.py` | 全屏视图的按键提示行**按优先级整段折叠**，窄终端下「怎么退出」永远可见（P3-16） |
+| `tests/test_terminal.py` | 全屏视图的按键提示行**按优先级整段折叠**，窄终端下「怎么退出」永远可见（P3-16）；**快捷键栏放不下就整栏不画**，并把那一行还给内容区（v1.0.9） |
+| `tests/test_comment.py` | 评论页的**条目光标**（`j/k` 上下挪条目、视口跟随）、**楼中楼内联展开 / 收起 / 缓存 / 重试**、`l` 的上下文切换、**点赞**（乐观更新 / 失败回滚 / 未登录不发请求）、**回复**（发完重载楼中楼）、脏数据不崩（v1.0.9） |
 | `tests/test_login.py` | 登录验证处**网络抖动 ≠ 未登录**（P3-20）：`NetworkError` 与 `ApiError` 分开 |
 | `tests/test_command_split.py` | `cmd_download` / `cmd_login` 拆成小函数后**接口与行为不变**（含「命令不许再变胖」的防回退断言） |
 | `tests/test_theme.py` | **主题目录是唯一来源**（代码里不许有硬编码主题表）；坏 JSON 只跳过不连累别人；用户选的主题坏了**自动回退单色**并照常启动；默认主题 `color.json` 的角色 → 槽位映射是**金标准**（观感不许变）；`reverse`（SGR 7）**支持**了，输入光标的反显**真的生效**（P3-25 已修） |
-| `tests/test_winhost.py` | Windows 宿主判定：conhost 会被拒绝启动；`--conhost` 放行并警告；`--plain` / 非 TTY 放行；mintty 与 VS Code 终端不被误伤 |
+| `tests/test_winhost.py` | Windows 宿主判定：conhost 会被拒绝启动；`--conhost` 放行并警告；`--plain` / 非 TTY 放行；mintty 与 VS Code 终端不被误伤；**VT 开不起来时拒绝启动**（P3-29），「判断不了」按支持处理 |
+| `tests/test_metacache.py` | 附加信息的预取 + TTL/LRU 缓存 + single-flight + 前台短兜底（P3-27）；接线：`pump_events` 的 `track` 触发预取、`info` 走预取器 |
+| `tests/test_decryptor.py` | NCM 解密隔离阈值（默认 64 MB）、环境变量覆盖、`inline` / `process` 模式覆盖阈值 |
 | `tests/test_repo_hygiene.py` | 死代码不许留着（P3-14）：模块级私有字典常量**与音源实现里的公有方法**（不在 `MusicProvider` 接口里、又全项目没人调用）都要有人引用 |
 
 `tests/conftest.py` 里的 `isolated_config` fixture 负责把
