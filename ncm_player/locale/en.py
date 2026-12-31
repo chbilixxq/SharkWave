@@ -583,6 +583,7 @@ MESSAGES: Dict[str, str] = {
     '文件夹': 'Folder',
     '文件超过下载上限': 'file exceeds the download size limit',
     '文件超过缓存上限': 'file exceeds the cache size limit',
+    '新年快乐': 'Happy New Year!',
     '无': 'none',
     '无损 FLAC，约 999 kbps': 'Lossless FLAC, about 999 kbps',
     '无损需要 VIP 权限；普通账号会回退到可用的最高音质。': 'Lossless requires VIP; a regular account falls back to the highest available quality.',

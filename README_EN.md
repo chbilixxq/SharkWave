@@ -516,6 +516,8 @@ add                 # no argument → the song currently playing is selected
 `about`, `quit`
 
 > The **last line of `about` is the copyright notice, printed in red**.
+> Right below the one-line description there is a **New Year greeting**,
+> which follows the UI language.
 
 ### Command syntax conventions
 
@@ -1131,6 +1133,6 @@ For any other use, contact the author through the GitHub repository page.
 
 ---
 
-> SharkWave Copyright (C) 2026 SharkWave contributors.
+> SharkWave Copyright (C) 2026-2027 SharkWave contributors.
 
 > GitHub: https://github.com/chbilixxq

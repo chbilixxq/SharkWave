@@ -19,7 +19,7 @@
 | 代码规模 | `ncm_player/` 约 18000 行（实测 18456 行 / 66 个模块，含 `_vendor.py` 与 `locale/`）+ `main.py` + `tests/` 31 个文件 + `tools/` 13 个脚本 |
 | 命令数 | 36 条命令 / 67 个别名（语言无关的字面量，见 §2.5） |
 | 语言 | 简体中文（源码语言）、繁體中文、英语；未登记 locale 回退英语 |
-| 测试 | pytest 810 项（`tests/` 33 个文件；无加速后端时 806 passed + 4 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
+| 测试 | pytest 812 项（`tests/` 33 个文件；无加速后端时 808 passed + 4 skipped）+ `--selftest` 17 项 + `tools/` 下 2 个离线测试脚本（另有 4 个需联网/真实播放内核/pty 的重工具脚本，默认 skip） |
 | 静态检查 | ruff + mypy（`pyproject.toml` 里配置，CI 阻断） |
 | CI | `.github/workflows/test.yml`：lint / test（3.8·3.11·3.13）/ consistency / commit-message |
 | 打包 | PyInstaller 单文件，~10 MB；`tools/build_exe.py` + `tools/check_isa.py` + `.github/workflows/release.yml` |
@@ -108,7 +108,7 @@ SharkWave/
 │   │   └── zh_TW.py         # 繁体目录（zh_TW / zh_HK 共用）
 │   ├── qrcode/              # 内嵌 python-qrcode（BSD-3，_vendor.py 逐字节保留）
 │   └── selftest.py          # 17 项离线自检
-├── tests/                   # pytest 套件（810 项，CI 每次都跑）
+├── tests/                   # pytest 套件（812 项，CI 每次都跑）
 │   ├── conftest.py          # 隔离配置目录 / 固定语言的公共夹具
 │   ├── test_aliases.py      # 别名一律小写字面量；英文界面下也能命中
 │   ├── test_app.py          # 输出裁剪与浏览视口下标 / 退出词表只有一份 / 命令补全
@@ -916,12 +916,12 @@ locale 解析与语言回退 · 加密 · NCM 解密 · **消息目录零缺口*
 ### 10.2 pytest 套件
 
 ```bash
-python3 -m pytest -v                # 810 项
+python3 -m pytest -v                # 812 项
 python3 -m pytest tests/test_crypto.py -v
 ```
 
-> 810 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
-> 通常是 **806 passed + 4 skipped**，跳过的是需联网/真实播放内核的
+> 812 项是**用例总数**；在没有加密加速后端（`cryptography` / `pycryptodome`）的机器上
+> 通常是 **808 passed + 4 skipped**，跳过的是需联网/真实播放内核的
 > `tools/*_test.py`（装了 `cryptography` 时 crypto 的加速后端参数集也会跑）。
 > 想跑满就 `pip install cryptography` 并设 `SHARKWAVE_FULL_TESTS=1`。
 
@@ -1063,6 +1063,8 @@ python3 -m pytest tests/test_crypto.py -v
 | 传输层失败不许和业务错误一起吞 | `except Exception` 会把「网络没通」压成「凭证无效」，用户被诱导**反复重新登录**。传输层失败用 `client.NetworkError`（`ApiError` 的子类）单独标出，界面明确区分（P3-20 已修） |
 | 命令函数只做分发 | `cmd_download` / `cmd_login` 拆成小函数后，`@command` 的元数据、参数语法、界面文案**一个字都不许动**；改行为要另起一轮（`tests/test_command_split.py` 有「命令不许再变胖」的防回退断言） |
 | 打包版可能找不到根证书 | PyInstaller 把**构建容器里的 libcrypto** 一起打进产物，它找根证书靠的是**编译期写死**的默认路径 + 同一份 `openssl.cnf`，这俩都不会被打包 → 用户机器上落到空信任库 → 登录报 `CERTIFICATE_VERIFY_FAILED`。`client.build_ssl_context()` 显式再加载一遍常见发行版的 CA 包路径；**绝不能**改成不校验证书（等于把登录凭证送给中间人） |
+| 版权年份不是「当前年份」 | `constants.COPYRIGHT_YEAR` 写的是**作品首个发布年**，不是跑当年的年份 —— 自动滚动等于造假信息。跨年发布写成**年份区间**（如 `2026-2027`），它是**字符串**不是 `int`（`tests/test_help.py` 按 `%s` 拼版权行） |
+| about 页的祝福语是用户可见文案 | 「新年快乐」这类问候语**必须过 `t()`**：`en` / `zh_TW` 两条目录都要有对应译文，漏一条就会静默退回中文（`tools/i18n_check.py` 会红，CI 阻断） |
 
 ---
 

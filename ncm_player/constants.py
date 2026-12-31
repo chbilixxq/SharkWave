@@ -17,9 +17,10 @@ from .version import APP_VERSION as APP_VERSION
 APP_NAME = t('SharkWave')
 
 #: 版权年份（about 页的版权行用）。
-#: 写**作品首次发布的年份**，不是「当前年份」——
+#: 写**作品首次发布那一年**，不是「当前年份」——
 #: 版权年份随年份自动滚动是错的，明年还挂着 2026 就成了假信息。
-COPYRIGHT_YEAR = 2026
+#: 跨年发布时写成**年份区间**（首个发布年 - 最后一个发布年）。
+COPYRIGHT_YEAR = "2026-2027"
 
 
 def _app_root() -> str:

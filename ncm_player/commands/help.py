@@ -252,6 +252,8 @@ def cmd_about(app: Application, args: List[str], raw: str) -> None:
         return
     app.heading(f"{APP_NAME} v{APP_VERSION}")
     app.println(t('一个网易云音乐播放器'), "text")
+    # 新年祝福：跨年时的问候语（三种界面语言都有译文）
+    app.println(t('新年快乐'), "text")
     app.println(t('配置文件：{_app_cfg_path}', _app_cfg_path=app.cfg.path), "muted")
     app.println(t('下载目录：{_app_download_dir}', _app_download_dir=app.download_dir), "muted")
     app.println(t('播放内核：{_app_engine_backend_info__}', _app_engine_backend_info__=app.engine.backend_info()), "muted")

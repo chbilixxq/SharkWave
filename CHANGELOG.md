@@ -5,7 +5,7 @@
 > 本节记录 v1.0.8 发布之后的全部改动。版本号已在 `ncm_player/version.py`
 > （版本号的**唯一真值来源**）升到 `1.0.9`。
 >
-> 本轮共 **6 组**代码改动，分两批：
+> 本轮共 **7 组**代码改动，分两批：
 >
 > **第一批（v1.0.9 原定）**：**1 条性能修复**（`info` 的附加信息改为
 > 预取 + 缓存 + 短兜底，**P3-27**）、**1 组平台与清理**
@@ -18,15 +18,21 @@
 > **终端宽度不够时整栏隐藏底部快捷栏**（并把那一行还给内容区）、
 > **评论页脏数据容错**。
 >
-> 全部改动**有测试钉住**（pytest **810 项**：806 passed + 4 skipped），
+> 全部改动**有测试钉住**（pytest **812 项**：808 passed + 4 skipped），
 > 并逐条做过**反向验证**（把修复拿掉，新测试必须红）。
 > 离线自检 `--selftest` 仍为 **17 项**。
 >
 > 配套文档：`Commit Documents/commit_1.0.9-feat-comment-like-floor.md`、
+> `Commit Documents/commit_1.0.9-feat-about-new-year.md`、
 > `Commit Documents/commit_1.0.9-fix-shortcut-bar-auto-hide.md`、
 > `Handoff Documents/SHARKWAVE-1.0.9-已知问题清单.md`。
 
 ### 新增
+
+- **about 页多了一句新年祝福**：程序简介下面一行 `新年快乐`
+  （英文界面 `Happy New Year!`、繁体 `新年快樂`），跟着界面语言走；
+  **版权年份改成区间 `2026-2027`**（`constants.COPYRIGHT_YEAR` 由整数改成字符串），
+  README / README_EN / NOTICE 里的版权行同步。
 
 - **评论页有了「条目级光标」**：
   以前 `j/k` 翻的是**渲染行**，一条长评论折成七八行时「光标在哪一条」是**猜**出来的 ——
@@ -198,6 +204,8 @@
   `tests/test_packaging.py` +3（PR 只跑 Linux 冒烟）、
   `tests/test_repo_hygiene.py` +2（垫片已删）。
 
+- `tests/test_help.py` +2：about 页的新年祝福存在、三种界面语言下祝福语都跟着变。
+
 - 新增 `tests/test_comment.py`（**31 条**）：条目光标与视口跟随、
   楼中楼内联展开 / 收起 / 缓存 / 重试、`l` 的上下文切换、
   点赞（乐观更新 / 失败回滚 / 未登录不发请求）、回复（发完重载楼中楼）、
@@ -207,6 +215,11 @@
   （评论页新按键接线）、`tests/test_terminal.py` +5（快捷栏整栏隐藏 / 回收一行）、
   `tests/test_architecture.py` +1（`ui/comment.py` 导出名单）。
 ### 文档
+
+- `AGENTS.md`：pytest 用例数同步（810 → 812）、新增两条坑（版权年份不是「当前年份」、
+  about 页的祝福语必须过 `t()`）。
+- `README.md` / `README_EN.md`：about 页的新年祝福说明、版权年份 `2026-2027`；
+  `NOTICE`：版权年份同步。
 
 - `AGENTS.md`：架构图里的 `ncm_player.api` 一层删除、新增 `metacache.py`、
   端点与数据模型、测试用例数同步。

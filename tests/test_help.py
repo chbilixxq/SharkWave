@@ -157,7 +157,7 @@ def test_about_page_ends_with_the_copyright_line():
 
     _app, last = _run_about()
     text = strip_ansi(last)
-    expected = "%s Copyright (C) %d SharkWave contributors." % (APP_NAME,
+    expected = "%s Copyright (C) %s SharkWave contributors." % (APP_NAME,
                                                                 COPYRIGHT_YEAR)
     assert text == expected, "about 页最后一行应当是版权行，实际是 %r" % (text,)
 
@@ -177,7 +177,7 @@ def test_about_copyright_line_survives_in_every_language():
     from ncm_player.constants import APP_NAME, COPYRIGHT_YEAR
     from ncm_player.theme import Theme
 
-    expected = "%s Copyright (C) %d SharkWave contributors." % (APP_NAME,
+    expected = "%s Copyright (C) %s SharkWave contributors." % (APP_NAME,
                                                                 COPYRIGHT_YEAR)
     old = i18n.current_language()
     try:
@@ -189,6 +189,48 @@ def test_about_copyright_line_survives_in_every_language():
             assert strip_ansi(app.messages[-1]) == expected, (
                 "%s 语言下的版权行不对：%r" % (lang, app.messages[-1])
             )
+    finally:
+        i18n.set_language(old)
+
+
+# --------------------------------------------------------------------------
+# about 页的新年祝福（v1.0.10 新增）
+# --------------------------------------------------------------------------
+
+def test_about_page_greets_happy_new_year():
+    """about 页要有一句新年祝福。"""
+    from ncm_player import i18n
+
+    old = i18n.current_language()
+    try:
+        i18n.set_language("zh_CN")
+        app, _last = _run_about()
+        text = strip_ansi("\n".join(app.messages))
+        assert "新年快乐" in text, "about 页应当有新年祝福，实际输出：%r" % (text,)
+    finally:
+        i18n.set_language(old)
+
+
+def test_about_greeting_is_translated_in_every_language():
+    """祝福语要跟着界面语言走（英文界面不能漏出中文）。"""
+    from ncm_player import i18n
+    from ncm_player.commands.help import cmd_about
+    from ncm_player.theme import Theme
+
+    expected = {
+        "zh_CN": "新年快乐",
+        "en": "Happy New Year!",
+        "zh_TW": "新年快樂",
+    }
+    old = i18n.current_language()
+    try:
+        for lang, word in expected.items():
+            i18n.set_language(lang)
+            app = _make_app()
+            app.theme = Theme(enabled=True)
+            cmd_about(app, [], "")
+            text = strip_ansi("\n".join(app.messages))
+            assert word in text, "%s 语言下的祝福语不对：%r" % (lang, text)
     finally:
         i18n.set_language(old)
 

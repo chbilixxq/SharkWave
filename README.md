@@ -474,7 +474,8 @@ add                 # 不带参数 → 默认选中当前正在播放的那首
 `provider [名字]`（查看 / 切换音源）、`quality lower|standard|higher|exhigh|hires|lossless`、
 `about`、`quit`
 
-> `about` 的输出**最后一行是标红的版权声明**，方便一眼看到。
+> `about` 的输出**最后一行是标红的版权声明**，方便一眼看到；
+> 程序简介下面还有一行**新年祝福**（跟随界面语言变化）。
 
 ### 命令参数约定
 
@@ -1046,6 +1047,6 @@ GPL 的**传染性**意味着：修改后的版本必须同样以 GPL-3.0 发布
 
 ---
 
-> SharkWave Copyright (C) 2026 SharkWave contributors.
+> SharkWave Copyright (C) 2026-2027 SharkWave contributors.
 
 > GitHub：https://github.com/chbilixxq
